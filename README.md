@@ -62,6 +62,10 @@ unmask -format json -f suspicious.txt
 
 On Windows, prefer `-f` or stdin over `-c` for real samples: shells and endpoint protection tend to react to obfuscated PowerShell sitting in a command line.
 
+## Antivirus and the release binaries
+
+The tool exists to read obfuscated PowerShell, so its own source and test data contain the very patterns that endpoint products look for. A downloaded binary can be flagged by heuristic engines. Verify it against `SHA256SUMS.txt`, or build it from source with the command above, which takes a few seconds. Do not turn protection off for it.
+
 ## Limits
 
 - It only handles the techniques above. Anything that needs evaluation (`-replace` chains, the `-f` format operator, string reversal, SecureString payloads, encryption, XOR with a string key) is left as it is.
