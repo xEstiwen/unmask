@@ -1,0 +1,224 @@
+package unmask
+
+import (
+	"bytes"
+	"compress/flate"
+	"compress/gzip"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+const inflateLimit = 4 << 20
+
+var (
+	charRe    = regexp.MustCompile(`(?i)\[char\]\s*(0x[0-9a-f]+|\d+)`)
+	singleRe  = regexp.MustCompile(`'((?:[^']|'')*)'\s*\+\s*'((?:[^']|'')*)'`)
+	doubleRe  = regexp.MustCompile("\"([^\"`]*)\"\\s*\\+\\s*\"([^\"`]*)\"")
+	encCmdRe  = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
+	b64LitRe  = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
+	arrayRe   = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
+	bxorRe    = regexp.MustCompile(`(?i)-bxor\s*\(?\s*(0x[0-9a-f]+|\d+)`)
+	arrayHint = regexp.MustCompile(`(?i)-bxor|\[char|-join`)
+)
+
+func parseNumber(s string) (int, bool) {
+	n, err := strconv.ParseInt(strings.ToLower(s), 0, 32)
+	return int(n), err == nil && n >= 0
+}
+
+func printable(b []byte, min float64) bool {
+	if len(b) == 0 {
+		return false
+	}
+	ok := 0
+	for _, c := range b {
+		if c == '\t' || c == '\n' || c == '\r' || (c >= 0x20 && c <= 0x7e) {
+			ok++
+		}
+	}
+	return float64(ok)/float64(len(b)) >= min
+}
+
+func quote(r rune) string {
+	if r == '\'' {
+		return "''"
+	}
+	return string(r)
+}
+
+func charCodes(text string) (string, string, bool) {
+	changed := false
+	out := charRe.ReplaceAllStringFunc(text, func(m string) string {
+		n, ok := parseNumber(charRe.FindStringSubmatch(m)[1])
+		if !ok || n == 0 || n > unicode.MaxRune || (n >= 0xd800 && n <= 0xdfff) {
+			return m
+		}
+		changed = true
+		return "'" + quote(rune(n)) + "'" //nolint:gosec // n is bounded by the checks above
+	})
+	return out, "", changed
+}
+
+func concat(text string) (string, string, bool) {
+	out := stripBackticks(text)
+	for i := 0; i < 2000; i++ {
+		next := singleRe.ReplaceAllString(out, `'${1}${2}'`)
+		next = doubleRe.ReplaceAllString(next, `"${1}${2}"`)
+		if next == out {
+			break
+		}
+		out = next
+	}
+	return out, "", out != text
+}
+
+// stripBackticks removes PowerShell's escape character in front of letters.
+// Inside double quotes the real escapes (`n, `t, ...) are kept.
+func stripBackticks(s string) string {
+	if !strings.Contains(s, "`") {
+		return s
+	}
+	const escapes = "ntrabfv0e"
+	var b strings.Builder
+	rs := []rune(s)
+	inSingle, inDouble := false, false
+	for i := 0; i < len(rs); i++ {
+		c := rs[i]
+		switch {
+		case c == '\'' && !inDouble:
+			inSingle = !inSingle
+		case c == '"' && !inSingle:
+			inDouble = !inDouble
+		case c == '`' && !inSingle && i+1 < len(rs) && unicode.IsLetter(rs[i+1]):
+			if !inDouble || !strings.ContainsRune(escapes, unicode.ToLower(rs[i+1])) {
+				continue
+			}
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+func encodedCommand(text string) (string, string, bool) {
+	m := encCmdRe.FindStringSubmatch(text)
+	if m == nil {
+		return "", "", false
+	}
+	raw, err := base64.StdEncoding.DecodeString(m[1])
+	if err != nil || len(raw)%2 != 0 {
+		return "", "", false
+	}
+	s := utf16LE(raw)
+	if !printable([]byte(s), 0.9) {
+		return "", "", false
+	}
+	return s, "utf-16le", true
+}
+
+func base64Literal(text string) (string, string, bool) {
+	m := b64LitRe.FindStringSubmatch(text)
+	if m == nil {
+		return "", "", false
+	}
+	lit := m[1] + m[2]
+	lit = strings.Join(strings.Fields(lit), "")
+	raw, err := base64.StdEncoding.DecodeString(lit)
+	if err != nil || len(raw) == 0 {
+		return "", "", false
+	}
+	if strings.Contains(strings.ToLower(text), "compression") {
+		if inflated, kind, ok := inflate(raw); ok {
+			return string(inflated), kind, true
+		}
+	}
+	if looksUTF16(raw) {
+		return utf16LE(raw), "utf-16le", true
+	}
+	if utf8.Valid(raw) && printable(raw, 0.9) {
+		return string(raw), "utf-8", true
+	}
+	return "", "", false
+}
+
+func inflate(raw []byte) ([]byte, string, bool) {
+	try := func(r io.Reader) ([]byte, bool) {
+		out, err := io.ReadAll(io.LimitReader(r, inflateLimit))
+		return out, err == nil && len(out) > 0 && printable(out, 0.85)
+	}
+	if len(raw) > 2 && raw[0] == 0x1f && raw[1] == 0x8b {
+		if zr, err := gzip.NewReader(bytes.NewReader(raw)); err == nil {
+			if out, ok := try(zr); ok {
+				return out, "gzip", true
+			}
+		}
+	}
+	if out, ok := try(flate.NewReader(bytes.NewReader(raw))); ok {
+		return out, "deflate", true
+	}
+	return nil, "", false
+}
+
+func looksUTF16(b []byte) bool {
+	if len(b) < 4 || len(b)%2 != 0 {
+		return false
+	}
+	zeros := 0
+	for i := 1; i < len(b); i += 2 {
+		if b[i] == 0 {
+			zeros++
+		}
+	}
+	return float64(zeros)/float64(len(b)/2) >= 0.4
+}
+
+func utf16LE(b []byte) string {
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
+	}
+	return string(utf16.Decode(u))
+}
+
+func byteArray(text string) (string, string, bool) {
+	if !arrayHint.MatchString(text) {
+		return "", "", false
+	}
+	best := ""
+	for _, m := range arrayRe.FindAllString(text, -1) {
+		if len(m) > len(best) {
+			best = m
+		}
+	}
+	if best == "" {
+		return "", "", false
+	}
+
+	key, detail := 0, "no key"
+	if k := bxorRe.FindStringSubmatch(text); k != nil {
+		n, ok := parseNumber(k[1])
+		if !ok || n > 255 {
+			return "", "", false
+		}
+		key, detail = n, fmt.Sprintf("xor 0x%02x", n)
+	}
+
+	var raw []byte
+	for _, f := range strings.Split(best, ",") {
+		n, ok := parseNumber(strings.TrimSpace(f))
+		if !ok || n > 255 {
+			return "", "", false
+		}
+		raw = append(raw, byte(n)^byte(key)) //nolint:gosec // n and key are checked to be at most 255
+	}
+	if len(raw) < 4 || !printable(raw, 0.9) {
+		return "", "", false
+	}
+	return string(raw), detail, true
+}
