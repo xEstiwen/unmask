@@ -21,6 +21,16 @@ indicators
 
 Everything is static string processing. Nothing is executed, evaluated or downloaded, and indicators are defanged by default so they are safe to paste into a ticket or chat.
 
+## Useful if you
+
+- triage Defender or EDR alerts that contain encoded command lines
+- want to read a suspicious command without pasting it into an online tool
+- need a decoder you can script and run on a machine without internet access
+
+## Intent
+
+`unmask` reads text. It is not a sandbox: it does not run, evaluate or fetch anything, and it does not tell you whether a command is malicious.
+
 ## What it decodes
 
 | Technique | Example |
@@ -83,6 +93,10 @@ CyberChef, PSDecode and similar projects cover more ground or offer more control
 go test ./...
 golangci-lint run
 ```
+
+## Contributing
+
+Bug reports and pull requests are welcome. For anything bigger than a fix, open an issue first so we can agree on the direction. Run `go test ./...` and `golangci-lint run` before sending a change, and add a test for the behaviour you touched.
 
 ## License
 
