@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"unmask/internal/unmask"
+	"github.com/xEstiwen/unmask"
 )
 
 var version = "dev"

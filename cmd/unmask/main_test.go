@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"unmask/internal/unmask"
+	"github.com/xEstiwen/unmask"
 )
 
 const sample = "$b = 0x3F,0x22,0x3B,0x37,0x2A,0x36,0x3F,0x74,0x39,0x35,0x37; -join ($b | ForEach-Object { [char]($_ -bxor 0x5A) })"
