@@ -1,0 +1,13 @@
+unmask benchmark samples (bench/data)
+
+The obfuscated strings in bench/data were produced with Invoke-Obfuscation:
+
+  Invoke-Obfuscation
+  Copyright 2017 Daniel Bohannon (@danielhbohannon)
+  Licensed under the Apache License, Version 2.0
+  https://github.com/danielbohannon/Invoke-Obfuscation
+  Version used: commit f20e7f843edd
+
+Invoke-Obfuscation itself is not part of this repository. Only its text output
+is stored here, next to the benign plaintexts that were fed to it. The licence
+text is in LICENSE-Invoke-Obfuscation.
