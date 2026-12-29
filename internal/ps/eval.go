@@ -37,18 +37,38 @@ type Env struct {
 	b     Budget
 	steps int
 	depth int
-	// vars holds the variables known to have a constant value, by lower-case
-	// name. Nothing sets them yet; a name that is not here is Unknown.
+	// vars holds the variables the script has set, by lower-case name
+	// ("x", "env:path"); the value may be Unknown. See vars.go.
 	vars map[string]Value
 	// rx caches analysed patterns (nil records "not modelled") and
 	// rxInsts counts the estimated size of the programs it holds.
 	rx      map[string]*netRegex
 	rxInsts int
+
+	// Statement state (vars.go).
+	exec      bool              // in Exec: assignments and variable commands run
+	src       string            // the source Exec's script was parsed from
+	gone      map[string]bool   // removed by Remove-Variable: $null, and New-Variable succeeds
+	stuck     map[string]bool   // Unknown for good: type-constrained, given options, or predefined and assigned
+	shadow    map[string]bool   // command names the script defines as functions or aliases
+	shadowCls map[cmdClass]bool // modelled command classes one of whose names is shadowed
+	reset     bool              // unseen code may have written any variable
+	dead      bool              // unseen code may have done anything: no variable or command model is trusted
+	writes    int               // counts variable writes
+	item      *Value            // $_ in a ForEach-Object block
+	noOut     bool              // the last command or pipeline wrote nothing
+	done      map[Node]uint64   // node -> execution instance in which its side effects were accounted for
+	gen       uint64            // the current execution instance
+	gens      uint64            // instances handed out
+	pure      map[Node]bool     // scanned nodes with no side effects
+	opq       map[*OpaqueNode]*opaqueFx
 }
 
 // NewEnv returns an Env with budget b and no variables.
 func NewEnv(b Budget) *Env {
-	return &Env{b: b, vars: map[string]Value{}, rx: map[string]*netRegex{}}
+	return &Env{b: b, vars: map[string]Value{}, rx: map[string]*netRegex{},
+		gone: map[string]bool{}, stuck: map[string]bool{}, shadow: map[string]bool{}, shadowCls: map[cmdClass]bool{},
+		done: map[Node]uint64{}, pure: map[Node]bool{}, opq: map[*OpaqueNode]*opaqueFx{}}
 }
 
 // Eval evaluates n. Anything it does not model exactly, or that touches
@@ -108,13 +128,25 @@ func (e *Env) elems(n int) bool { return e.charge(n) }
 func (e *Env) strOK(n int) bool { return n >= 0 && n <= e.b.MaxString }
 func (e *Env) arrOK(n int) bool { return n >= 0 && n <= e.b.MaxArray }
 
+// eval evaluates n. In Exec, a node that comes out Unknown may not have
+// evaluated all its parts, so its side effects are accounted for at once
+// (taint), before anything after it reads a variable.
 func (e *Env) eval(n Node) Value {
-	if n == nil || e.depth >= e.b.MaxDepth || !e.charge(1) {
+	if n == nil {
+		return unknown
+	}
+	if e.depth >= e.b.MaxDepth || !e.charge(1) {
+		if e.exec {
+			e.taint(n)
+		}
 		return unknown
 	}
 	e.depth++
 	v := e.node(n)
 	e.depth--
+	if e.exec && isUnknown(v) {
+		e.taint(n)
+	}
 	return v
 }
 
@@ -161,24 +193,39 @@ func (e *Env) node(n Node) Value {
 		return e.output(n.Stmts, false)
 	case *Paren:
 		return e.eval(n.X)
+	case *Assign:
+		if !e.exec {
+			return unknown
+		}
+		return e.assign(n)
+	case *Command:
+		return e.command(n)
+	case *Pipeline:
+		return e.pipeline(n)
 	}
-	// *Block, *Command, *Pipeline, *Assign, *ParamArg, *OpaqueNode.
+	// *Block, *ParamArg, *OpaqueNode.
 	return unknown
 }
 
 // lookupVar is a variable's value: Unknown unless it is known constant.
 func (e *Env) lookupVar(name string) Value {
-	if v, ok := e.vars[name]; ok {
-		return v
+	if !e.bytes(len(name)) {
+		return unknown
 	}
-	return unknown
+	return e.get(parseRef(name))
 }
 
 // ofs is $OFS, the separator PowerShell puts between array elements when
-// it converts an array to a string.
+// it converts an array to a string. Unset, it is a space.
 func (e *Env) ofs() (string, bool) {
+	if e.dead || e.stuck["ofs"] {
+		return "", false
+	}
 	v, set := e.vars["ofs"]
 	if !set {
+		if e.reset && !e.gone["ofs"] {
+			return "", false
+		}
 		return " ", true
 	}
 	if v.Kind == VStr {
@@ -193,18 +240,11 @@ func (e *Env) ofs() (string, bool) {
 func (e *Env) output(stmts []Node, always bool) Value {
 	out := []Value{}
 	for _, s := range stmts {
-		v := e.eval(s)
-		switch v.Kind {
-		case VUnknown:
+		vs, ok := e.stmtValues(s)
+		if !ok || !e.arrOK(len(out)+len(vs)) || !e.elems(len(vs)) {
 			return unknown
-		case VArray:
-			if !e.arrOK(len(out)+len(v.A)) || !e.elems(len(v.A)) {
-				return unknown
-			}
-			out = append(out, v.A...)
-		default:
-			out = append(out, v)
 		}
+		out = append(out, vs...)
 	}
 	if always {
 		return arrV(out)
@@ -349,7 +389,24 @@ func (e *Env) chain(n Node) Value {
 		spine = append(spine, cur)
 		cur = next
 	}
-	v := e.eval(cur)
+	// (Get-Variable x).Value and $VerbosePreference.ToString() read a
+	// value no Value kind holds, so the base and its first member are
+	// evaluated together (vars.go).
+	var v Value
+	handled := false
+	if len(spine) > 0 {
+		if m, ok := spine[len(spine)-1].(*Member); ok {
+			if v, handled = e.objectMember(cur, m); !handled {
+				v, handled = e.enumMember(cur, m)
+			}
+			if handled {
+				spine = spine[:len(spine)-1]
+			}
+		}
+	}
+	if !handled {
+		v = e.eval(cur)
+	}
 	// A run of string + is appended into one builder, so a long
 	// concatenation is linear rather than quadratic.
 	var sb strings.Builder
@@ -357,6 +414,11 @@ func (e *Env) chain(n Node) Value {
 	for i := len(spine) - 1; i >= 0; i-- {
 		if b, ok := spine[i].(*Binary); ok && b.Op == "+" && (building || v.Kind == VStr) {
 			if !building {
+				// Copying the left string into the builder: it may be a
+				// variable's value, copied again by every statement.
+				if !e.bytes(len(v.S)) {
+					return unknown
+				}
 				sb.Reset()
 				sb.WriteString(v.S)
 				building = true
@@ -378,7 +440,11 @@ func (e *Env) chain(n Node) Value {
 		case *Binary:
 			v = e.binary(s.Op, v, s.R)
 		case *Member:
+			recv := v
 			v = e.member(s, v)
+			if e.exec && s.Call {
+				e.called(s, recv, v)
+			}
 		case *Index:
 			v = e.index(v, e.eval(s.I))
 		}
@@ -726,6 +792,18 @@ func (e *Env) cast(t string, x Value) Value {
 		return arrV(out)
 	}
 	switch t {
+	case "type":
+		// [type]'Net.WebClient' names a type. Only plain dotted names are
+		// modelled: no generics, assembly names or spaces.
+		switch x.Kind {
+		case VTypeName:
+			return x
+		case VStr:
+			if typeNameText(x.S) && e.bytes(len(x.S)) {
+				return typeV(canonType(x.S))
+			}
+		}
+		return unknown
 	case "object":
 		return x
 	case "array":
@@ -779,6 +857,25 @@ func (e *Env) cast(t string, x Value) Value {
 		return intV(n)
 	}
 	return unknown
+}
+
+// typeNameText reports a dotted .NET type name, optionally an array type.
+func typeNameText(s string) bool {
+	s = strings.TrimSuffix(s, "[]")
+	if s == "" || len(s) > maxTypeLen {
+		return false
+	}
+	for _, part := range strings.Split(s, ".") {
+		if part == "" || isASCIIDigit(part[0]) {
+			return false
+		}
+		for i := 0; i < len(part); i++ {
+			if c := part[i]; !isASCIILetter(c) && !isASCIIDigit(c) && c != '_' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // parseDecimal accepts only a plain optional sign and decimal digits;

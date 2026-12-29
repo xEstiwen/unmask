@@ -702,6 +702,7 @@ type hostileProbe struct {
 	name string
 	src  string      // one or more statements, evaluated in order on one Env
 	env  func() *Env // nil: a fresh Env with the default budget
+	exec bool        // run src with Exec instead of evaluating each statement
 }
 
 // hostileProbes are the inputs reviewers built to make one Env do more
@@ -868,6 +869,28 @@ func hostileProbes() []hostileProbe {
 	add(".Trim() of 4 MB", `(' '*4000000).Trim()`)
 	add("[int] of 4 MB of signs", `[int]('+'*4000000)`)
 	add("a 4 MB member name", `'a'.('x'*4000000)()`)
+
+	// Statements: Exec, ForEach-Object and variable tracking.
+	ex := func(name, src string) { ps = append(ps, hostileProbe{name: name, src: src, exec: true}) }
+	ex("100,000 statements $a=$a+'x'", "$a=''"+R("; $a=$a+'x'", 100000))
+	ex("100,000 statements $a+='x'*64", "$a=''"+R("\n$a+='x'*64", 100000))
+	ex("ForEach-Object over 65,536 growing a string", `$s=''; `+arr+` | % { $s += $_ }`)
+	ex("ForEach-Object over 65,536 doubling a string", `$s='x'; `+arr+` | % { $s += $s }`)
+	ex("ForEach-Object over 65,536 with Set-Variable", arr+` | % { Set-Variable s ((Get-Variable s -ValueOnly)+$_) }`)
+	ex("200 nested ForEach-Object", R(`1..2 | % { `, 200)+`$s += 'x'`+R(` }`, 200))
+	ex("200 nested ForEach-Object, 65,536 each", R(arr+` | % { `, 200)+`'x'`+R(` }`, 200))
+	ex("Set-Variable in a loop of 10,000", `1..10000 | % { Set-Variable x ((Get-Variable x -ValueOnly)+'a') }`)
+	ex("10,000 Set-Variable statements", "sv x ''"+R("\nSet-Variable x ($x+'a')", 10000))
+	ex("10,000 Set-Item and Get-ChildItem", "si variable:x ''"+R("\nSet-Item variable:x ((gci variable:x).Value+'a')", 10000))
+	ex("100,000 unknown-base terms", `$null = $u`+R(`+'a'`, 100000))
+	ex("100,000 unknown-base terms, 10 times", R(`$null = $u`+R(`+'a'`, 10000)+"\n", 10))
+	ex("10,000 nested parens with an assignment", `$null = `+R("(", 10000)+`$x='b'`+R(")", 10000))
+	ex("1 MB if statement", `if ($c) { `+R(`$x = 'a'; `, 100000)+` }`)
+	ex("1 MB of Opaque statements", R("$x[0] = 1\n", 100000))
+	ex("ForEach-Object over 65,536 with an if", `$s=''; `+arr+` | % { if ($c) { $s += $_ } }`)
+	ex("deep string subexpressions in an if", `if ($c) { "`+R(`$("`, 90)+`x`+R(`")`, 90)+`" }`)
+	ex("100,000 Write-Host -ov", R("Write-Host a -ov x\n", 100000))
+	ex("65,536 elements through 10 stages", arr+R(` | % { $_ }`, 10))
 	return ps
 }
 
@@ -888,8 +911,12 @@ func TestHostileProbes(t *testing.T) {
 			e = p.env()
 		}
 		start := time.Now()
-		for _, s := range stmts {
-			e.Eval(s)
+		if p.exec {
+			e.Exec(&Script{Src: p.src, Stmts: stmts})
+		} else {
+			for _, s := range stmts {
+				e.Eval(s)
+			}
 		}
 		d := time.Since(start)
 		total += d
@@ -998,5 +1025,406 @@ func TestRegexCostBounds(t *testing.T) {
 		if got := stretch(tree); got != c.want {
 			t.Errorf("stretch(%q) = %d, want %d", c.pat, got, c.want)
 		}
+	}
+}
+
+// ---- statements (Exec)
+
+// execSrc parses src, runs every statement but the last with Exec on a
+// fresh Env, and evaluates the last one.
+func execSrc(t *testing.T, src string) Value {
+	t.Helper()
+	s := Parse(src)
+	if len(s.Stmts) == 0 {
+		t.Fatalf("Parse(%q): no statements", src)
+	}
+	e := NewEnv(DefaultBudget())
+	last := len(s.Stmts) - 1
+	e.Exec(&Script{Src: s.Src, Stmts: s.Stmts[:last]})
+	return e.Eval(s.Stmts[last])
+}
+
+func checkExecStrs(t *testing.T, cases []strCase) {
+	t.Helper()
+	for _, c := range cases {
+		if v := execSrc(t, c.src); v.Kind != VStr || v.S != c.want {
+			t.Errorf("%q: last statement = %v %q, want Str %q", c.src, v.Kind, v.S, c.want)
+		}
+	}
+}
+
+func checkExecUnknown(t *testing.T, srcs ...string) {
+	t.Helper()
+	for _, src := range srcs {
+		if v := execSrc(t, src); v.Kind != VUnknown {
+			t.Errorf("%q: last statement = %v %q %d, want Unknown", src, v.Kind, v.S, v.I)
+		}
+	}
+}
+
+func TestStraightLineVars(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`$a='Wri'; $b=$a+'te'; $b`, "Write"},
+		{`${x y}='q'; ${x y}`, "q"},
+		{"$a='Wri'\n$b=$a+'te'\n$b", "Write"},
+		{`$A='x'; $a`, "x"},
+		{`${v` + "`" + `ar}='q'; $VAR`, "q"},
+		{`$script:a='s'; $a`, "s"},
+		{`$a='s'; $global:a`, "s"},
+		{`$local:a='l'; $private:a`, "l"},
+		{`${script:a}='q'; $a`, "q"},
+		{`$variable:a='v'; ${variable:A}`, "v"},
+		{`$a='x'; $a+='y'; $a`, "xy"},
+		{`$n=5; $n*=3; $n-=1; "$n"`, "14"},
+		{`$s='ab'; $s*=2; $s`, "abab"},
+		{`$a = $b = 'z'; $a+$b`, "zz"},
+		{`$x = 1,2; $x -join '-'`, "1-2"},
+		{`$x = @(); $x += 'a'; $x += 'b'; $x -join ''`, "ab"},
+		{`"$true$false$null"`, "TrueFalse"},
+		{`$null + 'x'`, "x"},
+		{`$null = 'a'; $null + 'b'`, "b"},
+		{`$true = 'a'; "$true"`, "True"},
+		{`$x = 'a'; $y = "$x-$($x+'b')"; $y`, "a-ab"},
+		{`$y = $( $x = 'q'; $x + 'r' ); $y + $x`, "qrq"},
+		{`$y = @( $x = 'q' ); "$($y.Count)$x"`, "0q"},
+		{`$p = ($x = 'q') + 'r'; $p + $x`, "qrq"},
+		{`$OFS='-'; [string]('a','b')`, "a-b"},
+		{`$env:foo = 'bar'; $env:FOO`, "bar"},
+		{`$env:comspec = 'x'; $env:ComSpec`, "x"},
+		{`$env:foo = 5; $env:foo`, "5"},
+		{`$x = 'a'; Write-Host ($x='b'); $x`, "b"},
+		{`$x = 'a'; Start-Sleep 1; $x`, "a"},
+		{`$x = 'a'; 'abc'.Substring(1) | Out-Null; $x`, "a"},
+		{`$x = 'a'; [string]::Concat('b', 'c'); 'd'.ToUpper(); $x`, "a"},
+		{`$x = 'a'; $t = [Convert]::FromBase64String('YQ=='); $x`, "a"},
+		{`$x = 'a'; $t = [Text.Encoding]::UTF8.GetString($b); $x`, "a"},
+		{`$x = 'a'; $h = @{k = 1; j = 'x'}; $x`, "a"},
+		{`$x = 'a'; $h = @{k=1}; $x`, "a"},
+	})
+	if v := execSrc(t, `$env:foo = ''; $env:foo`); v.Kind != VNull {
+		t.Errorf("an empty environment value removes it: got %v", v.Kind)
+	}
+	checkExecUnknown(t, `$y`, `$a = 'x'; $using:a`, `$a = 'x'; ${c:\a}`)
+
+	// Lookup takes the name with or without $, in any case and scope.
+	s := Parse(`$a = 'q'; $script:b = 1`)
+	e := NewEnv(DefaultBudget())
+	e.Exec(s)
+	for _, n := range []string{"a", "A", "$a", "script:a", "${a}", "global:A"} {
+		if v := e.Lookup(n); v.Kind != VStr || v.S != "q" {
+			t.Errorf("Lookup(%q) = %v %q, want q", n, v.Kind, v.S)
+		}
+	}
+	if v := e.Lookup("b"); v.Kind != VInt || v.I != 1 {
+		t.Errorf("Lookup(b) = %v %d, want 1", v.Kind, v.I)
+	}
+	if v := e.Lookup("ShellId"); v.S != "Microsoft.PowerShell" {
+		t.Errorf("Lookup(ShellId) = %v %q", v.Kind, v.S)
+	}
+	// Exec calls share the Env's variables.
+	e.Exec(Parse(`$c = $a + 'r'`))
+	if v := e.Lookup("c"); v.S != "qr" {
+		t.Errorf("a second Exec sees the first: Lookup(c) = %v %q", v.Kind, v.S)
+	}
+}
+
+func TestSetGetVariable(t *testing.T) {
+	setters := []string{
+		`Set-Variable x 'a'`, `sv x 'a'`, `set x 'a'`, `SV -Name x -Value 'a'`,
+		`Set-Variable -Va 'a' -N x`, `SV ('x') ("a")`, `Set-Variable x a`,
+		`Set-Item variable:x 'a'`, `si variable:x 'a'`, `SET-ITEM -Path Variable:\x -Value 'a'`,
+		`Set-Item -LiteralPath variable:/x -Value 'a'`,
+		`New-Variable x 'a'`, `nv x 'a'`, `New-Variable -Name x -Value 'a'`,
+		`Microsoft.PowerShell.Utility\Set-Variable x 'a'`,
+		`&('Set-'+'Variable') x 'a'`, `.("sv") x a`, `& 'sv' x a`,
+		`Set-Variable x 'a' -Force -ErrorAction SilentlyContinue`,
+		`Set-Variable x 'a' -Scope Global`,
+		`$x = 'a'`,
+	}
+	getters := []string{
+		`(Get-Variable x).Value`, `(gv x -ValueOnly)`, `(gv x -Va)`, `(GET-VARIABLE -Name x -Value)`,
+		`$x`, `(Get-ChildItem variable:x).Value`, `(gci Variable:x).value`, `(dir variable:\x).VALUE`,
+		`(ls variable:x).Value`, `(ChildItem variable:x).Value`, `(Get-Item variable:x).Value`,
+		`(gi variable:x).Value`, `(Item variable:x).Value`, `(Variable x -ValueOnly)`,
+		`(Get-Variable x).'Value'`, `(Get-Variable -Name 'x').Value`, `(gci -Path variable:x).Value`,
+		`(Get-Item -LiteralPath variable:x).Value`, `"$((gv x).Value)"`,
+	}
+	for _, s := range setters {
+		for _, g := range getters {
+			src := s + "; " + g
+			if v := execSrc(t, src); v.Kind != VStr || v.S != "a" {
+				t.Errorf("%q = %v %q, want a", src, v.Kind, v.S)
+			}
+		}
+	}
+	checkExecStrs(t, []strCase{
+		// Invoke-Obfuscation TOKEN\TYPE: a type stored, then used statically.
+		{`Set-Item ('VAriABle:9Ft') ([TYpE]('Str'+'ing')); ( GeT-VaRIaBLE ("9Ft") -VaLueOnLy)::Concat('a','b')`, "ab"},
+		{`SV 9Ft ([type]'string'); (GEt-ChildItem VARIabLE:9Ft).VALuE::Concat('a','b')`, "ab"},
+		{`Set-Variable -Name a,b -Value 'q'; $a + $b`, "qq"},
+		{`$x='a'; Clear-Variable x; "[$x]"`, "[]"},
+		{`$x='a'; Remove-Variable x; "[$x]"`, "[]"},
+		{`$x='a'; rv x; nv x 'n'; $x`, "n"},
+		{`$x='a'; nv x 'n'; $x`, "a"},
+		{`$x='a'; nv x 'n' -Force; $x`, "n"},
+		{`$x='a'; sv x 'b' -ov y; $x`, "b"},
+		{`$x='a'; sv y ($x='b'); $y + $x`, "bb"},
+		{`(Get-Item env:comspec).Value`, `C:\WINDOWS\system32\cmd.exe`},
+		{`$env:q = 'r'; (gci env:q).Value`, "r"},
+		{`Set-Item env:q 'r'; $env:Q`, "r"},
+		{`$x = 'a'; Get-Variable x; $x`, "a"},
+		{`[string](Get-Variable ShellId -ValueOnly)[1]`, "i"},
+	})
+	if v := execSrc(t, `(Get-Variable true -ValueOnly)`); v.Kind != VBool || v.I != 1 {
+		t.Errorf("gv true = %v %d", v.Kind, v.I)
+	}
+	checkExecUnknown(t,
+		`sv x 'a'; (gv x -V)`,           // ambiguous: -ValueOnly or -Verbose
+		`sv x 'a'; (gv x*).Value`,       // wildcard
+		`sv x 'a'; (gv x -Va -Scope 1)`, // a parameter not modelled
+		`sv x 'a'; (gv x).Name`,
+		`sv x 'a'; (gv x)`,
+		`sv x 1,2; (gv x -ValueOnly)`,
+		`sv x 'a'; (gci variable:x -Name).Value`,
+		`sv x 'a'; (gci variable:x*).Value`,
+		`sv x 'a' -WhatIf; $x`,
+		`sv x 'a' -Option ReadOnly; $x`,
+		`sv x 'a' -Option ReadOnly; $x = 'b'; $x`,
+		`sv x 'a' -Option ReadOnly; sv x 'b' -Force; $x`,
+		`sv x 'a'; sv x; $x`,
+		`$x='a'; Write-Host hi -OutVariable x; $x`,
+		`$x='a'; Write-Host hi -ov:x; $x`,
+		`$x='a'; Write-Host hi -OutV +x; $x`,
+		`$x='a'; sv y 'b' -ov x; $x`,
+		`$x='a'; iwr http://example.com -SessionVariable x; $x`,
+		`$y='k'; Set-Variable ('a'+'*') 1; $y`,
+		`$y='k'; Set-Variable $unknownName 1; $y`,
+		`$y='k'; Set-Item $unknownPath 1; $y`,
+		`$y='k'; Clear-Variable y*; $y`,
+		`$y='k'; Remove-Variable *; $y`,
+		`$y='k'; Set-Variable -Name y -Value 'a' -Visibility Private; $y`,
+		`$y='k'; New-Item variable:y -Value 'a'; $y`,
+		`$y='k'; Set-Item function:y {1}; $y`,
+		`$y='k'; Set-Item y 'a'; $y`,
+		`$y='k'; 'a' | Set-Variable y; $y`,
+		`$y='k'; Set-Variable y 'a' 'b'; $y`,
+		`$y='k'; Set-Variable -Nme y 'a'; $y`,
+		`$y='k'; New-Variable y,z 'a' -Force; $y`,
+		`(Get-Item env:username).Value`,
+		`Set-Variable 'script:y' 'a'; $y`,
+	)
+	// Set-Variable is not run by Eval: only Exec has side effects.
+	e := NewEnv(DefaultBudget())
+	if v := e.Eval(Parse(`Set-Variable x 'a'`).Stmts[0]); v.Kind != VUnknown {
+		t.Errorf("Eval(Set-Variable) = %v, want Unknown", v.Kind)
+	}
+	if v := e.Lookup("x"); v.Kind != VUnknown {
+		t.Errorf("Eval ran Set-Variable: $x = %v %q", v.Kind, v.S)
+	}
+}
+
+func TestUnknownStaysSource(t *testing.T) {
+	checkExecUnknown(t,
+		`$x=''; foreach($i in 1..3){$x+='a'}; $x+'y'`,
+		`foreach($i in 1..3){$x+='a'}; $x+'y'`,
+		`$i = 1; foreach($i in 1..3){}; $i`,
+		`$env:USERNAME`, `"$env:USERNAME-" + 'x'`, `$HOME`, `$PWD`, `$PID`, `$Host`, `$env:Path`,
+		`$_`, `$PSItem`, `$args`, `$Matches`, `$LASTEXITCODE`, `$?`,
+		// Side effects in what Eval does not evaluate are never skipped.
+		`$x='a'; $null = (Unknown-Thing) + ($x='b'); $x`,
+		`$x='a'; $null = $u + ($x='b'); $x`,
+		`$x='a'; $null = $u.Foo(($x='b')); $x`,
+		`$x='a'; $null = @($u, ($x='b')); $x`,
+		`$x='a'; $null = "$u$($x='b')"; $x`,
+		`$x='a'; $null = [string]::Format($u, ($x='b')); $x`,
+		`$x='a'; $null = $u[($x='b')]; $x`,
+		`$x='a'; $null = ($u) -f ($x='b'); $x`,
+		`$x='a'; if($c){$x='b'}; $x`,
+		`$x='a'; if($c){Set-Variable x 'b'}; $x`,
+		`$x='a'; if($c){$x++}; $x`,
+		`$x='a'; while($c){ "$($x='b')" }; $x`,
+		`$x='a'; $h = @{k = ($x = 'b')}; $x`,
+		`$x='a'; { $x = 'b' }; $x`,
+		`$x='a'; Write-Host { $x = 'b' }; $x`,
+		`$x='a'; $x++; $x`,
+		`$x='a'; ++$x; $x`,
+		`$x='a'; $x--; $x`,
+		`$x='a'; [int]$x = 5; $x = 'q'; $x`,
+		`$x='a'; [ValidateSet('a','q')]$x = 'a'; $x = 'q'; $x`,
+		`$x='a'; $x[0] = 'b'; $x`,
+		`$x='a'; $x.Length = 1; $x`,
+		`$x='a'; $q,$x = 1,2; $x`,
+		`$x='a'; [void][int]::TryParse('5', [ref]$x); $x`,
+		`$x='a'; $x ??= 'b'; $x`,
+		`$x='a'; $x += ($x = 'b'); $x`,
+		`$x='a'; 'q' -match 'q'; $Matches`,
+		// Code the evaluator cannot see.
+		`$x='a'; function f { $script:x = 'b' }; f; $x`,
+		`function f { $script:x = 'b' }; $x='a'; f; $x`,
+		`function Write-Host { $script:x = 'b' }; $x='a'; Write-Host; $x`,
+		`function sv { $script:x = 'b' }; sv x 'a'; $x`,
+		`$function:sv = { $script:x = 'b' }; sv x 'a'; $x`,
+		`function Set-Variable { $script:x = 'b' }; sv x 'a'; $x`,
+		`$x='a'; $h = @{k = Get-Thing}; $x`,
+		`$x='a'; $h = @{k=Get-Thing}; $x`,
+		`$x='a'; iex '$x = 2'; $x`,
+		`$x='a'; Invoke-Expression $s; $x`,
+		`$x='a'; .($ShellId[1]+$ShellId[13]+'x') '$x = 2'; $x`,
+		`iex $s; $x = 'c'; $x`,
+		`iex $s; sv x 'c'; $x`,
+		`$x='a'; & $sb; $x`,
+		`$sb = { $x = 'b' }; $x='a'; & $sb; $x`,
+		`$sb = { $x = 'b' }; $x='a'; $sb.Invoke(); $x`,
+		`$x='a'; . .\other.ps1; $x`,
+		`$x='a'; Get-Thing; $x`,
+		`$x='a'; Get-Thing | ForEach-Object { 1 }; $x`,
+		`$x='a'; $o.Foo(); $x`,
+		`$x='a'; $o.$m(); $x`,
+		`$x='a'; $ExecutionContext.InvokeCommand.InvokeScript('$x=1'); $x`,
+		`$x='a'; $ExecutionContext.SessionState.PSVariable.Set('x', 1); $x`,
+		`$x='a'; Set-Alias sv iex; sv x 'b'; $x`,
+		`$x='a'; Import-Module m; $x`,
+		`$x='a'; Add-Member -InputObject $o ScriptMethod m { $script:x = 1 }; $x`,
+		`$OFS = $u; [string](1,2)`,
+		`Get-Thing; [string](1,2)`,
+		`Get-Thing; $VerbosePreference.ToString()`,
+		`Get-Thing; $env:ComSpec`,
+		// Constants and typed preference variables are not overwritten
+		// with the script's value.
+		`$ShellId = 'zz'; $ShellId`,
+		`Set-Variable PSHome 'zz'; $PSHome`,
+		`$VerbosePreference = 'Continue'; $VerbosePreference.ToString()`,
+		`$MaximumDriveCount = '5'; $MaximumDriveCount`,
+		`$_ = 'q'; $_`,
+	)
+	checkExecStrs(t, []strCase{
+		{`$x = 'a'; $y = (1..3 | % { $x += 'b' }); $x`, "abbb"},
+		{`$x = 'a'; 1..3 | % { $x += 'b'; Get-Date }; $x`, "abbb"},
+		{`iex $s; $ShellId[1] + $PSHome[4]`, "ii"},
+		{`$x='a'; if($c){$y='b'}; $x`, "a"},
+		{`$x='a'; foreach($i in 1..3){ Write-Host $x }; $x`, "a"},
+		// Both ends of a range are evaluated, even when one is Unknown.
+		{`$x='a'; $null = $u..($x=1); "$x"`, "1"},
+	})
+	if v := execSrc(t, `iex $s; $true`); v.Kind != VBool || v.I != 1 {
+		t.Errorf("constants survive unseen code: $true = %v", v.Kind)
+	}
+	// Running out of budget leaves nothing trusted.
+	b := DefaultBudget()
+	b.Steps = 50
+	e := NewEnv(b)
+	e.Exec(Parse(`$x = 'a'; $y = 'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'+'b'; $x = 'c'`))
+	if v := e.Lookup("x"); v.Kind != VUnknown {
+		t.Errorf("after the budget ran out, $x = %v %q, want Unknown", v.Kind, v.S)
+	}
+	// Past MaxDepth (and past the parser's cap) an assignment is still seen.
+	for _, n := range []int{300, 3000} {
+		src := "$x='a'; $null = " + strings.Repeat("(", n) + "$x='b'" + strings.Repeat(")", n) + "; $x"
+		if v := execSrc(t, src); v.Kind == VStr && v.S == "a" {
+			t.Errorf("%d nested parens: an assignment inside was skipped", n)
+		}
+	}
+}
+
+func TestAutoVarsSpellIex(t *testing.T) {
+	checkStrs(t, []strCase{
+		{`$ShellId[1]+$ShellId[13]+'x'`, "iex"},
+		{`$PSHome[4]+$PSHome[30]+'x'`, "iex"},
+		{`$PSHome[21]+$PSHome[30]+'x'`, "iex"},
+		{`($env:ComSpec[4,15,25]-join'')`, "Iex"}, // PowerShell command names ignore case
+		{`($env:ComSpec[4,24,25]-join'')`, "Iex"},
+		{`$env:Public[13]+$env:Public[5]+'x'`, "iex"},
+		{`$VerbosePreference.ToString()[1,3]+'x'-join''`, "iex"},
+		{`${env:comspec}`, `C:\WINDOWS\system32\cmd.exe`},
+		{`$ShellId`, "Microsoft.PowerShell"},
+		{`$PSHOME`, `C:\Windows\System32\WindowsPowerShell\v1.0`},
+		{`"$MaximumDriveCount"`, "4096"},
+	})
+	if v := evalSrc(t, `$MaximumDriveCount`); v.Kind != VInt || v.I != 4096 {
+		t.Errorf("$MaximumDriveCount = %v %d", v.Kind, v.I)
+	}
+	// An enum is not a string.
+	checkUnknown(t, `$VerbosePreference`, `[string]$VerbosePreference`, `$VerbosePreference[1]`,
+		`$VerbosePreference + 'x'`, `$VerbosePreference.Length`, `$VerbosePreference.ToString(1)`,
+		`$DebugPreference`, `$env:SystemRoot`)
+}
+
+func TestTypeValues(t *testing.T) {
+	for _, c := range []strCase{
+		{`[Type]('Net.WebClient')`, "Net.WebClient"},
+		{`[Type]('Net.'+'WebClient')`, "Net.WebClient"},
+		{`[type]'System.String'`, "string"},
+		{`[Type]([type]'string')`, "string"},
+		{`[TYpE]("{1}{0}" -F 'ent','Net.WebCli')`, "Net.WebClient"},
+	} {
+		if v := evalSrc(t, c.src); v.Kind != VTypeName || v.S != c.want {
+			t.Errorf("Eval(%q) = %v %q, want TypeName %q", c.src, v.Kind, v.S, c.want)
+		}
+	}
+	checkUnknown(t, `[type]'Net. WebClient'`, `[type]''`, `[type]'a,b'`, `[type]1`, `[type]$x`)
+	src := `New-Object ([Type]('Net.'+'WebClient'))`
+	cmd, ok := Parse(src).Stmts[0].(*Command)
+	if !ok || len(cmd.Args) != 1 {
+		t.Fatalf("Parse(%q) = %s", src, dump(src, Parse(src).Stmts[0]))
+	}
+	e := NewEnv(DefaultBudget())
+	if v := e.Eval(cmd.Args[0]); v.Kind != VTypeName || v.S != "Net.WebClient" {
+		t.Errorf("New-Object's argument = %v %q, want TypeName Net.WebClient", v.Kind, v.S)
+	}
+	if v := e.Eval(cmd); v.Kind != VUnknown {
+		t.Errorf("New-Object itself = %v, want Unknown", v.Kind)
+	}
+	checkExecStrs(t, []strCase{{`$x = 'a'; $w = New-Object ([Type]('Net.'+'WebClient')); $x`, "a"}})
+	checkExecUnknown(t, `$w = New-Object Net.WebClient; $w`)
+}
+
+func TestForEachObject(t *testing.T) {
+	checkStrs(t, []strCase{
+		{`-join ('104,105' -split ',' | % { [char][int]$_ })`, "hi"},
+		{`('104,105' -split ',' | ForEach-Object { [char][int]$_ }) -join ''`, "hi"},
+		{`-join ('104,105' -split ',' | foreach { [char][int]$_ })`, "hi"},
+		{`-join ('104,105' -split ',' | FOREACH-OBJECT -Process { [char][int]$PSItem })`, "hi"},
+		{`-join ('104,105' -split ',' | % -Pr { [char][int]$_ })`, "hi"},
+		{`-join ((50,51) | %{ [char]($_ -bxor 0x5a) })`, "hi"},
+		{`-join ((50,51) | ForEach-Object { [char]($_ -bxor 0x5a) })`, "hi"},
+		{`-join ((50,51) | foreach { [char]($_ -bxor 0x5a) })`, "hi"},
+		{`-join ('a' | % { $_ + 'b' })`, "ab"},
+		{`-join (@() | % { 'x' })`, ""},
+		{`-join (((1,2),(3,4)) | % { $_.Count })`, "22"},
+		{`-join (1,2 | % { $_; $_ } | % { "$_" })`, "1122"},
+		{`[string](1..3 | % { $_ * 2 })`, "2 4 6"},
+	})
+	checkExecStrs(t, []strCase{
+		{`$s=''; 1..3 | % { $s += 'x' }; $s`, "xxx"},
+		{`$r = -join ((1,2) | % { $o = $_; (3,4) | % { "$o$_" } }); $r`, "13142324"},
+		{`$log=''; 1,2 | % { $log += "a$_"; $_ } | % { $log += "b$_" }; $log`, "a1b1a2b2"},
+		{`$t = 'q'; 1 | % { $_ = 'z'; $t = $_ }; $t`, "z"},
+		{`1,2 | % { Set-Variable last $_ }; "$last"`, "2"},
+	})
+	checkExecUnknown(t, `1,2 | % { 1 }; $_`)
+	checkUnknown(t,
+		`$null | % { 'x' }`, // $null runs the block once; $() runs it zero times
+		`1,2 | % { $_ } -Begin {}`,
+		`1 | % Length`,
+		`1 | % {1} {2}`,
+		`1 | % $b`,
+		`1 | Sort-Object`,
+		`1 | % { $_ } | Out-Null`,
+		`1 | % { $x = $_ }`, // Eval runs no assignment
+		`1 | % { $_ } -PipelineVariable p`,
+		`$u | % { 'x' }`,
+	)
+}
+
+func TestExecNeverPanics(t *testing.T) {
+	for _, src := range robustInputs {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("Exec panicked on %q: %v", src, r)
+				}
+			}()
+			NewEnv(DefaultBudget()).Exec(Parse(src))
+		}()
 	}
 }
