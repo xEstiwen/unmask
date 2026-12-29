@@ -3,17 +3,31 @@ package ps
 import "strings"
 
 // Statements. Exec runs a script's statements in order without running
-// anything: it performs the assignments and the variable commands it
-// models, and for everything else it works out which variables the code
-// could have changed and makes them Unknown from that point on.
+// anything. It runs a statement exactly only when every node in it is on
+// a closed allowlist of shapes whose side effects it understands:
+//
+//   - pure expressions: literals, variable reads, operators, casts other
+//     than [ref], property reads, and the methods of strings, numbers and
+//     pure types called with scalar arguments;
+//   - assignment, = or a compound operator, to a plain variable or an
+//     environment variable that is not automatic or a preference;
+//   - the modelled variable commands, with arguments that bind to the
+//     parameters the model handles;
+//   - ForEach-Object and Where-Object with a literal block, & { … } and
+//     . { … }, whose bodies are held to the same rules;
+//   - the inert commands, which write no variable, and New-Object.
+//
+// Anything else kills the Env (die): from then on no variable is known,
+// for good, and only constants ($null, $true, $false, $ShellId, $PSHome)
+// and literals still fold.
 //
 // The rule that keeps the values honest: a side effect is never skipped.
 // Eval short-circuits (once a left operand is Unknown the right one is not
-// evaluated), so in Exec every node that evaluates to Unknown is scanned
-// (taint) for what it could have done: an assignment makes its target
-// Unknown, a variable command its targets, and code the scan cannot see
-// (a command or method from outside the script, Invoke-Expression, a
-// script block run by name) makes every variable Unknown.
+// evaluated), so in Exec every node that evaluates to Unknown is walked
+// (taint) at once, before anything after it runs. The walk holds what was
+// not evaluated to the same allowlist, judged from the nodes alone: an
+// assignment to a plain variable, or a modelled writer with literal names,
+// makes its targets Unknown; any other shape kills.
 //
 // The scope model is flat: script:, global:, local: and private: name the
 // same variable, as they do when a script runs at the global scope
@@ -31,8 +45,9 @@ const (
 )
 
 type varRef struct {
-	kind refKind
-	name string
+	kind  refKind
+	name  string
+	drive bool // written with the variable: drive
 }
 
 var scopePrefixes = []string{"script:", "global:", "local:", "private:"}
@@ -46,10 +61,10 @@ func parseRef(name string) varRef {
 			break
 		}
 	}
-	kind := refVar
+	kind, drive := refVar, false
 	switch {
 	case strings.HasPrefix(name, "variable:"):
-		name = name[len("variable:"):]
+		name, drive = name[len("variable:"):], true
 	case strings.HasPrefix(name, "env:"):
 		kind, name = refEnv, name[len("env:"):]
 	case strings.HasPrefix(name, "function:"):
@@ -63,7 +78,7 @@ func parseRef(name string) varRef {
 	if kind == refVar && name == "psitem" {
 		name = "_"
 	}
-	return varRef{kind, name}
+	return varRef{kind, name, drive}
 }
 
 func (e *Env) ref(name string) varRef {
@@ -90,8 +105,11 @@ func (e *Env) get(r varRef) Value {
 	switch r.kind {
 	case refVar:
 		n := r.name
-		if a, ok := autoVars[n]; ok && a.fixed && !e.stuck[n] {
-			return a.v
+		if a, ok := autoVars[n]; ok && a.fixed {
+			return a.v // Constant and AllScope: no code can change them
+		}
+		if e.dead {
+			return unknown
 		}
 		if n == "_" {
 			if e.item != nil {
@@ -99,7 +117,7 @@ func (e *Env) get(r varRef) Value {
 			}
 			return unknown
 		}
-		if engineVars[n] || e.stuck[n] || e.dead {
+		if engineVars[n] {
 			return unknown
 		}
 		if v, ok := e.vars[n]; ok {
@@ -107,9 +125,6 @@ func (e *Env) get(r varRef) Value {
 		}
 		if e.gone[n] {
 			return nullV
-		}
-		if e.reset {
-			return unknown
 		}
 		return autoVars[n].v // Unknown when not predefined, and for an enum
 	case refEnv:
@@ -119,7 +134,7 @@ func (e *Env) get(r varRef) Value {
 		if v, ok := e.vars["env:"+r.name]; ok {
 			return v
 		}
-		if s, ok := autoEnv[r.name]; ok && !e.reset {
+		if s, ok := autoEnv[r.name]; ok {
 			return strV(s)
 		}
 	}
@@ -127,31 +142,39 @@ func (e *Env) get(r varRef) Value {
 }
 
 // enumName is the name of an enum-valued predefined variable, which is
-// what its .ToString() returns, while the script has not changed it.
+// what its .ToString() returns. A script cannot change one without
+// killing the Env.
 func (e *Env) enumName(name string) (string, bool) {
 	r := parseRef(name)
 	a, ok := autoVars[r.name]
-	if r.kind != refVar || !ok || a.enum == "" || e.dead || e.reset || e.stuck[r.name] || e.gone[r.name] {
-		return "", false
-	}
-	if _, set := e.vars[r.name]; set {
+	if r.kind != refVar || !ok || a.enum == "" || e.dead {
 		return "", false
 	}
 	return a.enum, true
 }
 
-// set assigns v as PowerShell would. Unknown v makes the variable Unknown.
+// writable reports a variable a script may write without killing the
+// Env: a plain variable that is not automatic or a preference, or an
+// environment variable. $null = … discards.
+func writable(r varRef) bool {
+	switch r.kind {
+	case refEnv:
+		return true
+	case refVar:
+		return !r.drive && !protectedVars[r.name]
+	}
+	return false // $using:x, ${c:\file}, $function:f, $alias:a
+}
+
+// set assigns v as PowerShell would. Unknown v makes the variable
+// Unknown; a variable that is not writable kills the Env.
 func (e *Env) set(r varRef, v Value) {
 	e.writes++
-	switch r.kind {
-	case refNone:
-		// $using:x, ${c:\file} or a name this model cannot place: it may
-		// name any variable.
-		e.resetVars()
-	case refCode:
-		// $function:name = { … } defines a command.
-		e.shadowName(r.name)
-	case refEnv:
+	if !writable(r) {
+		e.die()
+		return
+	}
+	if r.kind == refEnv {
 		k := "env:" + r.name
 		s, ok := scalarStr(v)
 		switch {
@@ -163,65 +186,31 @@ func (e *Env) set(r varRef, v Value) {
 		default:
 			e.vars[k] = strV(s)
 		}
-	case refVar:
-		n := r.name
-		switch _, auto := autoVars[n]; {
-		case n == "null", n == "true", n == "false":
-			// $null discards; $true and $false are constants.
-		case n == "_":
-			if e.item != nil {
-				*e.item = v
-			}
-		case engineVars[n]:
-		case auto:
-			// PowerShell refuses to change a Constant ($ShellId, $PSHome)
-			// and converts a value assigned to a typed preference variable
-			// ($VerbosePreference is an ActionPreference). Either way the
-			// script's value is not what the variable holds.
-			e.stuck[n] = true
-		default:
-			e.vars[n] = v
-			delete(e.gone, n)
-		}
+		return
 	}
+	if r.name == "null" {
+		return // $null = … discards
+	}
+	e.vars[r.name] = v
+	delete(e.gone, r.name)
 }
 
 // mark makes the variable r names Unknown from here on.
 func (e *Env) mark(r varRef) { e.set(r, unknown) }
 
-// stick makes a variable Unknown for good: it was given a type constraint
-// or options (ReadOnly, a validation attribute) that change what later
-// assignments do.
-func (e *Env) stick(r varRef) {
-	e.writes++
-	switch r.kind {
-	case refVar:
-		if a, ok := autoVars[r.name]; !ok || !a.fixed || r.name == "shellid" || r.name == "pshome" {
-			e.stuck[r.name] = true
-		}
-	default:
-		e.mark(r)
-	}
-}
-
 // remove is Remove-Variable: afterwards $x is $null and New-Variable can
 // create it again.
 func (e *Env) remove(r varRef) {
-	if r.kind != refVar {
+	if r.kind != refVar || !writable(r) {
 		e.mark(r)
 		return
 	}
-	n := r.name
-	e.writes++
-	switch a, auto := autoVars[n]; {
-	case auto && a.fixed, n == "_", engineVars[n]:
-		// Constants cannot be removed; the engine's variables stay Unknown.
-	case auto:
-		e.stuck[n] = true
-	default:
-		delete(e.vars, n)
-		e.gone[n] = true
+	if r.name == "null" {
+		return // a Constant: Remove-Variable fails
 	}
+	e.writes++
+	delete(e.vars, r.name)
+	e.gone[r.name] = true
 }
 
 // exists reports whether variable n exists (known) and whether that is
@@ -233,31 +222,24 @@ func (e *Env) exists(n string) (known, sure bool) {
 	if e.gone[n] {
 		return false, true
 	}
-	if _, ok := autoVars[n]; ok || engineVars[n] || n == "_" {
+	if _, ok := autoVars[n]; ok || protectedVars[n] {
 		return true, true
 	}
-	// A script is taken to start with no variables of its own; once code
-	// the scan cannot see has run, any name may exist.
-	return false, !e.reset && !e.dead
+	// A script is taken to start with no variables of its own.
+	return false, !e.dead
 }
 
-// resetVars is the effect of code the scan cannot see but that is assumed
-// not to redefine commands or constrain variables: a cmdlet, function or
-// script from outside the script, or an unmodelled method on an object
-// that might be the engine's. It may have written any variable.
-func (e *Env) resetVars() {
+// die kills the Env: code it does not follow has run, or may run, and
+// could have written, constrained or redefined anything. No variable is
+// known from then on and no command is modelled; constants survive. It
+// acts only in Exec: Eval never changes the Env.
+func (e *Env) die() {
+	if !e.exec {
+		return
+	}
 	e.writes++
 	clear(e.vars)
 	clear(e.gone)
-	e.reset = true
-}
-
-// die is the effect of code the scan cannot see at all (Invoke-Expression,
-// a script block or command named at run time, dot-sourcing, running out
-// of budget): it may have written, constrained or redefined anything, so
-// no variable and no command model is trusted again. Constants survive.
-func (e *Env) die() {
-	e.resetVars()
 	e.dead = true
 }
 
@@ -266,17 +248,31 @@ func (e *Env) exhausted() bool { return e.steps > e.b.Steps }
 // ---- Exec
 
 // Exec runs s's statements in order: assignments and the modelled
-// variable commands update the Env's variables, everything else makes the
-// variables it could change Unknown. Exec calls on one Env continue from
-// one another, so a caller may run a script one statement at a time and
-// Eval sub-expressions in between. Nothing is ever run for real.
+// variable commands update the Env's variables; a statement off the
+// allowlist kills the Env. Exec calls on one Env continue from one
+// another, so a caller may run a script one statement at a time and Eval
+// sub-expressions in between. s.Src must be the whole script: a trap
+// statement anywhere in it kills the Env from the start. Nothing is ever
+// run for real.
 func (e *Env) Exec(s *Script) {
 	if s == nil {
 		return
 	}
 	savedExec, savedSrc := e.exec, e.src
 	e.exec, e.src = true, s.Src
+	defer func() { e.exec, e.src = savedExec, savedSrc }()
+	if !e.dead && s.Src != e.trapSrc {
+		// trap applies to its whole scope, wherever it is written, and
+		// runs its block on any error.
+		e.trapSrc = s.Src
+		if !e.bytes(len(s.Src)) || hasTrap(s.Src) {
+			e.die()
+		}
+	}
 	for _, st := range s.Stmts {
+		if e.dead {
+			return
+		}
 		if len(e.done) > 1<<16 {
 			e.done = map[Node]uint64{}
 		}
@@ -284,7 +280,6 @@ func (e *Env) Exec(s *Script) {
 		e.depth = 0
 		e.stmtValues(st)
 	}
-	e.exec, e.src = savedExec, savedSrc
 }
 
 // newGen starts a new execution instance: a statement, or one element of
@@ -295,7 +290,7 @@ func (e *Env) newGen() {
 }
 
 // markDone records that n's side effects are accounted for in this
-// instance: performed, or scanned and made Unknown.
+// instance: performed, or walked and made Unknown.
 func (e *Env) markDone(n Node) {
 	if e.exec {
 		e.done[n] = e.gen
@@ -315,10 +310,7 @@ func (e *Env) stmtValues(s Node) ([]Value, bool) {
 	}
 	e.noOut = false
 	v := e.eval(s)
-	inner := s
-	for p, ok := inner.(*Paren); ok; p, ok = inner.(*Paren) {
-		inner = p.X
-	}
+	inner := unparen(s)
 	switch inner.(type) {
 	case *Command, *Pipeline:
 		if e.noOut && !isUnknown(v) {
@@ -335,10 +327,26 @@ func (e *Env) stmtValues(s Node) ([]Value, bool) {
 	return []Value{v}, true
 }
 
+func unparen(n Node) Node {
+	for {
+		p, ok := n.(*Paren)
+		if !ok {
+			return n
+		}
+		n = p.X
+	}
+}
+
 // assign is $x = …, $x += … and the other assignment operators. It runs
 // only in Exec; Eval leaves assignments Unknown.
 func (e *Env) assign(n *Assign) Value {
 	r := e.ref(n.Target.Name)
+	if !writable(r) || n.Op == "??=" {
+		// ??= exists only in PowerShell 7, where it skips its right side
+		// when the variable is set.
+		e.die()
+		return unknown
+	}
 	before := e.writes
 	v := e.eval(n.X)
 	if n.Op != "=" {
@@ -356,7 +364,7 @@ func (e *Env) assign(n *Assign) Value {
 			v = e.mul(old, v)
 		case n.Op == "-=", n.Op == "/=", n.Op == "%=":
 			v = arith(n.Op[:1], old, v)
-		default: // ??= exists only in PowerShell 7
+		default:
 			v = unknown
 		}
 	}
@@ -365,11 +373,12 @@ func (e *Env) assign(n *Assign) Value {
 	return v
 }
 
-// ---- side effects of what is not evaluated
+// ---- the walk of what was not evaluated
 
 // taint accounts for the side effects of n, which evaluated to Unknown:
-// everything under it that was not already performed or scanned is
-// scanned now, and what it could change becomes Unknown. It walks with an
+// everything under it that was not already performed or walked is held to
+// the allowlist now. Assignments to plain variables and modelled writers
+// make their targets Unknown; any other effect kills. It walks with an
 // explicit stack, at a step per node, so no tree is too deep for it.
 func (e *Env) taint(n Node) {
 	if n == nil || e.dead || e.done[n] == e.gen || e.pure[n] {
@@ -380,6 +389,7 @@ func (e *Env) taint(n Node) {
 		return
 	}
 	effects, pruned := false, false
+	var deferred []*Member
 	stack := []Node{n}
 	push := func(ns ...Node) {
 		for _, c := range ns {
@@ -407,7 +417,11 @@ func (e *Env) taint(n Node) {
 		case *Unary:
 			if x.Op == "++" || x.Op == "--" {
 				effects = true
-				e.markBase(x.X)
+				if v, ok := unparen(x.X).(*Var); ok {
+					e.mark(e.ref(v.Name))
+				} else {
+					e.die() // $a[0]++ and $o.p++ write into an object
+				}
 			}
 			push(x.X)
 		case *Index:
@@ -417,7 +431,22 @@ func (e *Env) taint(n Node) {
 		case *Member:
 			if x.Call {
 				effects = true
-				e.methodEffect(x)
+				switch callShape(x) {
+				case shapeKill:
+					e.die()
+				case shapeDefer:
+					deferred = append(deferred, x)
+				case shapeBlocks:
+					for _, a := range x.Args {
+						if b, ok := a.(*Block); ok {
+							push(b.Stmts...)
+						} else {
+							push(a)
+						}
+					}
+					push(x.X)
+					continue
+				}
 			}
 			push(x.X)
 			if _, ok := x.Name.(*Str); !ok {
@@ -426,8 +455,7 @@ func (e *Env) taint(n Node) {
 			push(x.Args...)
 		case *Cast:
 			if strings.EqualFold(strings.TrimSpace(x.Type), "ref") {
-				effects = true
-				e.markBase(x.X)
+				e.die() // [ref]$x aliases the variable
 			}
 			push(x.X)
 		case *ArrayLit:
@@ -436,28 +464,40 @@ func (e *Env) taint(n Node) {
 			push(x.Stmts...)
 		case *SubExpr:
 			push(x.Stmts...)
-		case *Block:
-			push(x.Stmts...)
 		case *Paren:
 			push(x.X)
+		case *Block:
+			// A script block as a value: whatever receives it may run it.
+			e.die()
 		case *Command:
 			effects = true
-			e.cmdEffect(x)
-			if _, ok := x.Name.(*Str); !ok {
-				push(x.Name)
-			}
-			push(x.Args...)
+			e.cmdEffect(x, push)
 		case *Pipeline:
 			push(x.Stages...)
 		case *Assign:
 			effects = true
-			e.mark(parseRef(x.Target.Name))
+			if x.Op == "??=" {
+				e.die()
+			} else {
+				e.mark(e.ref(x.Target.Name)) // kills when the target is not writable
+			}
 			push(x.X)
 		case *OpaqueNode:
-			effects = true
-			e.opaqueEffect(x)
+			// A keyword statement (if, foreach, switch, try, function,
+			// trap …), an index or property assignment, a typed or
+			// multiple assignment, a hashtable, or source past the
+			// parser's cap.
+			e.die()
 		}
 		if e.dead {
+			return
+		}
+	}
+	// Method calls on variables are judged once the walk's own writes are
+	// applied: a variable the subtree may write is then Unknown.
+	for _, m := range deferred {
+		if !e.plainCall(m) {
+			e.die()
 			return
 		}
 	}
@@ -467,27 +507,7 @@ func (e *Env) taint(n Node) {
 	e.markDone(n)
 }
 
-// markBase makes the variable under x[…], x.y and casts Unknown: the
-// target of ++, -- and [ref].
-func (e *Env) markBase(x Node) {
-	for {
-		switch n := x.(type) {
-		case *Var:
-			e.mark(parseRef(n.Name))
-			return
-		case *Paren:
-			x = n.X
-		case *Index:
-			x = n.X
-		case *Member:
-			x = n.X
-		case *Cast:
-			x = n.X
-		default:
-			return
-		}
-	}
-}
+// ---- methods
 
 // invokers are methods that run a script block or a string as code.
 var invokers = map[string]bool{
@@ -495,77 +515,135 @@ var invokers = map[string]bool{
 	"begininvoke": true, "invokeasync": true, "addscript": true,
 }
 
-// safeStatics are the types whose static methods and properties cannot
-// reach PowerShell's variables or run code.
-var safeStatics = map[string]bool{
+// pureStatics are the types whose static methods and properties cannot
+// reach PowerShell's variables, run code or change process state.
+var pureStatics = map[string]bool{
 	"string": true, "char": true, "int": true, "long": true, "short": true,
 	"byte": true, "bool": true, "convert": true, "math": true, "text.encoding": true,
 }
 
-// methodEffect is the effect of a method call that was not evaluated: its
-// receiver is not known to be harmless.
-func (e *Env) methodEffect(m *Member) {
-	s, ok := m.Name.(*Str)
-	switch {
-	case !ok || s.Expand:
-		e.die() // a method named at run time may be any, Invoke included
-	case invokers[strings.ToLower(s.Value)]:
-		e.die()
-	case safeReceiverNode(m.X):
-	default:
-		// An object of unknown origin may be the engine's
-		// ($ExecutionContext.SessionState.PSVariable.Set).
-		e.resetVars()
-	}
+// pureScalarTypes are the casts whose result is a string, a character or
+// a number.
+var pureScalarTypes = map[string]bool{
+	"string": true, "char": true, "int": true, "long": true, "short": true, "byte": true, "bool": true,
 }
 
-// safeReceiverNode reports a receiver that cannot be one of the engine's
-// objects: a string or number literal, a cast to a safe type, or a static
-// property of a safe type, such as [Text.Encoding]::UTF8.
-func safeReceiverNode(x Node) bool {
-	for {
-		p, ok := x.(*Paren)
-		if !ok {
-			break
-		}
-		x = p.X
+type shape uint8
+
+const (
+	shapeKill   shape = iota
+	shapePure         // cannot write a variable
+	shapeDefer        // cannot, if the variables it reads hold scalars (plainCall)
+	shapeBlocks       // .ForEach({ … }) or .Where({ … }): the walk follows the blocks
+)
+
+// callShape judges a method call from its nodes. A call cannot write a
+// variable when the method belongs to a string, a number or a pure type
+// and every argument is a scalar: no such method reaches a PowerShell
+// variable or runs code. Arrays are refused because some write into an
+// array argument (String.CopyTo, Encoding.GetBytes, Convert.ToBase64CharArray).
+func callShape(m *Member) shape {
+	s, ok := m.Name.(*Str)
+	if !ok || s.Expand {
+		return shapeKill // a method named at run time may be any, Invoke included
 	}
-	switch x := x.(type) {
+	name := strings.ToLower(s.Value)
+	switch {
+	case invokers[name]:
+		return shapeKill
+	case name == "foreach" || name == "where":
+		if len(m.Args) == 0 {
+			return shapeKill
+		}
+		if _, ok := m.Args[0].(*Block); !ok {
+			return shapeKill // .ForEach($sb), .ForEach('Invoke')
+		}
+		for _, a := range m.Args[1:] {
+			switch unparen(a).(type) {
+			case *Str, *Num:
+			default:
+				return shapeKill
+			}
+		}
+		return shapeBlocks
+	}
+	sh := shapePure
+	switch x := unparen(m.X).(type) {
 	case *Str, *Num:
-		return true
+		if m.Static {
+			return shapeKill
+		}
+	case *Var:
+		sh = shapeDefer
+	case *TypeLit:
+		if !m.Static || !pureStatics[canonType(x.Name)] {
+			return shapeKill
+		}
 	case *Cast:
-		return safeStatics[canonType(x.Type)]
+		if m.Static || !pureScalarTypes[canonType(x.Type)] {
+			return shapeKill
+		}
 	case *Member:
+		// [Text.Encoding]::UTF8.GetString(…)
 		t, ok := x.X.(*TypeLit)
-		return ok && x.Static && !x.Call && safeStatics[canonType(t.Name)]
+		if m.Static || !ok || !x.Static || x.Call || !pureStatics[canonType(t.Name)] {
+			return shapeKill
+		}
+	default:
+		return shapeKill
+	}
+	for _, a := range m.Args {
+		switch unparen(a).(type) {
+		case *Str, *Num:
+		case *Var:
+			sh = shapeDefer
+		default:
+			return shapeKill
+		}
+	}
+	return sh
+}
+
+// plainCall finishes callShape for a call that reads variables: the
+// receiver must hold a string, a character, a number or a Boolean (or a
+// pure type, for a static call), and every variable argument a scalar.
+func (e *Env) plainCall(m *Member) bool {
+	if !e.charge(1 + len(m.Args)) {
+		return false
+	}
+	if v, ok := unparen(m.X).(*Var); ok {
+		val := e.lookupVar(v.Name)
+		if m.Static {
+			if val.Kind != VTypeName || !pureStatics[val.S] {
+				return false
+			}
+		} else if val.Kind == VNull || !scalarArg(val) {
+			return false
+		}
+	}
+	for _, a := range m.Args {
+		if v, ok := unparen(a).(*Var); ok && !scalarArg(e.lookupVar(v.Name)) {
+			return false
+		}
+	}
+	return true
+}
+
+func scalarArg(v Value) bool {
+	switch v.Kind {
+	case VStr, VChar, VInt, VBool, VNull:
+		return true
 	}
 	return false
 }
 
-// called is run after a method call in Exec. A call on a value that
-// cannot reach the engine (a string, a number, a safe type) has no side
-// effect of its own, even when it is not modelled; its arguments are
-// accounted for here.
-func (e *Env) called(m *Member, recv, result Value) {
+// called is run after a method call in Exec. Every method Eval models is
+// pure, so a known result has no side effect. Any other call is left to
+// the walk of the enclosing Unknown, which judges it by callShape.
+func (e *Env) called(m *Member, result Value) {
 	if !isUnknown(result) {
 		e.markDone(m)
-		return
 	}
-	s, _ := m.Name.(*Str)
-	safe := false
-	switch recv.Kind {
-	case VStr, VChar, VInt, VBool, VNull:
-		safe = !m.Static
-	case VTypeName:
-		safe = m.Static && safeStatics[recv.S]
-	}
-	if !safe || s == nil || s.Expand || invokers[strings.ToLower(s.Value)] {
-		return // the enclosing Unknown is scanned, and methodEffect applies
-	}
-	for _, a := range m.Args {
-		e.taint(a)
-	}
-	e.markDone(m)
 }
 
 // ---- commands
@@ -573,10 +651,10 @@ func (e *Env) called(m *Member, recv, result Value) {
 type cmdClass uint8
 
 const (
-	clUnknown      cmdClass = iota // may write any variable: resetVars
-	clCode                         // runs code from strings, files or modules, or redefines commands: die
-	clInert                        // writes no variable (but for -OutVariable and the like)
-	clBlocks                       // runs only the script blocks it is given, which are visible
+	clUnknown      cmdClass = iota // not modelled: kills
+	clCode                         // runs code from strings, files or modules, or redefines commands: kills
+	clInert                        // writes no variable
+	clBlocks                       // Where-Object: runs only the literal block it is given
 	clForEach                      // ForEach-Object
 	clSetVar                       // Set-Variable
 	clNewVar                       // New-Variable
@@ -609,14 +687,14 @@ func init() {
 	add(clForEach, "foreach-object % foreach")
 	add(clBlocks, "where-object ? where")
 	// Built-in cmdlets that take no script block to run, evaluate no
-	// string as code and write no variable except through the common
-	// -OutVariable parameters (and iwr's -SessionVariable), which are
-	// handled for every command.
+	// string as code and write no variable (their -OutVariable and the
+	// like kill, as on every command).
 	add(clInert, `new-object write-host write-output echo write write-verbose write-debug
 		write-warning write-information write-error write-progress out-null out-host
 		out-default out-string out-file start-sleep sleep get-date get-random test-path
 		invoke-webrequest iwr wget curl invoke-restmethod irm start-process start saps
 		get-content gc cat type`)
+	// Listed so that the report can name them; any unlisted name kills too.
 	add(clCode, `invoke-expression iex invoke-command icm import-module ipmo new-module nmo
 		set-alias sal new-alias nal import-alias ipal add-member update-typedata
 		register-objectevent register-engineevent register-wmievent set-psbreakpoint sbp
@@ -628,7 +706,7 @@ func init() {
 var cmdModules = []string{"microsoft.powershell.utility\\", "microsoft.powershell.core\\", "microsoft.powershell.management\\"}
 
 // classify names the class of command name (lower case) invoked with
-// invoke ("", "&" or ".").
+// invoke ("", "&" or "."). A dead Env models no command.
 func (e *Env) classify(name, invoke string) cmdClass {
 	if e.dead {
 		return clCode
@@ -643,23 +721,10 @@ func (e *Env) classify(name, invoke string) cmdClass {
 		return clCode // a script file
 	}
 	c, ok := cmdClasses[name]
-	if !ok || e.shadow[name] || e.shadowCls[c] {
-		c = clUnknown
-	}
-	if invoke == "." && c == clUnknown {
-		c = clCode // dot-sourced: runs in this scope
+	if !ok {
+		return clUnknown
 	}
 	return c
-}
-
-// shadowName records a function or alias the script defines. A function
-// named Set-Variable also captures its alias sv, so the whole class of a
-// modelled name stops being modelled.
-func (e *Env) shadowName(n string) {
-	e.shadow[n] = true
-	if c, ok := cmdClasses[n]; ok {
-		e.shadowCls[c] = true
-	}
 }
 
 // staticName is a command name written as a literal.
@@ -676,7 +741,7 @@ var captureNames = []string{"outvariable", "errorvariable", "warningvariable", "
 
 // captureParam reports a parameter that may be one of captureNames: an
 // alias, or any prefix (prefixes resolve per command, so a short one is
-// taken as a capture; marking a variable too many is harmless).
+// taken as a capture).
 func captureParam(p string) bool {
 	switch p {
 	case "ov", "ev", "wv", "iv", "pv":
@@ -690,48 +755,76 @@ func captureParam(p string) bool {
 	return false
 }
 
-// markNames makes the variables v names Unknown (for -OutVariable x and
-// -OutVariable +x), reporting false when v is not a name.
-func (e *Env) markNames(v Value) bool {
-	for _, it := range items(v) {
-		s, ok := scalarStr(it)
-		if !ok || it.Kind == VNull || !e.bytes(len(s)) {
-			return false
+// hasCapture reports -OutVariable or one of its kin among args. Any
+// command given one kills the Env.
+func hasCapture(args []Node) bool {
+	for _, a := range args {
+		if p, ok := a.(*ParamArg); ok && captureParam(p.Name) {
+			return true
 		}
-		e.mark(parseRef(strings.ToLower(strings.TrimPrefix(s, "+"))))
 	}
-	return true
+	return false
 }
 
-// cmdEffect is the effect of a command that was not evaluated, judged from
-// its literal text alone.
-func (e *Env) cmdEffect(c *Command) {
-	if _, ok := c.Name.(*Block); ok {
-		return // & { … } and . { … }: the block is visible and scanned
+func hasBlockArg(args []Node) bool {
+	for _, a := range args {
+		if _, ok := a.(*Block); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// cmdEffect judges a command that was not evaluated, from its nodes: the
+// arguments it binds are the literal ones. push walks nodes further.
+func (e *Env) cmdEffect(c *Command, push func(...Node)) {
+	if b, ok := c.Name.(*Block); ok {
+		if c.Invoke != "&" && c.Invoke != "." {
+			e.die()
+			return
+		}
+		push(b.Stmts...)
+		push(c.Args...)
+		return
 	}
 	name, ok := staticName(c.Name)
-	if !ok {
+	if !ok || hasCapture(c.Args) {
+		e.die() // a command named at run time
+		return
+	}
+	cls := e.classify(name, c.Invoke)
+	switch cls {
+	case clCode, clUnknown:
 		e.die()
+		return
+	case clForEach, clBlocks:
+		b := blockArg(cls, c.Args)
+		if b == nil {
+			e.die()
+			return
+		}
+		push(b.Stmts...)
+		return
+	case clInert:
+		push(c.Args...) // a block among them kills
 		return
 	}
 	vals := make([]Value, len(c.Args))
 	for i, a := range c.Args {
 		vals[i] = literalValue(a)
 	}
-	e.captures(c.Args, vals)
-	cls := e.classify(name, c.Invoke)
+	bound, st := bind(specs[cls], c.Args, vals)
 	switch cls {
-	case clCode:
-		e.die()
-	case clUnknown:
-		e.resetVars()
-	case clSetVar, clNewVar, clClearVar, clRemoveVar, clSetItem:
-		bound, st := bind(specs[cls], c.Args, vals)
-		if st == bindFailed {
-			e.resetVars()
+	case clGetVar:
+		if _, ok := bound["valueonly"]; !ok {
+			e.die() // the PSVariable object
 			return
 		}
-		ts, ok := e.writeTargets(cls, bound)
+	case clGetItem, clGetChildItem:
+		e.die() // the item object
+		return
+	default:
+		ts, ok := e.writerTargets(cls, bound, st)
 		if !ok {
 			return
 		}
@@ -739,6 +832,7 @@ func (e *Env) cmdEffect(c *Command) {
 			e.mark(t.r)
 		}
 	}
+	push(c.Args...)
 }
 
 // literalValue is an argument's value when it is written as a constant.
@@ -766,20 +860,6 @@ func literalValue(n Node) Value {
 	return unknown
 }
 
-// captures applies -OutVariable x and its kin: the next argument names a
-// variable that the command writes.
-func (e *Env) captures(args []Node, vals []Value) {
-	for i, a := range args {
-		p, ok := a.(*ParamArg)
-		if !ok || !captureParam(p.Name) {
-			continue
-		}
-		if i+1 >= len(args) || !e.markNames(vals[i+1]) {
-			e.resetVars()
-		}
-	}
-}
-
 // ---- parameter binding
 
 type cmdSpec struct {
@@ -798,10 +878,9 @@ var commonAliases = map[string]string{"vb": "verbose", "db": "debug", "ea": "err
 	"wa": "warningaction", "infa": "informationaction", "ev": "errorvariable", "wv": "warningvariable",
 	"iv": "informationvariable", "ov": "outvariable", "ob": "outbuffer", "pv": "pipelinevariable"}
 
-// commonOK are the common parameters that change no value: the preference
-// ones, and the captures, which captures handles.
-var commonOK = []string{"verbose", "debug", "erroraction", "warningaction", "informationaction",
-	"errorvariable", "warningvariable", "informationvariable", "outvariable", "outbuffer"}
+// commonOK are the common parameters that change no value. The captures
+// (-OutVariable …) kill before binding.
+var commonOK = []string{"verbose", "debug", "erroraction", "warningaction", "informationaction", "outbuffer"}
 
 func spec(params, switches, pos, ok string, process bool, aliases map[string]string) *cmdSpec {
 	s := &cmdSpec{params: strings.Fields(params), pos: strings.Fields(pos), process: process,
@@ -830,16 +909,18 @@ func spec(params, switches, pos, ok string, process bool, aliases map[string]str
 }
 
 // specs are the Windows PowerShell 5.1 parameters of the modelled cmdlets.
+// ok lists the ones the model follows; binding any other kills (-PassThru
+// among them: the object it returns is the variable).
 var specs = map[cmdClass]*cmdSpec{
 	clSetVar: spec("name value include exclude description option force visibility passthru scope",
-		"force passthru", "name value", "name value description force passthru scope", true, nil),
+		"force passthru", "name value", "name value description force scope", true, nil),
 	clNewVar: spec("name value description option visibility force passthru scope",
-		"force passthru", "name value", "name value description force passthru scope", true, nil),
+		"force passthru", "name value", "name value description force scope", true, nil),
 	clClearVar: spec("name include exclude force passthru scope",
-		"force passthru", "name", "name force passthru scope", true, nil),
+		"force passthru", "name", "name force scope", true, nil),
 	clRemoveVar: spec("name include exclude force scope", "force", "name", "name force scope", true, nil),
 	clSetItem: spec("path literalpath value force passthru filter include exclude credential usetransaction",
-		"force passthru usetransaction", "path value", "path literalpath value force passthru", true,
+		"force passthru usetransaction", "path value", "path literalpath value force", true,
 		map[string]string{"pspath": "literalpath", "lp": "literalpath", "usetx": "usetransaction"}),
 	clGetVar: spec("name valueonly include exclude scope", "valueonly", "name", "name valueonly", false, nil),
 	clGetItem: spec("path literalpath filter include exclude force credential usetransaction stream",
@@ -993,7 +1074,7 @@ func (e *Env) itemPath(v Value, literal bool) (varRef, pathKind) {
 	if kind == refVar && rest == "psitem" {
 		rest = "_"
 	}
-	return varRef{kind, rest}, pathVar
+	return varRef{kind: kind, name: rest}, pathVar
 }
 
 // target is a variable a writer changes. markOnly is set when the command
@@ -1004,54 +1085,74 @@ type target struct {
 	markOnly bool
 }
 
-// writeTargets are the variables a modelled writer changes, judged from
-// its bound arguments. ok is false when the targets are not known; then
-// the effect (resetVars or die) has been applied.
-func (e *Env) writeTargets(cls cmdClass, bound map[string]Value) ([]target, bool) {
+// writerTargets are the variables a modelled writer changes, judged from
+// its bound arguments. ok is false, and the Env dead, when the call is
+// not one the model follows: an unhandled parameter (-Option, -WhatIf,
+// -PassThru …), a scope other than the current one, a name it cannot
+// read, a path off the variable: and env: drives, or a variable that is
+// not writable.
+func (e *Env) writerTargets(cls cmdClass, bound map[string]Value, st bindStatus) ([]target, bool) {
+	if st != bindOK {
+		e.die()
+		return nil, false
+	}
+	if scope, ok := bound["scope"]; ok {
+		s, _ := scalarStr(scope)
+		switch strings.ToLower(s) {
+		case "global", "script", "local", "private", "0":
+		default:
+			e.die()
+			return nil, false
+		}
+	}
+	var ts []target
 	if cls == clSetItem {
 		v, literal := bound["path"], false
 		if lp, ok := bound["literalpath"]; ok {
-			v, literal = lp, true
-		}
-		var ts []target
-		for _, p := range items(v) {
-			r, k := e.itemPath(p, literal)
-			switch k {
-			case pathCode:
+			if _, both := bound["path"]; both {
 				e.die()
 				return nil, false
-			case pathUnknown:
-				e.resetVars()
-				return nil, false
-			case pathVar:
-				ts = append(ts, target{r: r})
 			}
+			v, literal = lp, true
 		}
-		return ts, true
+		for _, p := range items(v) {
+			r, k := e.itemPath(p, literal)
+			if k != pathVar {
+				e.die()
+				return nil, false
+			}
+			ts = append(ts, target{r: r})
+		}
+	} else {
+		ns, ok := e.names(bound["name"])
+		if !ok || cls == clNewVar && len(ns) != 1 {
+			// New-Variable takes one name: an array becomes one name, "a b".
+			e.die()
+			return nil, false
+		}
+		for _, n := range ns {
+			r := parseRef(n)
+			ts = append(ts, target{r: r, markOnly: r.kind != refVar || r.name != n})
+		}
 	}
-	ns, ok := e.names(bound["name"])
-	if !ok || cls == clNewVar && len(ns) != 1 {
-		// New-Variable takes one name: an array becomes one name, "a b".
-		e.resetVars()
-		return nil, false
-	}
-	ts := make([]target, len(ns))
-	for i, n := range ns {
-		r := parseRef(n)
-		ts[i] = target{r: r, markOnly: r.kind != refVar || r.name != n}
+	for _, t := range ts {
+		if !writable(t.r) {
+			e.die()
+			return nil, false
+		}
 	}
 	return ts, true
 }
 
-// command evaluates a command. obj is set when the caller reads .Value of
-// the result: then a variable reader returns the variable's value and
+// runCommand evaluates a command. obj is set when the caller reads .Value
+// of the result: then a variable reader returns the variable's value and
 // isObj. none reports a command that writes nothing to the pipeline.
 func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 	if !e.charge(callSteps) { // binding allocates and scans the arguments
 		return unknown, false, false
 	}
 	if _, ok := c.Name.(*Block); ok {
-		return unknown, false, false // the enclosing scan walks the block
+		return unknown, false, false // the walk follows & { … } and . { … }
 	}
 	var name string
 	if n, ok := staticName(c.Name); ok {
@@ -1059,18 +1160,25 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 	} else if v := e.eval(c.Name); v.Kind == VStr && e.bytes(len(v.S)) {
 		name = strings.ToLower(v.S)
 	} else {
-		if e.exec {
-			e.die() // a command named at run time: Invoke-Expression, perhaps
-		}
+		e.die() // a command named at run time: Invoke-Expression, perhaps
 		return unknown, false, false
 	}
 	cls := e.classify(name, c.Invoke)
-	if !e.exec {
-		switch cls {
-		case clGetVar, clGetItem, clGetChildItem:
-		default:
+	switch cls {
+	case clGetVar, clGetItem, clGetChildItem:
+	case clSetVar, clNewVar, clClearVar, clRemoveVar, clSetItem, clInert:
+		if !e.exec {
 			return unknown, false, false
 		}
+	default:
+		// Unmodelled and code-running commands, and ForEach-Object or
+		// Where-Object outside a modelled pipeline: the walk of the
+		// enclosing Unknown follows a literal block or kills.
+		return unknown, false, false
+	}
+	if hasCapture(c.Args) || hasBlockArg(c.Args) {
+		e.die()
+		return unknown, false, false
 	}
 	// PowerShell evaluates every argument, in order, before binding.
 	vals := make([]Value, len(c.Args))
@@ -1081,31 +1189,31 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 	}
 	if e.exec {
 		defer e.markDone(c)
-		e.captures(c.Args, vals)
 	}
-	sp := specs[cls]
+	if cls == clInert {
+		return unknown, false, false
+	}
+	bound, st := bind(specs[cls], c.Args, vals)
 	switch cls {
-	case clCode:
-		e.die()
-		return unknown, false, false
-	case clUnknown:
-		e.resetVars()
-		return unknown, false, false
 	case clGetVar, clGetItem, clGetChildItem:
-		bound, st := bind(sp, c.Args, vals)
-		if st != bindOK {
-			return unknown, false, false
-		}
-		return e.readVar(cls, bound, obj)
-	case clSetVar, clNewVar, clClearVar, clRemoveVar, clSetItem:
-		bound, st := bind(sp, c.Args, vals)
-		return e.writeVar(cls, bound, st)
+		return e.readVar(cls, bound, st, obj)
 	}
-	return unknown, false, false // inert, ForEach-Object outside a pipeline, Where-Object
+	return e.writeVar(cls, bound, st)
 }
 
 // readVar is Get-Variable, Get-Item or Get-ChildItem on one variable.
-func (e *Env) readVar(cls cmdClass, bound map[string]Value, obj bool) (Value, bool, bool) {
+// Unless the caller reads .Value of it, or Get-Variable has -ValueOnly,
+// the result is the PSVariable (or item) object, through which the
+// variable can be set: it escapes, and the Env dies.
+func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj bool) (Value, bool, bool) {
+	_, valueOnly := bound["valueonly"]
+	if !obj && !(cls == clGetVar && valueOnly) {
+		e.die()
+		return unknown, false, false
+	}
+	if st != bindOK {
+		return unknown, false, false
+	}
 	if cls == clGetVar {
 		ns, ok := e.names(bound["name"])
 		if !ok || len(ns) != 1 {
@@ -1116,16 +1224,13 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, obj bool) (Value, bo
 			return unknown, false, false
 		}
 		v := e.get(r)
-		if _, valueOnly := bound["valueonly"]; valueOnly {
+		if valueOnly {
 			if v.Kind == VArray {
 				// Whether -ValueOnly enumerates an array value is not
 				// modelled; a one-element array would differ.
 				return unknown, false, false
 			}
 			return v, false, false
-		}
-		if !obj {
-			return unknown, false, false // a PSVariable object
 		}
 		return v, false, true
 	}
@@ -1137,7 +1242,7 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, obj bool) (Value, bo
 		v, literal = lp, true
 	}
 	r, k := e.itemPath(v, literal)
-	if k != pathVar || !obj {
+	if k != pathVar {
 		return unknown, false, false
 	}
 	return e.get(r), false, true
@@ -1146,33 +1251,17 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, obj bool) (Value, bo
 // writeVar performs Set-Variable, New-Variable, Clear-Variable,
 // Remove-Variable or Set-Item.
 func (e *Env) writeVar(cls cmdClass, bound map[string]Value, st bindStatus) (Value, bool, bool) {
-	if st == bindFailed {
-		e.resetVars()
-		return unknown, false, false
-	}
-	ts, ok := e.writeTargets(cls, bound)
+	ts, ok := e.writerTargets(cls, bound, st)
 	if !ok {
 		return unknown, false, false
 	}
 	value, hasValue := bound["value"]
-	scope, hasScope := bound["scope"]
-	if hasScope {
-		s, _ := scalarStr(scope)
-		switch strings.ToLower(s) {
-		case "global", "script", "local", "private", "0":
-		default:
-			st = bindExtra
-		}
-	}
 	_, force := bound["force"]
-	_, passThru := bound["passthru"]
 	for _, t := range ts {
 		r := t.r
 		switch {
 		case t.markOnly:
 			e.mark(r)
-		case st == bindExtra:
-			e.stick(r)
 		case cls == clSetVar || cls == clSetItem:
 			if !hasValue {
 				e.mark(r)
@@ -1195,8 +1284,6 @@ func (e *Env) writeVar(cls cmdClass, bound map[string]Value, st bindStatus) (Val
 		case cls == clClearVar:
 			if r.kind != refVar {
 				e.mark(r)
-			} else if a, auto := autoVars[r.name]; auto && a.fixed {
-				// Constants cannot be cleared.
 			} else if exists, sure := e.exists(r.name); exists {
 				e.set(r, nullV)
 			} else if !sure {
@@ -1205,9 +1292,6 @@ func (e *Env) writeVar(cls cmdClass, bound map[string]Value, st bindStatus) (Val
 		case cls == clRemoveVar:
 			e.remove(r)
 		}
-	}
-	if passThru {
-		return unknown, false, false
 	}
 	return nullV, true, false
 }
@@ -1232,19 +1316,30 @@ func (e *Env) forEachBlock(st Node) *Block {
 	if !ok || e.classify(name, "") != clForEach {
 		return nil
 	}
-	switch len(c.Args) {
+	return blockArg(clForEach, c.Args)
+}
+
+// blockArg is the literal block of `% { … }`, `ForEach-Object -Process
+// { … }`, `? { … }` or `Where-Object -FilterScript { … }`; nil for any
+// other form (a block in a variable, -MemberName, -Begin …).
+func blockArg(cls cmdClass, args []Node) *Block {
+	switch len(args) {
 	case 1:
-		b, _ := c.Args[0].(*Block)
+		b, _ := args[0].(*Block)
 		return b
 	case 2:
-		p, ok := c.Args[0].(*ParamArg)
+		p, ok := args[0].(*ParamArg)
 		if !ok {
 			return nil
 		}
-		if n, ok := specs[clForEach].resolve(p.Name); !ok || n != "process" {
+		if cls == clForEach {
+			if n, ok := specs[clForEach].resolve(p.Name); !ok || n != "process" {
+				return nil
+			}
+		} else if p.Name == "" || !strings.HasPrefix("filterscript", p.Name) {
 			return nil
 		}
-		b, _ := c.Args[1].(*Block)
+		b, _ := args[1].(*Block)
 		return b
 	}
 	return nil
@@ -1392,258 +1487,39 @@ func (e *Env) memberName(m *Member) (string, bool) {
 	return strings.ToLower(name), true
 }
 
-// ---- Opaque source
+// ---- trap
 
-// opaqueFx is what an Opaque span of source could do, judged from its
-// tokens. It is computed once per node.
-type opaqueFx struct {
-	marks, stuck, shadow []string
-	cmds                 []string // command names in command position
-	dots                 []bool   // the matching command is dot-sourced
-	reset, dead          bool
+// hasTrap reports a trap statement anywhere in src: the word trap in any
+// letter case, with or without backticks between its letters, standing
+// alone. It errs toward yes: a trap in a string counts. Cost: one pass.
+func hasTrap(src string) bool {
+	const w = "trap"
+	for i := 0; i < len(src); i++ {
+		if src[i]|0x20 != 't' || i > 0 && trapWordByte(src[i-1]) {
+			continue
+		}
+		j, k := i, 0
+		for j < len(src) && k < len(w) {
+			c := src[j]
+			if c == '`' && k > 0 {
+				j++
+				continue
+			}
+			if c|0x20 != w[k] {
+				break
+			}
+			j++
+			k++
+		}
+		if k == len(w) && (j == len(src) || !trapWordByte(src[j])) {
+			return true
+		}
+	}
+	return false
 }
 
-// scanKeywords are words after which a command name may follow, or that
-// introduce a definition, rather than commands themselves.
-var scanKeywords = map[string]bool{
-	"class": true, "enum": true, "using": true, "workflow": true, "configuration": true,
-	"hidden": true, "static": true,
-}
-
-func init() {
-	for k := range keywords {
-		scanKeywords[k] = true
-	}
-}
-
-var assignOps = map[string]bool{"=": true, "+=": true, "-=": true, "*=": true, "/=": true, "%=": true, "??=": true}
-
-// opaqueEffect applies the effects of an Opaque node.
-func (e *Env) opaqueEffect(o *OpaqueNode) {
-	fx := e.opq[o]
-	if fx == nil {
-		if o.Pos < 0 || o.End > len(e.src) || o.Pos > o.End {
-			e.die()
-			return
-		}
-		fx = e.scanOpaque(e.src[o.Pos:o.End])
-		if fx == nil {
-			e.die()
-			return
-		}
-		e.opq[o] = fx
-	}
-	if fx.dead {
-		e.die()
-		return
-	}
-	if !e.charge(len(fx.marks) + len(fx.stuck) + len(fx.shadow) + len(fx.cmds)) {
-		e.die()
-		return
-	}
-	for i, c := range fx.cmds {
-		inv := ""
-		if fx.dots[i] {
-			inv = "."
-		}
-		switch e.classify(c, inv) {
-		case clCode:
-			e.die()
-			return
-		case clUnknown, clSetVar, clNewVar, clClearVar, clRemoveVar, clSetItem:
-			// A writer's target is not followed through tokens.
-			e.resetVars()
-		}
-	}
-	if fx.reset {
-		e.resetVars()
-	}
-	for _, n := range fx.shadow {
-		e.shadowName(n)
-	}
-	for _, n := range fx.marks {
-		e.mark(parseRef(n))
-	}
-	for _, n := range fx.stuck {
-		e.stick(parseRef(n))
-	}
-}
-
-// scanOpaque tokenizes text, and the $( … ) parts of its expandable
-// strings, and records what the code could do. It returns nil when the
-// budget does not pay for the scan. Tokenizing measured up to 285ns a
-// byte, so it costs 3 steps per 2 bytes.
-func (e *Env) scanOpaque(text string) *opaqueFx {
-	fx := &opaqueFx{}
-	work := []string{text}
-	for len(work) > 0 {
-		src := work[len(work)-1]
-		work = work[:len(work)-1]
-		if !e.charge(len(src) + len(src)/2) {
-			return nil
-		}
-		var sig []Token
-		for _, t := range Tokenize(src) {
-			if t.Kind != Space && t.Kind != Comment {
-				sig = append(sig, t)
-			}
-		}
-		if !e.charge(len(sig)) {
-			return nil
-		}
-		work = fx.scanTokens(sig, work)
-	}
-	return fx
-}
-
-func isPunct(t Token, s string) bool { return t.Kind == Punct && t.Text == s }
-
-// scanTokens records the effects of one token stream and returns work
-// with the expansions of its strings added.
-func (fx *opaqueFx) scanTokens(sig []Token, work []string) []string {
-	cmdPos, start := true, 0
-	at := func(i int) Token {
-		if i >= 0 && i < len(sig) {
-			return sig[i]
-		}
-		return Token{Kind: Opaque}
-	}
-	for i := 0; i < len(sig); i++ {
-		t := sig[i]
-		prevCmd := cmdPos
-		cmdPos = false
-		switch t.Kind {
-		case Newline:
-			cmdPos, start = true, i+1
-		case Punct:
-			switch t.Text {
-			case ";", "{", "}", "|", "||", "&&":
-				cmdPos, start = true, i+1
-			case "(", "$(", "@(", "@{", "[":
-				cmdPos = t.Text != "["
-			case "&", ".":
-				switch nx := at(i + 1); {
-				case !prevCmd && t.Text == ".":
-					i = fx.member(sig, i)
-				case !prevCmd:
-					// & at the end of a pipeline (a background job).
-				case nx.Kind == Word || nx.Kind == StringLit:
-					fx.cmds = append(fx.cmds, strings.ToLower(nx.Value))
-					fx.dots = append(fx.dots, t.Text == ".")
-					i++
-				case isPunct(nx, "{"):
-					cmdPos = true // a visible block, scanned with the rest
-				default:
-					fx.dead = true // a command or block named at run time
-				}
-			case "::":
-				i = fx.member(sig, i)
-			}
-		case Operator:
-			switch {
-			case assignOps[t.Value]:
-				// The targets: every variable in the statement so far
-				// ($a, $b = …, $x[$i] = …, $x.p = …).
-				for j := start; j < i; j++ {
-					if sig[j].Kind == Variable {
-						fx.marks = append(fx.marks, sig[j].Value)
-					}
-				}
-				cmdPos = true
-			case t.Value == "++" || t.Value == "--":
-				for _, j := range []int{i - 1, i + 1} {
-					if at(j).Kind == Variable {
-						fx.marks = append(fx.marks, at(j).Value)
-					}
-				}
-			}
-		case Type:
-			if nx := at(i + 1); nx.Kind == Variable {
-				// [int]$x = … constrains $x; [ref]$x passes it to be set.
-				fx.stuck = append(fx.stuck, nx.Value)
-			}
-		case Variable:
-			if isPunct(at(i-1), "]") {
-				fx.stuck = append(fx.stuck, t.Value) // [ValidateSet(…)]$x
-			}
-			if isPunct(at(i-1), "(") && at(i-2).Kind == Word && strings.EqualFold(at(i-2).Value, "foreach") {
-				fx.marks = append(fx.marks, t.Value) // the foreach loop variable
-			}
-		case Param:
-			if captureParam(t.Value) {
-				if nx := at(i + 1); nx.Kind == Word || nx.Kind == StringLit {
-					fx.marks = append(fx.marks, strings.ToLower(strings.TrimPrefix(nx.Value, "+")))
-				} else {
-					fx.reset = true
-				}
-			}
-		case Word:
-			v := strings.ToLower(t.Value)
-			switch {
-			case prevCmd && scanKeywords[v]:
-				cmdPos = true
-				switch v {
-				case "function", "filter", "workflow", "configuration":
-					if nx := at(i + 1); nx.Kind == Word {
-						fx.shadow = append(fx.shadow, strings.ToLower(nx.Value))
-						i++
-						cmdPos = false
-					}
-				}
-			case prevCmd && (at(i+1).Kind == Word || at(i+1).Kind == Operator) && at(i+1).Value == "=":
-				// A hashtable key, `@{a = …}`: a statement follows.
-				i++
-				cmdPos = true
-			case prevCmd && strings.Contains(v, "="):
-				// `@{a=…}` lexes as one word: the key, then the value.
-				switch _, rest, _ := strings.Cut(v, "="); {
-				case rest == "":
-					cmdPos = true
-				case isASCIILetter(rest[0]):
-					fx.cmds = append(fx.cmds, rest)
-					fx.dots = append(fx.dots, false)
-				}
-			case prevCmd:
-				fx.cmds = append(fx.cmds, v)
-				fx.dots = append(fx.dots, false)
-			case v == "in":
-				cmdPos = true
-			}
-		case ExpandString:
-			for _, p := range t.Parts {
-				if p.Expr {
-					work = append(work, p.Lit)
-				}
-			}
-		}
-	}
-	return work
-}
-
-// member handles the member access at sig[i] ("." or "::") and returns
-// the index of the last token it used.
-func (fx *opaqueFx) member(sig []Token, i int) int {
-	if i+1 >= len(sig) {
-		return i
-	}
-	nx := sig[i+1]
-	var name string
-	switch nx.Kind {
-	case Word, StringLit:
-		name = strings.ToLower(nx.Value)
-	default:
-		fx.dead = true // a member named at run time
-		return i
-	}
-	if i+2 >= len(sig) || !isPunct(sig[i+2], "(") {
-		return i + 1 // a property
-	}
-	switch {
-	case invokers[name]:
-		fx.dead = true
-	case sig[i].Text == "::" && i > 0 && sig[i-1].Kind == Type && safeStatics[canonType(sig[i-1].Value)]:
-	default:
-		fx.reset = true
-	}
-	return i + 1
+// trapWordByte is a byte that continues a word, a variable or a parameter
+// name next to "trap".
+func trapWordByte(c byte) bool {
+	return isASCIILetter(c) || isASCIIDigit(c) || c == '_' || c == '-' || c == '$' || c == ':' || c >= 0x80
 }

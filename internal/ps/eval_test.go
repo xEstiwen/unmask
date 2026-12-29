@@ -1073,7 +1073,7 @@ func TestStraightLineVars(t *testing.T) {
 		{`$a='s'; $global:a`, "s"},
 		{`$local:a='l'; $private:a`, "l"},
 		{`${script:a}='q'; $a`, "q"},
-		{`$variable:a='v'; ${variable:A}`, "v"},
+		{`$a='v'; ${variable:A}`, "v"},
 		{`$a='x'; $a+='y'; $a`, "xy"},
 		{`$n=5; $n*=3; $n-=1; "$n"`, "14"},
 		{`$s='ab'; $s*=2; $s`, "abab"},
@@ -1088,7 +1088,6 @@ func TestStraightLineVars(t *testing.T) {
 		{`$y = $( $x = 'q'; $x + 'r' ); $y + $x`, "qrq"},
 		{`$y = @( $x = 'q' ); "$($y.Count)$x"`, "0q"},
 		{`$p = ($x = 'q') + 'r'; $p + $x`, "qrq"},
-		{`$OFS='-'; [string]('a','b')`, "a-b"},
 		{`$env:foo = 'bar'; $env:FOO`, "bar"},
 		{`$env:comspec = 'x'; $env:ComSpec`, "x"},
 		{`$env:foo = 5; $env:foo`, "5"},
@@ -1097,9 +1096,7 @@ func TestStraightLineVars(t *testing.T) {
 		{`$x = 'a'; 'abc'.Substring(1) | Out-Null; $x`, "a"},
 		{`$x = 'a'; [string]::Concat('b', 'c'); 'd'.ToUpper(); $x`, "a"},
 		{`$x = 'a'; $t = [Convert]::FromBase64String('YQ=='); $x`, "a"},
-		{`$x = 'a'; $t = [Text.Encoding]::UTF8.GetString($b); $x`, "a"},
-		{`$x = 'a'; $h = @{k = 1; j = 'x'}; $x`, "a"},
-		{`$x = 'a'; $h = @{k=1}; $x`, "a"},
+		{`$x = 'a'; $b = 'YQ=='; $t = [Text.Encoding]::UTF8.GetString($b); $x`, "a"},
 	})
 	if v := execSrc(t, `$env:foo = ''; $env:foo`); v.Kind != VNull {
 		t.Errorf("an empty environment value removes it: got %v", v.Kind)
@@ -1167,12 +1164,10 @@ func TestSetGetVariable(t *testing.T) {
 		{`$x='a'; rv x; nv x 'n'; $x`, "n"},
 		{`$x='a'; nv x 'n'; $x`, "a"},
 		{`$x='a'; nv x 'n' -Force; $x`, "n"},
-		{`$x='a'; sv x 'b' -ov y; $x`, "b"},
 		{`$x='a'; sv y ($x='b'); $y + $x`, "bb"},
 		{`(Get-Item env:comspec).Value`, `C:\WINDOWS\system32\cmd.exe`},
 		{`$env:q = 'r'; (gci env:q).Value`, "r"},
 		{`Set-Item env:q 'r'; $env:Q`, "r"},
-		{`$x = 'a'; Get-Variable x; $x`, "a"},
 		{`[string](Get-Variable ShellId -ValueOnly)[1]`, "i"},
 	})
 	if v := execSrc(t, `(Get-Variable true -ValueOnly)`); v.Kind != VBool || v.I != 1 {
@@ -1223,86 +1218,100 @@ func TestSetGetVariable(t *testing.T) {
 	}
 }
 
+// unknownAfterExec are scripts whose last statement must stay Unknown.
+// TestNoFabrication runs them too.
+var unknownAfterExec = []string{
+	`$x=''; foreach($i in 1..3){$x+='a'}; $x+'y'`,
+	`foreach($i in 1..3){$x+='a'}; $x+'y'`,
+	`$i = 1; foreach($i in 1..3){}; $i`,
+	`$env:USERNAME`, `"$env:USERNAME-" + 'x'`, `$HOME`, `$PWD`, `$PID`, `$Host`, `$env:Path`,
+	`$_`, `$PSItem`, `$args`, `$Matches`, `$LASTEXITCODE`, `$?`,
+	// Side effects in what Eval does not evaluate are never skipped.
+	`$x='a'; $null = (Unknown-Thing) + ($x='b'); $x`,
+	`$x='a'; $null = $u + ($x='b'); $x`,
+	`$x='a'; $null = $u.Foo(($x='b')); $x`,
+	`$x='a'; $null = @($u, ($x='b')); $x`,
+	`$x='a'; $null = "$u$($x='b')"; $x`,
+	`$x='a'; $null = [string]::Format($u, ($x='b')); $x`,
+	`$x='a'; $null = $u[($x='b')]; $x`,
+	`$x='a'; $null = ($u) -f ($x='b'); $x`,
+	`$x='a'; if($c){$x='b'}; $x`,
+	`$x='a'; if($c){Set-Variable x 'b'}; $x`,
+	`$x='a'; if($c){$x++}; $x`,
+	`$x='a'; while($c){ "$($x='b')" }; $x`,
+	`$x='a'; $h = @{k = ($x = 'b')}; $x`,
+	`$x='a'; { $x = 'b' }; $x`,
+	`$x='a'; Write-Host { $x = 'b' }; $x`,
+	`$x='a'; $x++; $x`,
+	`$x='a'; ++$x; $x`,
+	`$x='a'; $x--; $x`,
+	`$x='a'; [int]$x = 5; $x = 'q'; $x`,
+	`$x='a'; [ValidateSet('a','q')]$x = 'a'; $x = 'q'; $x`,
+	`$x='a'; $x[0] = 'b'; $x`,
+	`$x='a'; $x.Length = 1; $x`,
+	`$x='a'; $q,$x = 1,2; $x`,
+	`$x='a'; [void][int]::TryParse('5', [ref]$x); $x`,
+	`$x='a'; $x ??= 'b'; $x`,
+	`$x='a'; $x += ($x = 'b'); $x`,
+	`$x='a'; 'q' -match 'q'; $Matches`,
+	// Code the evaluator cannot see.
+	`$x='a'; function f { $script:x = 'b' }; f; $x`,
+	`function f { $script:x = 'b' }; $x='a'; f; $x`,
+	`function Write-Host { $script:x = 'b' }; $x='a'; Write-Host; $x`,
+	`function sv { $script:x = 'b' }; sv x 'a'; $x`,
+	`$function:sv = { $script:x = 'b' }; sv x 'a'; $x`,
+	`function Set-Variable { $script:x = 'b' }; sv x 'a'; $x`,
+	`$x='a'; $h = @{k = Get-Thing}; $x`,
+	`$x='a'; $h = @{k=Get-Thing}; $x`,
+	`$x='a'; iex '$x = 2'; $x`,
+	`$x='a'; Invoke-Expression $s; $x`,
+	`$x='a'; .($ShellId[1]+$ShellId[13]+'x') '$x = 2'; $x`,
+	`iex $s; $x = 'c'; $x`,
+	`iex $s; sv x 'c'; $x`,
+	`$x='a'; & $sb; $x`,
+	`$sb = { $x = 'b' }; $x='a'; & $sb; $x`,
+	`$sb = { $x = 'b' }; $x='a'; $sb.Invoke(); $x`,
+	`$x='a'; . .\other.ps1; $x`,
+	`$x='a'; Get-Thing; $x`,
+	`$x='a'; Get-Thing | ForEach-Object { 1 }; $x`,
+	`$x='a'; $o.Foo(); $x`,
+	`$x='a'; $o.$m(); $x`,
+	`$x='a'; $ExecutionContext.InvokeCommand.InvokeScript('$x=1'); $x`,
+	`$x='a'; $ExecutionContext.SessionState.PSVariable.Set('x', 1); $x`,
+	`$x='a'; Set-Alias sv iex; sv x 'b'; $x`,
+	`$x='a'; Import-Module m; $x`,
+	`$x='a'; Add-Member -InputObject $o ScriptMethod m { $script:x = 1 }; $x`,
+	`$OFS = $u; [string](1,2)`,
+	`Get-Thing; [string](1,2)`,
+	`Get-Thing; $VerbosePreference.ToString()`,
+	`Get-Thing; $env:ComSpec`,
+	// Constants and typed preference variables are not overwritten
+	// with the script's value.
+	`$x='a'; $ShellId = 'zz'; $x`,
+	`$x='a'; Set-Variable PSHome 'zz'; $x`,
+	// The ruling's kills of what Task 7 first modelled.
+	`$variable:a='v'; $a`,
+	`$OFS='-'; [string]('a','b')`,
+	`$x = 'a'; $t = [Text.Encoding]::UTF8.GetString($b); $x`,
+	`$x = 'a'; $h = @{k = 1; j = 'x'}; $x`,
+	`$x = 'a'; $h = @{k=1}; $x`,
+	`$x='a'; sv x 'b' -ov y; $x`,
+	`$x = 'a'; Get-Variable x; $x`,
+	`$t = 'q'; 1 | % { $_ = 'z'; $t = $_ }; $t`,
+	`$VerbosePreference = 'Continue'; $VerbosePreference.ToString()`,
+	`$MaximumDriveCount = '5'; $MaximumDriveCount`,
+	`$_ = 'q'; $_`,
+	// Keyword statements are not followed.
+	`$x='a'; if($c){$y='b'}; $x`,
+	`$x='a'; foreach($i in 1..3){ Write-Host $x }; $x`,
+}
+
 func TestUnknownStaysSource(t *testing.T) {
-	checkExecUnknown(t,
-		`$x=''; foreach($i in 1..3){$x+='a'}; $x+'y'`,
-		`foreach($i in 1..3){$x+='a'}; $x+'y'`,
-		`$i = 1; foreach($i in 1..3){}; $i`,
-		`$env:USERNAME`, `"$env:USERNAME-" + 'x'`, `$HOME`, `$PWD`, `$PID`, `$Host`, `$env:Path`,
-		`$_`, `$PSItem`, `$args`, `$Matches`, `$LASTEXITCODE`, `$?`,
-		// Side effects in what Eval does not evaluate are never skipped.
-		`$x='a'; $null = (Unknown-Thing) + ($x='b'); $x`,
-		`$x='a'; $null = $u + ($x='b'); $x`,
-		`$x='a'; $null = $u.Foo(($x='b')); $x`,
-		`$x='a'; $null = @($u, ($x='b')); $x`,
-		`$x='a'; $null = "$u$($x='b')"; $x`,
-		`$x='a'; $null = [string]::Format($u, ($x='b')); $x`,
-		`$x='a'; $null = $u[($x='b')]; $x`,
-		`$x='a'; $null = ($u) -f ($x='b'); $x`,
-		`$x='a'; if($c){$x='b'}; $x`,
-		`$x='a'; if($c){Set-Variable x 'b'}; $x`,
-		`$x='a'; if($c){$x++}; $x`,
-		`$x='a'; while($c){ "$($x='b')" }; $x`,
-		`$x='a'; $h = @{k = ($x = 'b')}; $x`,
-		`$x='a'; { $x = 'b' }; $x`,
-		`$x='a'; Write-Host { $x = 'b' }; $x`,
-		`$x='a'; $x++; $x`,
-		`$x='a'; ++$x; $x`,
-		`$x='a'; $x--; $x`,
-		`$x='a'; [int]$x = 5; $x = 'q'; $x`,
-		`$x='a'; [ValidateSet('a','q')]$x = 'a'; $x = 'q'; $x`,
-		`$x='a'; $x[0] = 'b'; $x`,
-		`$x='a'; $x.Length = 1; $x`,
-		`$x='a'; $q,$x = 1,2; $x`,
-		`$x='a'; [void][int]::TryParse('5', [ref]$x); $x`,
-		`$x='a'; $x ??= 'b'; $x`,
-		`$x='a'; $x += ($x = 'b'); $x`,
-		`$x='a'; 'q' -match 'q'; $Matches`,
-		// Code the evaluator cannot see.
-		`$x='a'; function f { $script:x = 'b' }; f; $x`,
-		`function f { $script:x = 'b' }; $x='a'; f; $x`,
-		`function Write-Host { $script:x = 'b' }; $x='a'; Write-Host; $x`,
-		`function sv { $script:x = 'b' }; sv x 'a'; $x`,
-		`$function:sv = { $script:x = 'b' }; sv x 'a'; $x`,
-		`function Set-Variable { $script:x = 'b' }; sv x 'a'; $x`,
-		`$x='a'; $h = @{k = Get-Thing}; $x`,
-		`$x='a'; $h = @{k=Get-Thing}; $x`,
-		`$x='a'; iex '$x = 2'; $x`,
-		`$x='a'; Invoke-Expression $s; $x`,
-		`$x='a'; .($ShellId[1]+$ShellId[13]+'x') '$x = 2'; $x`,
-		`iex $s; $x = 'c'; $x`,
-		`iex $s; sv x 'c'; $x`,
-		`$x='a'; & $sb; $x`,
-		`$sb = { $x = 'b' }; $x='a'; & $sb; $x`,
-		`$sb = { $x = 'b' }; $x='a'; $sb.Invoke(); $x`,
-		`$x='a'; . .\other.ps1; $x`,
-		`$x='a'; Get-Thing; $x`,
-		`$x='a'; Get-Thing | ForEach-Object { 1 }; $x`,
-		`$x='a'; $o.Foo(); $x`,
-		`$x='a'; $o.$m(); $x`,
-		`$x='a'; $ExecutionContext.InvokeCommand.InvokeScript('$x=1'); $x`,
-		`$x='a'; $ExecutionContext.SessionState.PSVariable.Set('x', 1); $x`,
-		`$x='a'; Set-Alias sv iex; sv x 'b'; $x`,
-		`$x='a'; Import-Module m; $x`,
-		`$x='a'; Add-Member -InputObject $o ScriptMethod m { $script:x = 1 }; $x`,
-		`$OFS = $u; [string](1,2)`,
-		`Get-Thing; [string](1,2)`,
-		`Get-Thing; $VerbosePreference.ToString()`,
-		`Get-Thing; $env:ComSpec`,
-		// Constants and typed preference variables are not overwritten
-		// with the script's value.
-		`$ShellId = 'zz'; $ShellId`,
-		`Set-Variable PSHome 'zz'; $PSHome`,
-		`$VerbosePreference = 'Continue'; $VerbosePreference.ToString()`,
-		`$MaximumDriveCount = '5'; $MaximumDriveCount`,
-		`$_ = 'q'; $_`,
-	)
+	checkExecUnknown(t, unknownAfterExec...)
 	checkExecStrs(t, []strCase{
 		{`$x = 'a'; $y = (1..3 | % { $x += 'b' }); $x`, "abbb"},
 		{`$x = 'a'; 1..3 | % { $x += 'b'; Get-Date }; $x`, "abbb"},
 		{`iex $s; $ShellId[1] + $PSHome[4]`, "ii"},
-		{`$x='a'; if($c){$y='b'}; $x`, "a"},
-		{`$x='a'; foreach($i in 1..3){ Write-Host $x }; $x`, "a"},
 		// Both ends of a range are evaluated, even when one is Unknown.
 		{`$x='a'; $null = $u..($x=1); "$x"`, "1"},
 	})
@@ -1398,7 +1407,6 @@ func TestForEachObject(t *testing.T) {
 		{`$s=''; 1..3 | % { $s += 'x' }; $s`, "xxx"},
 		{`$r = -join ((1,2) | % { $o = $_; (3,4) | % { "$o$_" } }); $r`, "13142324"},
 		{`$log=''; 1,2 | % { $log += "a$_"; $_ } | % { $log += "b$_" }; $log`, "a1b1a2b2"},
-		{`$t = 'q'; 1 | % { $_ = 'z'; $t = $_ }; $t`, "z"},
 		{`1,2 | % { Set-Variable last $_ }; "$last"`, "2"},
 	})
 	checkExecUnknown(t, `1,2 | % { 1 }; $_`)
@@ -1427,4 +1435,157 @@ func TestExecNeverPanics(t *testing.T) {
 			NewEnv(DefaultBudget()).Exec(Parse(src))
 		}()
 	}
+}
+
+// TestNoFabrication: Exec runs a statement exactly only when every node in
+// it is a shape whose side effects it understands; anything else kills the
+// Env for good. Each script here once gave a wrong constant.
+func TestNoFabrication(t *testing.T) {
+	deep := "$x='a'; " + strings.Repeat("1 | % { ", 300) + "$x = 'b'" + strings.Repeat(" }", 300) + "; $x"
+	srcs := []string{
+		// A PSVariable object's .Value is the variable.
+		`$x='a'; (Get-Variable x).Value = 'b'; $x`,
+		`$x='a'; $v = Get-Variable x; $v.Value = 'b'; $x`,
+		`$x='a'; Get-Variable x | % { $_.Value = 'b' }; $x`,
+		`$x='a'; gci variable:x | % { $_.Value = 'b' }; $x`,
+		`$x='a'; (Get-Item variable:x).Value = 'b'; $x`,
+		`$v = sv x 'a' -PassThru; $v.Value = 'b'; $x`,
+		`$x='a'; $y = Get-Variable x; $x='q'; $y.Value='z'; $x`,
+		`$x='a'; $y = @(Get-Variable x); $x`,
+		`$x='a'; $y = Get-Item variable:x; $x`,
+		`$x='a'; $y = New-Variable z 1 -PassThru; $x`,
+		`$x='a'; Get-Variable x -OutVariable v; $x`,
+		// [ref] aliases a variable.
+		`$x='a'; $r=[ref]$x; $x='c'; $r.Value='d'; $x`,
+		`$x='a'; $r=[ref]'q'; $x`,
+		// Script blocks held in variables or passed by value.
+		`$sb={ $script:x='b' }; $x='a'; 1 | % $sb; $x`,
+		`$sb={ $script:x='b' }; $x='a'; 1 | ForEach-Object -Process $sb; $x`,
+		`$sb={ $script:x='b' }; $x='a'; $sb | % Invoke; $x`,
+		`$sb={ $script:x='b' }; $x='a'; 1 | ? $sb; $x`,
+		`$sb={ $script:x='b' }; $x='a'; 1 | Where-Object -FilterScript $sb; $x`,
+		`$sb={ $script:x='b' }; $x='a'; 'q'.ForEach($sb); $x`,
+		`$sb={ $script:x='b' }; $x='a'; (1).Where($sb); $x`,
+		`$sb={ $script:x='b' }; $x='a'; [string]::Concat('q').ForEach($sb); $x`,
+		`$x = 'a'; $sb = { $script:x = 'b' }; Write-Host -Object 'q' | % $sb; $x`,
+		`$x='a'; 1 | % -MemberName ToString; $x`,
+		`$x='a'; 1 | % -Begin { } -Process { }; $x`,
+		`$x='a'; 'q'.ForEach('ToString'); $x`,
+		`$x='a'; $y = @({ 1 }); $x`,
+		// trap runs on any error, from anywhere in its scope.
+		`trap { $script:x='b'; continue }; $x='a'; throw 'e'; $x`,
+		`$x='a'; throw 'e'; trap { $script:x='b'; continue }; $x`,
+		`$x='a'; t` + "`" + `rap { $script:x='b'; continue }; $x`,
+		// Arrays are references.
+		`$a=1,2; $b=$a; $a[0]=9; $b -join ''`,
+		`$a=(1,2),(3,4); $a | % { $_[0]=9 }; $a[0] -join ''`,
+		`$c = [char[]]'zzz'; 'abc'.CopyTo(0, $c, 0, 3); $c -join ''`,
+		`$a = 1,2; [array]::Reverse($a); $a -join ''`,
+		`$a = 1,2; $a.SetValue(9, 0); $a -join ''`,
+		`$a = 1,2; $null = $u + 'abc'.CopyTo(0, $a, 0, 1); $a -join ''`,
+		// Preference and automatic variables convert or ignore what is
+		// assigned, or change how commands run.
+		`$DebugPreference = 0; "$DebugPreference"`,
+		`$ErrorActionPreference='stop'; $ErrorActionPreference`,
+		`$MaximumHistoryCount='5'; $MaximumHistoryCount+1`,
+		`$WhatIfPreference=$true; $x='a'; Set-Variable x 'b'; $x`,
+		`$PSDefaultParameterValues=@{'*:OutVariable'='x'}; $x='a'; Write-Output hi; $x`,
+		`$PSDefaultParameterValues['Set-Variable:WhatIf']=$true; $x='a'; Set-Variable x 'b'; $x`,
+		`$x='a'; Set-Variable WhatIfPreference $true; Set-Variable x 'b'; $x`,
+		`$x='a'; New-Variable ConfirmPreference 'Low' -Force; $x`,
+		`$x='a'; Set-Item variable:WhatIfPreference $true; Set-Variable x 'b'; $x`,
+		`$x='a'; Remove-Variable OFS; $x`,
+		`$IsWindows='q'; $IsWindows`,
+		`$IsCoreCLR='q'; $IsCoreCLR`,
+		`$x='a'; $OFS='-'; $x`,
+		`$x='a'; $script:ErrorView='q'; $x`,
+		`$x='a'; $PSItem = 1; $x`,
+		`$x = 'q'; 1 | % { $_ = 'z'; $x = $_ }; $x`,
+		// Functions, filters and aliases, under any scope.
+		`function script:Write-Host { $script:x='b' }; $x='a'; Write-Host; $x`,
+		`$x = 'a'; filter script:Out-Null { $script:x = 'b' }; 1 | Out-Null; $x`,
+		`$x='a'; function global:sv { $script:x='b' }; sv x 'c'; $x`,
+		`$alias:q='iex'; $x='a'; q '$x=1'; $x`,
+		`$alias:q = 'iex'; q 'function Write-Host { $script:x = 2 }'; $x='a'; Write-Host; $x`,
+		`$function:f=$u; $x='a'; f; $x`,
+		`$x='a'; $variable:x='b'; $x`,
+		`$x='a'; ${function:Write-Host} = { $script:x = 'b' }; Write-Host; $x`,
+		`$x='a'; class C { }; $x`,
+		// Keyword statements.
+		`$x='a'; switch ('q') { default { $x = 'b' } }; $x`,
+		`$x='a'; try { $x = 'b' } catch {}; $x`,
+		`$x='a'; $null = 1..2 | % { 1 | % { $x = 'b' } } | Sort-Object; $x`,
+		// Captures and options on any command.
+		`$x='a'; sv x 'b' -ov x; $x`,
+		`$x='a'; Write-Host q -OutVariable x; $x`,
+		`$x='a'; Write-Host q -ev x; $x`,
+		`$x='a'; Write-Host q -Outv:x; $x`,
+		`$x='a'; Set-Variable x 'b' -Option ReadOnly; $x`,
+		`$x='a'; Set-Variable x 'b' -WhatIf; $x`,
+		`$x='a'; Set-Item variable:x 'b' -PassThru; $x`,
+		// Unmodelled methods and commands.
+		`$x='a'; $c = [char[]]'ab'; $null = $u + $c.Foo(); $x`,
+		`$x='a'; $null = $u + $o.Foo(); $x`,
+		`$x='a'; $s = 'abc'; $null = $u + $s.Foo(($x = 'b')); $x`,
+		`$x='a'; $null = $u + ($s = $o) + $s.Foo(); $x`,
+		`$x='a'; $null = $u + $ExecutionContext.InvokeCommand.NewScriptBlock('1'); $x`,
+		`$x='a'; $o.Foo(); $x`,
+		`$x='a'; Get-Thing; $x = 'b'; $x`,
+		`$x='a'; $null = [scriptblock]::Create('$x=1'); $x`,
+		`$x='a'; $null = [Environment]::SetEnvironmentVariable('q', 'r'); $x`,
+		`$i = 1; $i++; $i`,
+		deep,
+	}
+	// A trap later in the script runs on an error in an earlier
+	// statement: Exec of a prefix, with the whole source, sees it.
+	for _, src := range []string{
+		`$x='a'; $y = 1/$z; trap { $script:x='b'; continue }`,
+		`$x='a'; $y = 1/$z; TR` + "`" + `AP { $script:x='b'; continue }`,
+	} {
+		s := Parse(src)
+		e := NewEnv(DefaultBudget())
+		e.Exec(&Script{Src: s.Src, Stmts: s.Stmts[:2]})
+		if v := e.Lookup("x"); !isUnknown(v) {
+			t.Errorf("%q: before the trap, $x = %v %q, want Unknown", src, v.Kind, v.S)
+		}
+	}
+	// The scan for trap does not take a word that only contains it.
+	e := NewEnv(DefaultBudget())
+	e.Exec(Parse(`$x = 'a'; $y = '$trapped'; Write-Host -entrap q; $x`))
+	if v := e.Lookup("x"); v.Kind != VStr || v.S != "a" {
+		t.Errorf("no trap: $x = %v %q, want a", v.Kind, v.S)
+	}
+	all := append(srcs, unknownAfterExec...)
+	for _, src := range all {
+		if v := execSrc(t, src); !isUnknown(v) {
+			t.Errorf("%q: last statement = %v %q %d, want Unknown", src, v.Kind, v.S, v.I)
+		}
+	}
+	// What an Invoke-Obfuscation launcher does still folds.
+	checkExecStrs(t, []strCase{
+		{`$a='ie'; $b=$a+'x'; Set-Variable q ($b); (gv q -ValueOnly)`, "iex"},
+		{`sv x 'abc'; $x[2..0] -join ''`, "cba"},
+		{`Set-Item VAriABle:9Ft ([TYpE]'String'); (GeT-VaRIaBLE 9Ft -VaLueOnLy)::Concat('i','e','x')`, "iex"},
+		{`SET-item  vAriAbLe:9Ft ([type]'string'); (GEt-ChildItem VARIabLE:9Ft).VALuE::Concat('ie','x')`, "iex"},
+		{`$x='i'; Write-Host 'q'; $y = $x + 'ex'; $y`, "iex"},
+		{`$s='ab'; 1,2 | % { $s += $_ }; $s`, "ab12"},
+		{`$env:q='iex'; $env:q`, "iex"},
+		{`$x='a'; $null = 'abc'.Substring(1); $x`, "a"},
+		{`$x='a'; $null = $u + 'abc'.Substring(1); $x`, "a"},
+		{`$x='a'; $s='abc'; $null = $u + $s.ToUpper(); $x`, "a"},
+		{`$x='a'; $t = [Convert]::FromBase64String('YQ=='); $x`, "a"},
+		{`$x='i'; $x += 'ex'; (Get-ChildItem variable:x).Value`, "iex"},
+		{`$x='a'; $w = New-Object Net.WebClient; $x`, "a"},
+		{`$x='a'; $null = $u; Write-Host $u; $x`, "a"},
+		{`$x='a'; 'q' | Out-Null; $x`, "a"},
+		{`$x='a'; & { $y = 1 }; $x`, "a"},
+		// A method of a string with scalar arguments cannot write a
+		// variable, modelled or not.
+		{`$x='a'; $s = 'abc'; $null = $u + $s.Foo(); $x`, "a"},
+		// A Constant refuses the write and keeps its value.
+		{`$ShellId = 'zz'; $ShellId`, "Microsoft.PowerShell"},
+		{`Set-Variable PSHome 'zz'; [string]$PSHome[4]`, "i"},
+		{`$ShellId[1]+$ShellId[13]+'x'`, "iex"},
+		{`$x = 'a'; $y = $x; $x = 'b'; $y`, "a"},
+	})
 }

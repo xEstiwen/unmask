@@ -46,29 +46,25 @@ type Env struct {
 	rxInsts int
 
 	// Statement state (vars.go).
-	exec      bool              // in Exec: assignments and variable commands run
-	src       string            // the source Exec's script was parsed from
-	gone      map[string]bool   // removed by Remove-Variable: $null, and New-Variable succeeds
-	stuck     map[string]bool   // Unknown for good: type-constrained, given options, or predefined and assigned
-	shadow    map[string]bool   // command names the script defines as functions or aliases
-	shadowCls map[cmdClass]bool // modelled command classes one of whose names is shadowed
-	reset     bool              // unseen code may have written any variable
-	dead      bool              // unseen code may have done anything: no variable or command model is trusted
-	writes    int               // counts variable writes
-	item      *Value            // $_ in a ForEach-Object block
-	noOut     bool              // the last command or pipeline wrote nothing
-	done      map[Node]uint64   // node -> execution instance in which its side effects were accounted for
-	gen       uint64            // the current execution instance
-	gens      uint64            // instances handed out
-	pure      map[Node]bool     // scanned nodes with no side effects
-	opq       map[*OpaqueNode]*opaqueFx
+	exec    bool            // in Exec: assignments and variable commands run
+	src     string          // the source Exec's script was parsed from
+	gone    map[string]bool // removed by Remove-Variable: $null, and New-Variable succeeds
+	dead    bool            // killed: code off the allowlist ran; no variable or command model is trusted
+	writes  int             // counts variable writes
+	item    *Value          // $_ in a ForEach-Object block
+	noOut   bool            // the last command or pipeline wrote nothing
+	done    map[Node]uint64 // node -> execution instance in which its side effects were accounted for
+	gen     uint64          // the current execution instance
+	gens    uint64          // instances handed out
+	pure    map[Node]bool   // scanned nodes with no side effects
+	trapSrc string          // the source last checked for trap statements
 }
 
 // NewEnv returns an Env with budget b and no variables.
 func NewEnv(b Budget) *Env {
 	return &Env{b: b, vars: map[string]Value{}, rx: map[string]*netRegex{},
-		gone: map[string]bool{}, stuck: map[string]bool{}, shadow: map[string]bool{}, shadowCls: map[cmdClass]bool{},
-		done: map[Node]uint64{}, pure: map[Node]bool{}, opq: map[*OpaqueNode]*opaqueFx{}}
+		gone: map[string]bool{},
+		done: map[Node]uint64{}, pure: map[Node]bool{}}
 }
 
 // Eval evaluates n. Anything it does not model exactly, or that touches
@@ -218,20 +214,12 @@ func (e *Env) lookupVar(name string) Value {
 // ofs is $OFS, the separator PowerShell puts between array elements when
 // it converts an array to a string. Unset, it is a space.
 func (e *Env) ofs() (string, bool) {
-	if e.dead || e.stuck["ofs"] {
+	// A script that writes $OFS kills the Env (protectedVars), so a live
+	// Env has it unset.
+	if e.dead {
 		return "", false
 	}
-	v, set := e.vars["ofs"]
-	if !set {
-		if e.reset && !e.gone["ofs"] {
-			return "", false
-		}
-		return " ", true
-	}
-	if v.Kind == VStr {
-		return v.S, true
-	}
-	return "", false
+	return " ", true
 }
 
 // output collects the pipeline output of statements, as $( … ) and @( … )
@@ -440,10 +428,9 @@ func (e *Env) chain(n Node) Value {
 		case *Binary:
 			v = e.binary(s.Op, v, s.R)
 		case *Member:
-			recv := v
 			v = e.member(s, v)
 			if e.exec && s.Call {
-				e.called(s, recv, v)
+				e.called(s, v)
 			}
 		case *Index:
 			v = e.index(v, e.eval(s.I))
@@ -1015,6 +1002,11 @@ func (e *Env) member(m *Member, x Value) Value {
 	if m.Call {
 		args = make([]Value, 0, len(m.Args))
 		for _, a := range m.Args {
+			if _, ok := a.(*Block); ok {
+				// .ForEach({ … }) and the like: in Exec the walk of the
+				// Unknown result follows the block or kills.
+				return unknown
+			}
 			v := e.eval(a)
 			if isUnknown(v) {
 				return unknown

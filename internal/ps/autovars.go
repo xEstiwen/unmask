@@ -1,5 +1,7 @@
 package ps
 
+import "strings"
+
 // The variables PowerShell defines before a script runs. Only values that
 // are the documented defaults of Windows PowerShell 5.1 are here: that is
 // the shell Invoke-Obfuscation targets, and the one whose $PSHome and
@@ -81,8 +83,8 @@ var autoEnv = map[string]string{
 // engineVars are the other automatic variables of about_Automatic_Variables
 // (5.1): the engine sets them ($?, $Matches, $LASTEXITCODE, $Error …) or
 // they vary by machine, user or session ($HOME, $PID, $PWD, $Host …), or
-// they are read-only. They are always Unknown, and assigning to one does
-// not make it known. $_ is handled apart: ForEach-Object binds it.
+// they are read-only. They are always Unknown; assigning to one kills the
+// Env (protectedVars). $_ is handled apart: ForEach-Object binds it.
 var engineVars = map[string]bool{
 	"$": true, "?": true, "^": true, "args": true, "consolefilename": true,
 	"error": true, "event": true, "eventargs": true, "eventsubscriber": true,
@@ -94,6 +96,49 @@ var engineVars = map[string]bool{
 	"psscriptroot": true, "pssenderinfo": true, "psuiculture": true,
 	"psversiontable": true, "pwd": true, "sender": true, "stacktrace": true,
 	"switch": true, "this": true,
+}
+
+// protectedVars are every automatic and preference variable of Windows
+// PowerShell 5.1 and PowerShell 7, lower case: the lists of
+// about_Automatic_Variables and about_Preference_Variables for both
+// versions (5.1 and 7.5 pages,
+// https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_automatic_variables
+// and …/about_preference_variables), which include $IsWindows, $IsLinux,
+// $IsMacOS, $IsCoreCLR, $PSDefaultParameterValues, $WhatIfPreference and
+// $ConfirmPreference. PowerShell refuses to change some (Constants and
+// read-only ones), converts what is assigned to others (the typed
+// preferences: $DebugPreference = 0 holds SilentlyContinue), overwrites
+// the engine's own, and the rest change what commands do. A script that
+// writes one kills the Env (vars.go). $null is not here: $null = …
+// discards a value.
+var protectedVars = map[string]bool{}
+
+func init() {
+	automatic := `$ ? ^ _ args consolefilename enabledexperimentalfeatures error event
+		eventargs eventsubscriber executioncontext false foreach home host input
+		iscoreclr islinux ismacos iswindows lastexitcode matches myinvocation
+		nestedpromptlevel pid profile psboundparameters pscmdlet pscommandpath
+		psculture psdebugcontext psedition pshome psitem psscriptroot pssenderinfo
+		psuiculture psversiontable pwd sender shellid stacktrace switch this true`
+	preference := `confirmpreference debugpreference erroractionpreference errorview
+		formatenumerationlimit informationpreference logcommandhealthevent
+		logcommandlifecycleevent logenginehealthevent logenginelifecycleevent
+		logproviderhealthevent logproviderlifecycleevent maximumaliascount
+		maximumdrivecount maximumerrorcount maximumfunctioncount maximumhistorycount
+		maximumvariablecount ofs outputencoding progresspreference
+		psdefaultparametervalues psemailserver psmoduleautoloadingpreference
+		psnativecommandargumentpassing psnativecommanduseerroractionpreference
+		pssessionapplicationname pssessionconfigurationname pssessionoption psstyle
+		transcript verbosepreference warningpreference whatifpreference`
+	for _, n := range strings.Fields(automatic + " " + preference) {
+		protectedVars[n] = true
+	}
+	for n := range engineVars {
+		protectedVars[n] = true
+	}
+	for n := range autoVars {
+		protectedVars[n] = n != "null"
+	}
 }
 
 func boolV(b bool) Value {
