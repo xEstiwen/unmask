@@ -1600,8 +1600,8 @@ func (e *Env) memberName(m *Member) (string, bool) {
 // earlier already runs a class's constructor; using module and using
 // assembly load code at parse time (using namespace changes how type
 // names resolve). And after --% PowerShell reads the rest of the line
-// verbatim, quotes included, so from there on this tokenizer may take
-// code for a string.
+// verbatim, quotes included. The tokenizer follows it there, but a slip
+// would turn the code after the line into a string, so --% counts too.
 
 // span is a byte range of source.
 type span struct{ pos, end int }

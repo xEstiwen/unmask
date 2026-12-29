@@ -314,7 +314,7 @@ func TestParseIndexReverse(t *testing.T) {
 		{`('abc')[2..0] -join ''`, `Binary(join, Index(Paren(Str"abc"), Range(Num(2), Num(0))), Str"")`},
 		{`-join ([char[]]'cba')[-1..-3]`, `Unary(join, Index(Paren(Cast[char[]](Str"cba")), Range(Unary(-, Num(1)), Unary(-, Num(3)))))`},
 		{`$a[0][1]`, `Index(Index(Var(a), Num(0)), Num(1))`},
-		{`$a[$b | foo] -f 'x'`, `Binary(f, Index(Var(a), Pipeline[Var(b) | Command(Str"foo")]), Str"x")`},
+		{`$a[$b | foo] -f 'x'`, `Index(Var(a), Pipeline[Var(b) | Command(Str"foo]", Param(f), Str"x")])`},
 		{`$a [0]`, `Opaque"$a [0]"`},
 	})
 	s := parse(t, `$s[-1..-($s.Length)] -join ''`)
@@ -392,6 +392,32 @@ func TestParseStrings(t *testing.T) {
 	}
 }
 
+// TestSpansInDoubledQuotes: spans stay exact inside a $( ) whose doubled
+// quotes PowerShell reads as one, at any depth.
+func TestSpansInDoubledQuotes(t *testing.T) {
+	src := "\"a$(\"\"b\"\" + \"\"$(\"\"\"\"\"\"\"\" + $y)c\"\")\""
+	n := Parse(src).Stmts[0]
+	for _, want := range []string{`""$("""""""" + $y)c""`, "$y"} {
+		sub, ok := n.(*Str)
+		if !ok || len(sub.Parts) < 1 {
+			t.Fatalf("no expansion in %#v", n)
+		}
+		var bin *Binary
+		for _, part := range sub.Parts {
+			if e, ok := part.(*SubExpr); ok {
+				bin, _ = e.Stmts[0].(*Binary)
+			}
+		}
+		if bin == nil {
+			t.Fatalf("no a + b in %#v", n)
+		}
+		n = bin.R
+		if pos, end := n.Span(); src[pos:end] != want {
+			t.Errorf("span %d-%d is %q, want %q", pos, end, src[pos:end], want)
+		}
+	}
+}
+
 func TestParseNumbers(t *testing.T) {
 	runParse(t, []parseCase{
 		{"42", "Num(42)"},
@@ -448,7 +474,7 @@ func TestParseCommandArgs(t *testing.T) {
 		{`Write-Host x > out.txt`, `Command(Str"Write-Host", Str"x", Opaque"> out.txt")`},
 		{`foo 2>2>x`, `Command(Str"foo", Opaque"2>2", Opaque">x")`},
 		{`foo > 2>$null`, `Command(Str"foo", Opaque"> 2", Opaque">$null")`},
-		{"I`nv`oke-Ex`pression $x", `Command(Str"Invoke-Expression", Var(x))`},
+		{"`Inv`oke-Ex`pression $x", `Command(Str"Invoke-Expression", Var(x))`},
 		{`gv x -ValueOnly`, `Command(Str"gv", Str"x", Param(valueonly))`},
 		{`powershell -NoP -Enc:abc`, `Command(Str"powershell", Param(nop), Param(enc), Str"abc")`},
 		{`Write-Host "{0}" -f 'a'`, `Command(Str"Write-Host", Str"{0}", Param(f), Str"a")`},
@@ -458,7 +484,7 @@ func TestParseCommandArgs(t *testing.T) {
 		{`Write-Host @(1,2) $(3) @{a=1} {4}`, `Command(Str"Write-Host", ArrayExpr[Array[Num(1), Num(2)]], SubExpr[Num(3)], Opaque"@{a=1}", Block[Num(4)])`},
 		{`Write-Host 1..5`, `Command(Str"Write-Host", Str"1..5")`},
 		{`Write-Host [int]`, `Command(Str"Write-Host", Str"[int]")`},
-		{`Write-Host [math]::pi`, `Command(Str"Write-Host", Opaque"[math]::pi")`},
+		{`Write-Host [math]::pi`, `Command(Str"Write-Host", Str"[math]::pi")`},
 		{`foo$x bar`, `Opaque"foo$x bar"`},
 		{`Write-Host a, -b`, `Opaque"Write-Host a, -b"`},
 		{`(gv x -ValueOnly)`, `Paren(Command(Str"gv", Str"x", Param(valueonly)))`},
@@ -558,12 +584,36 @@ func TestParseDepthCap(t *testing.T) {
 		"foo " + strings.Repeat("2>", 10000) + "x",
 		"foo > " + strings.Repeat("2>", 200000) + "x",
 		"foo " + strings.Repeat("2>", 200000) + "x",
+		// Nested $( ) in strings and words, closed and not.
+		strings.Repeat(`"$(`, 20000) + "1" + strings.Repeat(`)"`, 20000),
+		strings.Repeat(`"$(`, 100000),
+		"echo " + strings.Repeat("a$(", 100000) + "1" + strings.Repeat(")", 100000),
+		"echo " + strings.Repeat("a$(", 100000),
+		"\"" + strings.Repeat("$(", 100000) + "'x'" + strings.Repeat(")", 100000) + "\"",
+		"\"$(" + strings.Repeat(`""a""+`, 100000) + "1)\"",
+		// Long words.
+		"echo " + strings.Repeat("a", 2000000),
+		"echo " + strings.Repeat("a'b'\"c\"`d$e#", 100000),
+		"echo " + strings.Repeat("$a-", 300000),
+		"echo -" + strings.Repeat("a`", 500000) + "'b'",
+		"echo :" + strings.Repeat("a", 1000000) + "'b'",
+		"$" + strings.Repeat("a:b?", 300000),
+		"${" + strings.Repeat("a`}", 300000),
+		// Closers that match nothing, or cut off what is open.
+		strings.Repeat("(", 100000) + strings.Repeat("]", 100000) + strings.Repeat("}", 100000),
+		strings.Repeat("{[", 50000) + strings.Repeat(")", 200000),
+		// Keywords and labels look ahead past blanks and comments.
+		strings.Repeat("begin <#c#>\n", 50000),
+		strings.Repeat(":a `\n", 100000),
+		strings.Repeat("[a][ ", 100000),
 	}
 	for _, src := range deep {
 		start := time.Now()
 		s := parseSmallStack(src)
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > raceScale()*2*time.Second {
 			t.Errorf("Parse(%.20q…) took %v", src, d)
+		} else if d > 200*time.Millisecond {
+			t.Logf("Parse(%.20q…) of %d bytes took %v", src, len(src), d)
 		}
 		if s.Src != src {
 			t.Errorf("Parse(%.20q…).Src differs", src)
@@ -665,7 +715,7 @@ var robustInputs = []string{
 	"[char]", "[ChaR]", "[System.Text.Encoding]", "[char[]]", "[System.Collections.Generic.List[string]]",
 	"$a[0]", "'abc'[0]", "(x)[0]", "$a.b[0]", "$a[0][1]", "[Convert]::FromBase64String($s)",
 	"[int][char]'a'", "[4,26,25]",
-	// TestObfuscatedLine, TestWordStopsAtIndexClose, TestTrivia
+	// TestObfuscatedLine, TestWordKeepsBracket, TestTrivia
 	`.("{1}{0}"-f 'EX','I') (&("{0}{1}"-f 'New-Obj','ect') Net.WebClient).("{0}{1}" -f 'Download','String').Invoke($u)|&( $PsHomE[4]+$PshoME[34]+'X')`,
 	"$a[$b | foo] -f 'x'", "$a[$b | foo 1] + 'x'", "foo a]b", "<# c #>$a # x\r\nfoo `\n -Bar",
 	// FuzzTokenize seeds

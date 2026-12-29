@@ -205,6 +205,10 @@ func TestVariables(t *testing.T) {
 		{"$a", "a"},
 		{"${a b}", "a b"},
 		{"${`c}", "c"},
+		{"${a`tb}", "a\tb"},
+		{"$a?b", "a?b"},
+		{"$a?", "a?"},
+		{"$a:b:c", "a:b:c"},
 		{"${a`}b}", "a}b"},
 		{"$env:ComSpec", "env:comspec"},
 		{"${Env:ComSpec}", "env:comspec"},
@@ -291,7 +295,7 @@ func TestOperatorsAnyCase(t *testing.T) {
 }
 
 func TestBackticksInWords(t *testing.T) {
-	toks := Tokenize("I`nv`oke-Ex`pression")
+	toks := Tokenize("`Inv`oke-Ex`pression")
 	if len(toks) != 1 || toks[0].Kind != Word || toks[0].Value != "Invoke-Expression" {
 		t.Errorf("command word: %v", toks)
 	}
@@ -384,28 +388,19 @@ func TestObfuscatedLine(t *testing.T) {
 	}
 }
 
-// TestWordStopsAtIndexClose: a command inside an index ends at the "]"
-// that closes the index.
-func TestWordStopsAtIndexClose(t *testing.T) {
+// TestWordKeepsBracket: no command can stand inside an index, so a word there
+// runs over the "]" as it does anywhere else. PowerShell reports the index as
+// unclosed.
+func TestWordKeepsBracket(t *testing.T) {
 	var got []string
 	for _, tok := range significant(Tokenize("$a[$b | foo] -f 'x'")) {
 		got = append(got, tok.Kind.String()+":"+tok.Value)
 	}
-	want := "Variable:a Punct:[ Variable:b Punct:| Word:foo Punct:] Operator:f StringLit:x"
+	want := "Variable:a Punct:[ Variable:b Punct:| Word:foo] Param:f StringLit:x"
 	if strings.Join(got, " ") != want {
 		t.Errorf("kinds = %v, want %s", got, want)
 	}
 
-	got = nil
-	for _, tok := range significant(Tokenize("$a[$b | foo 1] + 'x'")) {
-		got = append(got, tok.Kind.String()+":"+tok.Value)
-	}
-	want = "Variable:a Punct:[ Variable:b Punct:| Word:foo Number:1 Punct:] Operator:+ StringLit:x"
-	if strings.Join(got, " ") != want {
-		t.Errorf("kinds = %v, want %s", got, want)
-	}
-
-	// Outside an index, "]" is still part of a bare argument.
 	toks := significant(Tokenize("foo a]b"))
 	if len(toks) != 2 || toks[1].Kind != Word || toks[1].Value != "a]b" {
 		t.Errorf("bare argument: %v", toks)

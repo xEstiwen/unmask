@@ -175,7 +175,8 @@ const maxDepth = 256
 // becomes Opaque over its full balanced span, and every span is a range of
 // src. A group ( { [ @( $( left open ends where its content ends.
 func Parse(src string) *Script {
-	p := newParser(Tokenize(src), 0)
+	rescan := 16*len(src) + 1<<16
+	p := newParser(Tokenize(src), 0, &rescan, offsets{})
 	return &Script{Src: src, Stmts: p.statements()}
 }
 
@@ -188,31 +189,44 @@ type parser struct {
 	i     int
 	lim   int // end of the group being parsed
 	depth int
+	// rescan is how many more bytes of $( … ) inside strings may be
+	// tokenized. Each nesting level reads its content again, so without a
+	// bound the work would grow with depth times length.
+	rescan *int
+	// src maps offsets in the tokenized text to the script, for the Parts
+	// of a token; the tokens themselves are already mapped.
+	src offsets
 }
 
-func newParser(all []Token, depth int) *parser {
+func newParser(all []Token, depth int, rescan *int, src offsets) *parser {
 	toks := make([]Token, 0, len(all))
 	for _, t := range all {
 		if t.Kind != Space && t.Kind != Comment {
 			toks = append(toks, t)
 		}
 	}
-	p := &parser{toks: toks, lim: len(toks), depth: depth}
+	p := &parser{toks: toks, lim: len(toks), depth: depth, rescan: rescan, src: src}
 	p.matchGroups()
 	return p
 }
 
 // matchGroups pairs brackets the way the tokenizer does: a closer closes
 // the innermost open group it matches, cutting off any groups opened inside
-// that one; a closer that matches nothing is a stray token.
+// that one; a closer that matches nothing is a stray token, and so is a "]"
+// inside an open ( or {.
 func (p *parser) matchGroups() {
 	p.close = make([]int, len(p.toks))
 	p.shut = make([]bool, len(p.toks))
 	type open struct {
 		at     int
-		closer string
+		closer byte
 	}
 	var stack []open
+	var count [3]int // open groups by closer, so a stray one is known at once
+	push := func(at int, closer byte) {
+		stack = append(stack, open{at, closer})
+		count[closerIndex(closer)]++
+	}
 	for i, t := range p.toks {
 		p.close[i] = -1
 		if t.Kind != Punct {
@@ -220,20 +234,22 @@ func (p *parser) matchGroups() {
 		}
 		switch t.Text {
 		case "(", "@(", "$(":
-			stack = append(stack, open{i, ")"})
+			push(i, ')')
 		case "{", "@{":
-			stack = append(stack, open{i, "}"})
-		case "[":
-			stack = append(stack, open{i, "]"})
+			push(i, '}')
+		case "[", "?[":
+			push(i, ']')
 		case ")", "}", "]":
-			for k := len(stack) - 1; k >= 0; k-- {
-				if stack[k].closer == t.Text {
-					for _, o := range stack[k+1:] {
-						p.close[o.at] = i
-					}
-					p.close[stack[k].at] = i
-					p.shut[stack[k].at] = true
-					stack = stack[:k]
+			if n := len(stack); t.Text == "]" && (n == 0 || stack[n-1].closer != ']') {
+				break
+			}
+			for count[closerIndex(t.Text[0])] > 0 {
+				o := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				count[closerIndex(o.closer)]--
+				p.close[o.at] = i
+				if o.closer == t.Text[0] {
+					p.shut[o.at] = true
 					break
 				}
 			}
@@ -387,7 +403,7 @@ func (p *parser) statement() Node {
 	}
 	start := p.i
 	t := p.toks[p.i]
-	if kw := strings.ToLower(t.Value); t.Kind == Word && (keywords[kw] || moreKeywords[kw]) {
+	if kw := strings.ToLower(t.Value); t.Kind == Word && keywords[kw] {
 		return p.keywordStatement()
 	}
 	var n Node
@@ -406,9 +422,13 @@ func (p *parser) statement() Node {
 	return n
 }
 
-// moreKeywords start statements outside the subset, in addition to the
-// tokenizer's keywords.
-var moreKeywords = map[string]bool{
+// keywords start statements outside the subset.
+var keywords = map[string]bool{
+	"if": true, "elseif": true, "else": true, "while": true, "do": true, "until": true,
+	"for": true, "foreach": true, "switch": true, "try": true, "catch": true, "finally": true,
+	"function": true, "filter": true, "param": true, "return": true, "throw": true,
+	"break": true, "continue": true, "exit": true, "trap": true, "begin": true,
+	"process": true, "end": true, "clean": true, "data": true, "dynamicparam": true,
 	"class": true, "enum": true, "using": true, "workflow": true, "configuration": true,
 }
 
@@ -543,8 +563,8 @@ func (p *parser) stage() Node {
 	case t.Kind == Word:
 		return p.command()
 	case t.Kind == Punct && (t.Text == "&" || t.Text == "."):
-		// At command position the tokenizer only makes "." Punct when no
-		// word character follows it: it is the dot-source operator.
+		// At command position the tokenizer only makes "." Punct where it
+		// is the dot-source operator.
 		return p.command()
 	}
 	return p.expression(false)
@@ -607,10 +627,15 @@ func isRedirect(t Token) bool {
 		return false
 	}
 	switch t.Text {
-	case ">", ">>", ">&1", ">&2", "<":
+	case ">", ">>", "*>", "*>>", "<":
 		return true
 	}
-	return false
+	return isMerge(t)
+}
+
+// isMerge reports a redirection that names its target stream itself.
+func isMerge(t Token) bool {
+	return t.Kind == Punct && (strings.HasSuffix(t.Text, ">&1") || strings.HasSuffix(t.Text, ">&2"))
 }
 
 // arg parses one command argument: a parameter, a redirection, or an
@@ -667,10 +692,6 @@ func (p *parser) argValue() Node {
 	case Word:
 		p.i++
 		n = &Str{Extent: Extent{t.Pos, t.End}, Value: t.Value}
-	case Type:
-		// In argument mode [int] is text, not a type.
-		p.i++
-		n = &Str{Extent: Extent{t.Pos, t.End}, Value: t.Text}
 	default:
 		n = p.postfix(true)
 	}
@@ -710,7 +731,7 @@ func (p *parser) mergeable() bool {
 func (p *parser) redirect(start int) Node {
 	t := p.toks[p.i]
 	p.i++
-	if t.Text != ">&1" && t.Text != ">&2" && !p.atArgsEnd() && !isRedirect(p.toks[p.i]) && p.toks[p.i].Kind != Param {
+	if !isMerge(t) && !p.atArgsEnd() && !isRedirect(p.toks[p.i]) && p.toks[p.i].Kind != Param {
 		if p.argValue() == nil {
 			return nil
 		}
@@ -1067,9 +1088,9 @@ func (p *parser) expandString(t Token) Node {
 	}
 	parts := make([]Node, 0, len(t.Parts))
 	for _, part := range t.Parts {
-		pe := Extent{part.Pos, part.End}
+		pe := Extent{p.src.of(part.Pos), p.src.of(part.End)}
 		if part.Expr {
-			parts = append(parts, p.expansion(part))
+			parts = append(parts, p.expansion(part, !strings.HasPrefix(t.Text, "@")))
 		} else {
 			parts = append(parts, &Str{Extent: pe, Value: part.Lit})
 		}
@@ -1078,17 +1099,39 @@ func (p *parser) expandString(t Token) Node {
 }
 
 // expansion parses one $name, ${…} or $(…) of an expandable string from
-// its source text, with spans in the original source.
-func (p *parser) expansion(part Part) Node {
-	e := Extent{part.Pos, part.End}
+// its source text, with spans in the original source. In a "…" string
+// (doubled) PowerShell reads each pair of double quotes in it as one before
+// it parses the code.
+func (p *parser) expansion(part Part, doubled bool) Node {
+	e := Extent{p.src.of(part.Pos), p.src.of(part.End)}
 	lit := part.Lit
 	if strings.HasPrefix(lit, "$(") && strings.HasSuffix(lit, ")") && len(lit) >= 3 {
-		if p.depth >= maxDepth {
+		if *p.rescan -= len(lit); p.depth >= maxDepth || *p.rescan < 0 {
 			return &OpaqueNode{e}
 		}
-		toks := Tokenize(lit[2 : len(lit)-1])
-		shift(toks, part.Pos+2)
-		sub := newParser(toks, p.depth+1)
+		code := lit[2 : len(lit)-1]
+		src := offsets{off: p.src.off + part.Pos + 2}
+		if doubled || p.src.at != nil {
+			at := make([]int, len(code)+1)
+			for k := range at {
+				at[k] = k
+			}
+			if doubled {
+				code, at = singleQuotes(code)
+			}
+			for k := range at {
+				at[k] = p.src.of(part.Pos + 2 + at[k])
+			}
+			src = offsets{at: at}
+		}
+		toks := tokenize(code, true)
+		if n := len(toks); n > 0 && toks[n-1].Kind == Comment && !strings.HasSuffix(toks[n-1].Text, "#>") {
+			return &OpaqueNode{e} // the comment takes the ")" too: an error
+		}
+		for i := range toks {
+			toks[i].Pos, toks[i].End = src.of(toks[i].Pos), src.of(toks[i].End)
+		}
+		sub := newParser(toks, p.depth+1, p.rescan, src)
 		return &SubExpr{e, sub.statements()}
 	}
 	if toks := Tokenize(lit); len(toks) == 1 && toks[0].Kind == Variable {
@@ -1097,16 +1140,40 @@ func (p *parser) expansion(part Part) Node {
 	return &OpaqueNode{e}
 }
 
-// shift moves tokens (and their parts) by off bytes.
-func shift(toks []Token, off int) {
-	for i := range toks {
-		toks[i].Pos += off
-		toks[i].End += off
-		for j := range toks[i].Parts {
-			toks[i].Parts[j].Pos += off
-			toks[i].Parts[j].End += off
-		}
+// offsets maps offsets in a tokenized text to the script it is from: by
+// at, or if that is nil by adding off.
+type offsets struct {
+	off int
+	at  []int
+}
+
+func (o offsets) of(k int) int {
+	if o.at != nil {
+		return o.at[k]
 	}
+	return o.off + k
+}
+
+// singleQuotes makes each pair of double quotes in code one. at maps the
+// offsets of the result to code, the quote to the start of its pair.
+func singleQuotes(code string) (out string, at []int) {
+	var b strings.Builder
+	at = make([]int, 0, len(code)+1)
+	for i := 0; i < len(code); {
+		q := doubleQuoteAt(code, i)
+		if q2 := doubleQuoteAt(code, i+q); q > 0 && q2 > 0 {
+			for k := i + q; k < i+q+q2; k++ {
+				b.WriteByte(code[k])
+				at = append(at, i)
+			}
+			i += q + q2
+			continue
+		}
+		b.WriteByte(code[i])
+		at = append(at, i)
+		i++
+	}
+	return b.String(), append(at, len(code))
 }
 
 // parseNumber returns the value of an integer literal: decimal, 0x hex or

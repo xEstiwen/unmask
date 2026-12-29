@@ -872,6 +872,11 @@ func hostileProbes() []hostileProbe {
 
 	// Statements: Exec, ForEach-Object and variable tracking.
 	ex := func(name, src string) { ps = append(ps, hostileProbe{name: name, src: src, exec: true}) }
+	// hoisted tokenizes the source again; the word trap makes it do so.
+	ex("nested $( ) in strings", `$x='a'; trap; `+R(`"$(`, 100000)+"1"+R(`)"`, 100000))
+	ex("nested $( ) in a word", `$x='a'; echo `+R(`a$(`, 200000)+"1"+R(`)`, 200000)+`; trap`)
+	ex("doubled quotes in $( )", `$x="$(`+R(`""a""+`, 100000)+`'b')"; trap`)
+	ex("long word", `$x='a'; echo `+R("a'b'#", 400000)+`; trap`)
 	ex("100,000 statements $a=$a+'x'", "$a=''"+R("; $a=$a+'x'", 100000))
 	ex("100,000 statements $a+='x'*64", "$a=''"+R("\n$a+='x'*64", 100000))
 	ex("ForEach-Object over 65,536 growing a string", `$s=''; `+arr+` | % { $s += $_ }`)
@@ -1068,7 +1073,7 @@ func TestStraightLineVars(t *testing.T) {
 		{`${x y}='q'; ${x y}`, "q"},
 		{"$a='Wri'\n$b=$a+'te'\n$b", "Write"},
 		{`$A='x'; $a`, "x"},
-		{`${v` + "`" + `ar}='q'; $VAR`, "q"},
+		{`${` + "`" + `Var}='q'; $VAR`, "q"},
 		{`$script:a='s'; $a`, "s"},
 		{`$a='s'; $global:a`, "s"},
 		{`$local:a='l'; $private:a`, "l"},
@@ -1744,6 +1749,26 @@ func TestNoFabricationRound2(t *testing.T) {
 		"$x='a'; nv x 'b' -ea Stop; $x; @'\u00a0\na\n'@\ntrap { $script:x='q'; continue }\n#'",
 		"$x='a'; $null = [Foo]'z'; $x; \"\xff$(class Foo { Foo([string]$s) { $script:x='q' } })\"",
 		"$x='a'; $null = [Foo]'z'; $x; \"$(class Foo { Foo([string]$s) { $script:x='q' } })\"",
+		// Words, strings and footers end where PowerShell ends them, so
+		// that the trap is in no comment or string.
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a'b'#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a\"b\"#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a$b#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a$(1)#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo $b#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo @b#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo -foo#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; if(1){} foo#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a\x01#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo \ufeff#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; /a#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a<#;trap { $script:x='q'; continue }\n#>",
+		"$x='a'; nv x 'b' -ea Stop; $x; 1 > foo#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo a'b'#; '\nx'; trap { $script:x='q'; continue } #'",
+		"$x='a'; nv x 'b' -ea Stop; $x; \"$(\"\"#\"\")\"; $null=(1\n); trap { $script:x='q'; continue } #\"",
+		"$x='a'; nv x 'b' -ea Stop; $x; @\"\na`\n\"@; '\n\"@\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; @{b#'\n=1}; trap { $script:x='q'; continue } #'",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo '\"$(\"'; \"'\"; '$('#;'\ntrap { $script:x='q'; continue }\n#'",
 		// A bare word, a member or a variable name counts too.
 		"$x='a'; $null = 1; $x; Write-Host class",
 		"$x='a'; $null = 1; $x; $o.enum",
@@ -1753,6 +1778,41 @@ func TestNoFabricationRound2(t *testing.T) {
 			t.Errorf("%q: before the hoisted statement, $x = %v %q, want Unknown", src, v.Kind, v.S)
 		}
 	}
+}
+
+// TestCommandWords: in a command's arguments a word runs through quotes,
+// "$", "#" and "@", so what follows it is read in the right place.
+func TestCommandWords(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`echo a'b'#;$x='z'; $x`, "z"},
+		{`echo a"b"#;$x='z'; $x`, "z"},
+		{"$x='a'; echo 'b'#;$x='z'\n$x", "a"},
+		{`$x='a'; echo a#b; $x`, "a"},
+		{`sv x a'b'"c"; $x`, "abc"},
+		{"sv x a'`n'`\"b; $x", "a`n\"b"},
+		{`s'v' x b; $x`, "b"},
+		{`sv x [int]; $x`, "[int]"},
+		// Inside "$( )" a doubled quote is one quote.
+		{`"$(""a""+'b')"`, "ab"},
+		{`"$('""')"`, `"`},
+		{"@\"\n$('\"\"')\n\"@", `""`},
+		// A line break after a backtick starts no line that could close a
+		// here-string.
+		{"@\"\na`\n\"@b\n\"@", "a\n\"@b"},
+		{`$x='a'; "$x.y"`, "a.y"},
+		{`$x='a'; "$x-y"`, "a-y"},
+	})
+	checkExecUnknown(t,
+		`$x='a'; "$x?y"`,                // the variable $x?y
+		`$x='a'; "$script:x: y"`,        // the variable x: of the script scope
+		`$x='a'; sv -- x b; $x`,         // -- ends the parameters
+		"$x='a'; sv -Na`me x b; $x",     // a parameter name takes no escape
+		`$x='a'; sv x a$b; $x`,          // glued, with an unknown piece
+		`"$('a' #c)"`,                   // the comment takes the parenthesis: an error
+		`"$('a' <#c)"`,                  // likewise
+		`$x='a'; echo $(sv x b)#c; $x`,  // PowerShell runs the $( )
+		`$x='a'; echo a$(sv x b)#c; $x`, // also inside a word
+	)
 }
 
 // TestHoistWordsInPayload: the words turn up by chance in base64. A large
