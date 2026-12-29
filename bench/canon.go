@@ -36,10 +36,17 @@ func Canonical(s string) string {
 	return tight.ReplaceAllString(s, "$1")
 }
 
-// Score runs unmask on every sample and counts those it decoded: unmask
-// produced at least one layer, and the last layer holds the plaintext,
-// compared in canonical form. A sample that already contains its plaintext
-// but yields no layers does not count.
+// Score runs unmask on every sample and counts those it decoded. A sample
+// counts when all three hold, with the text compared in canonical form:
+//
+//   - unmask produced at least one layer;
+//   - the last layer holds the plaintext;
+//   - the last layer is essentially the payload, not the wrapper around it:
+//     it is at most len(plaintext)*3/2 + 16 long.
+//
+// So a sample that already contains its plaintext but yields no layers, or
+// only a cosmetic layer that still carries the whole launcher wrapper, does
+// not count.
 func Score(samples []Sample) (passed, total int) {
 	for _, s := range samples {
 		total++
@@ -48,8 +55,8 @@ func Score(samples []Sample) (passed, total int) {
 			continue
 		}
 		want := Canonical(s.Plaintext)
-		last := res.Layers[len(res.Layers)-1].Output
-		if want != "" && strings.Contains(Canonical(last), want) {
+		got := Canonical(res.Layers[len(res.Layers)-1].Output)
+		if want != "" && strings.Contains(got, want) && len(got) <= len(want)*3/2+16 {
 			passed++
 		}
 	}

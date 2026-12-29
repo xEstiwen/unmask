@@ -103,6 +103,49 @@ func TestScoreNeedsALayer(t *testing.T) {
 	}
 }
 
+// A layer must be the payload, not the whole wrapper around it: the last
+// layer may be at most len(plaintext)*3/2 + 16 long, both in canonical form.
+func TestScoreLayerIsThePayload(t *testing.T) {
+	// A cosmetic layer: unmask only removes a backtick, so the launcher
+	// wrapper is still in the output around the plaintext.
+	wrapped := Sample{
+		Plaintext:  "Write-Host 'hi'",
+		Obfuscated: "cmd /c \"set x=Write-Host 'hi'&& powershell -NoProfile -WindowStyle `Hidden -ExecutionPolicy Bypass -Command iex %x%\"",
+	}
+	res := unmask.Run(wrapped.Obfuscated, unmask.Options{})
+	if len(res.Layers) == 0 {
+		t.Fatal("premise broken: Run produced no layer")
+	}
+	last := Canonical(res.Layers[len(res.Layers)-1].Output)
+	if !strings.Contains(last, Canonical(wrapped.Plaintext)) || len(last) <= len(Canonical(wrapped.Plaintext))*3/2+16 {
+		t.Fatalf("premise broken: last layer %q should hold the plaintext inside a longer wrapper", last)
+	}
+
+	// The payload plus a few characters is fine.
+	close := Sample{
+		Plaintext:  "Write-Host 'hi'",
+		Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("Write-Host 'hi'; # done"),
+	}
+
+	// The bound itself: plaintext "ab" (2 chars) allows 2*3/2+16 = 19.
+	atBound := Sample{Plaintext: "ab", Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("ab"+strings.Repeat("x", 17))}
+	overBound := Sample{Plaintext: "ab", Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("ab"+strings.Repeat("x", 18))}
+
+	for name, tc := range map[string]struct {
+		s    Sample
+		want int
+	}{
+		"cosmetic layer around the wrapper": {wrapped, 0},
+		"payload plus a few characters":     {close, 1},
+		"exactly at the bound":              {atBound, 1},
+		"one past the bound":                {overBound, 0},
+	} {
+		if passed, total := Score([]Sample{tc.s}); passed != tc.want || total != 1 {
+			t.Errorf("%s: Score = %d/%d, want %d/1", name, passed, total, tc.want)
+		}
+	}
+}
+
 func writeGz(t *testing.T, path, content string) {
 	t.Helper()
 	var buf bytes.Buffer
