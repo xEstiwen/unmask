@@ -547,6 +547,10 @@ func TestParseDepthCap(t *testing.T) {
 		strings.Repeat("$a[", 10000),
 		strings.Repeat("'a'+", 100000) + "'b'",
 		strings.Repeat("$a.b", 100000),
+		strings.Repeat("$a.M(", 10000) + "1" + strings.Repeat(")", 10000),
+		strings.Repeat("[t]::M(", 10000) + "1" + strings.Repeat(")", 10000),
+		strings.Repeat("'x'.M(", 10000),
+		strings.Repeat("$a.(", 10000) + "'b'" + strings.Repeat(")", 10000),
 	}
 	for _, src := range deep {
 		start := time.Now()
@@ -558,13 +562,45 @@ func TestParseDepthCap(t *testing.T) {
 			t.Errorf("Parse(%.20q…) returned no statements", src)
 		}
 	}
-	s := Parse(strings.Repeat("(", 300) + "1" + strings.Repeat(")", 300))
-	if !strings.Contains(dumpScript(s), "Opaque") {
-		t.Errorf("300 nested parens: no Opaque past the depth cap")
+
+	// Every recursive path: past the cap the rest becomes Opaque; well
+	// below it nothing does.
+	nest := func(open, mid, close string) func(int) string {
+		return func(n int) string { return strings.Repeat(open, n) + mid + strings.Repeat(close, n) }
 	}
-	s = Parse(strings.Repeat("(", 100) + "1" + strings.Repeat(")", 100))
-	if strings.Contains(dumpScript(s), "Opaque") {
-		t.Errorf("100 nested parens: unexpected Opaque")
+	// "$(" inside strings nests at most 100 deep in the tokenizer, so
+	// parens around it carry the nesting past the cap.
+	strNest := func(n int) string {
+		k := min(n/2, 90)
+		return strings.Repeat("(", n-k) + strings.Repeat(`"$(`, k) + "1" + strings.Repeat(`)"`, k) + strings.Repeat(")", n-k)
+	}
+	paths := []struct {
+		name string
+		src  func(n int) string
+	}{
+		{"paren", nest("(", "1", ")")},
+		{"block", nest("{", "1", "}")},
+		{"subexpr", nest("$(", "1", ")")},
+		{"arrayexpr", nest("@(", "1", ")")},
+		{"index", nest("$a[", "1", "]")},
+		{"cast", nest("[int]", "1", "")},
+		{"unary", nest("!", "1", "")},
+		{"unary comma", nest(",", "1", "")},
+		{"assignment", nest("$a=", "1", "")},
+		{"method call", nest("$a.M(", "1", ")")},
+		{"static call", nest("[t]::M(", "1", ")")},
+		{"string method call", nest("'x'.M(", "1", ")")},
+		{"member name", nest("$a.(", "'b'", ")")},
+		{"command arg", nest("& {", "1", "}")},
+		{"string expansion", strNest},
+	}
+	for _, path := range paths {
+		if d := dumpScript(Parse(path.src(300))); !strings.Contains(d, "Opaque") {
+			t.Errorf("%s nested 300 deep: no Opaque past the depth cap", path.name)
+		}
+		if d := dumpScript(Parse(path.src(100))); strings.Contains(d, "Opaque") {
+			t.Errorf("%s nested 100 deep: unexpected Opaque", path.name)
+		}
 	}
 }
 

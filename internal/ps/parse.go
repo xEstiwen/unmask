@@ -919,13 +919,16 @@ func (p *parser) member(x Node) Node {
 }
 
 // callArgs parses (a, b, …) after a method name. If the arguments do not
-// parse, they become a single Opaque over the content.
+// parse, or the nesting cap is reached, they become a single Opaque over the
+// content.
 func (p *parser) callArgs() []Node {
 	open, outer := p.enter()
 	args := []Node{}
 	ok := true
 	p.skipNewlines()
-	for p.more() {
+	capped := p.depth >= maxDepth
+	p.depth++
+	for !capped && p.more() {
 		a := p.expression(true)
 		if a == nil {
 			ok = false
@@ -942,6 +945,7 @@ func (p *parser) callArgs() []Node {
 			ok = false
 		}
 	}
+	p.depth--
 	if p.more() {
 		ok = false
 	}
