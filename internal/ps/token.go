@@ -48,6 +48,17 @@ type Token struct {
 	Text     string
 	Value    string
 	Pos, End int
+	Parts    []Part // ExpandString only: its literal text and expansions, in order
+}
+
+// Part is one piece of an expandable string. A run of literal text is one
+// Part holding its decoded text (an escaped `$ is literal). Each expansion
+// ($name, $scope:name, ${…}, $(…), and $$ $? $^) is one Part with Expr set
+// and Lit its exact source text. Pos and End are the source range.
+type Part struct {
+	Lit      string
+	Expr     bool
+	Pos, End int
 }
 
 // Tokenize splits src into tokens. It never fails: the tokens are
@@ -112,7 +123,10 @@ func (s *scanner) run() {
 
 // emit records src[s.pos:end] as a token and advances past it. A token
 // whose text is not valid UTF-8 becomes Opaque. An empty value means Text.
-func (s *scanner) emit(k Kind, end int, value string) {
+func (s *scanner) emit(k Kind, end int, value string) { s.emitParts(k, end, value, nil) }
+
+// emitParts is emit for an ExpandString, which carries its Parts.
+func (s *scanner) emitParts(k Kind, end int, value string, parts []Part) {
 	if end <= s.pos {
 		end, k = s.pos+1, Opaque
 	}
@@ -126,7 +140,10 @@ func (s *scanner) emit(k Kind, end int, value string) {
 	if k == Opaque || (value == "" && !hasValue(k)) {
 		value = text
 	}
-	t := Token{Kind: k, Text: text, Value: value, Pos: s.pos, End: end}
+	if k != ExpandString {
+		parts = nil
+	}
+	t := Token{Kind: k, Text: text, Value: value, Pos: s.pos, End: end, Parts: parts}
 	if s.keep {
 		s.toks = append(s.toks, t)
 	}
@@ -574,7 +591,7 @@ func (s *scanner) scanNumberOrWord(i int, m mode) {
 		terminated := end == len(s.src)
 		if !terminated {
 			if m == modeArgs {
-				terminated = !isGenericChar(s.src, end) || (s.src[end] == '`' && newlineLen(s.src, end+1) > 0)
+				terminated = s.wordEndsAt(end) || (s.src[end] == '`' && newlineLen(s.src, end+1) > 0)
 			} else {
 				r, _ := utf8.DecodeRuneInString(s.src[end:])
 				terminated = !isIdent(r) && r != '`'
@@ -734,18 +751,25 @@ func (s *scanner) scanDollar(i int) {
 		s.emit(Variable, i+2, src[i+1:i+2])
 		return
 	}
-	j := identEnd(src, i+1)
+	j := varNameEnd(src, i+1)
 	if j == i+1 {
 		s.emit(Opaque, i+1, "")
 		return
 	}
-	if j+1 < len(src) && src[j] == ':' {
+	s.operand()
+	s.emit(Variable, j, strings.ToLower(src[i+1:j]))
+}
+
+// varNameEnd returns the end of a variable name ("name" or "scope:name")
+// starting at i, or i if there is none.
+func varNameEnd(src string, i int) int {
+	j := identEnd(src, i)
+	if j > i && j+1 < len(src) && src[j] == ':' {
 		if k := identEnd(src, j+1); k > j+1 {
 			j = k
 		}
 	}
-	s.operand()
-	s.emit(Variable, j, strings.ToLower(src[i+1:j]))
+	return j
 }
 
 // scanSingle scans a single-quoted string whose content starts at i.
@@ -772,17 +796,21 @@ func (s *scanner) scanSingle(i int) {
 func (s *scanner) scanDouble(i int) {
 	src := s.src
 	var b strings.Builder
+	var parts partList
 	for i < len(src) {
 		if q := doubleQuoteAt(src, i); q > 0 {
 			if q2 := doubleQuoteAt(src, i+q); q2 > 0 {
-				b.WriteString(src[i+q : i+q+q2])
+				quote := src[i+q : i+q+q2]
+				b.WriteString(quote)
+				parts.literal(quote, i, i+q+q2)
 				i += q + q2
 				continue
 			}
-			s.emit(ExpandString, i+q, b.String())
+			parts.flush()
+			s.emitParts(ExpandString, i+q, b.String(), parts.parts)
 			return
 		}
-		next, ok := s.expandable(&b, i)
+		next, ok := s.expandable(&b, &parts, i)
 		if !ok {
 			break
 		}
@@ -791,25 +819,49 @@ func (s *scanner) scanDouble(i int) {
 	s.emit(Opaque, len(src), "")
 }
 
-// expandable decodes one unit of double-quoted content at i (an escape, a
-// $(…) or ${…} kept verbatim, or a byte) into b. It returns false if the
-// content is cut off.
-func (s *scanner) expandable(b *strings.Builder, i int) (int, bool) {
+// expandable decodes one unit of double-quoted content at i into b and
+// records it in p: an escape or a byte is literal text, an expansion is kept
+// verbatim. It returns false if the content is cut off.
+func (s *scanner) expandable(b *strings.Builder, p *partList, i int) (int, bool) {
 	src := s.src
-	switch {
-	case src[i] == '`':
-		if i+1 >= len(src) {
-			return 0, false
-		}
-		return decodeEscape(b, src, i), true
-	case strings.HasPrefix(src[i:], "$("):
-		end := s.skipSubexpression(i + 2)
+	if src[i] == '$' {
+		end := s.expansionEnd(i)
 		if end < 0 {
 			return 0, false
 		}
-		b.WriteString(src[i:end])
-		return end, true
-	case strings.HasPrefix(src[i:], "${"):
+		if end > i {
+			b.WriteString(src[i:end])
+			p.expr(src[i:end], i, end)
+			return end, true
+		}
+	}
+	before := b.Len()
+	next := i + 1
+	if src[i] == '`' {
+		if i+1 >= len(src) {
+			return 0, false
+		}
+		next = decodeEscape(b, src, i)
+	} else {
+		b.WriteByte(src[i])
+	}
+	p.literal(b.String()[before:], i, next)
+	return next, true
+}
+
+// expansionEnd returns the end of the expansion that the "$" at i starts
+// inside a double-quoted string: $(…), ${…}, $$, $?, $^, $name or
+// $scope:name. It returns i when the "$" is literal and -1 when the
+// expansion is cut off.
+func (s *scanner) expansionEnd(i int) int {
+	src := s.src
+	if i+1 >= len(src) {
+		return i
+	}
+	switch src[i+1] {
+	case '(':
+		return s.skipSubexpression(i + 2)
+	case '{':
 		j := i + 2
 		for j < len(src) && src[j] != '}' {
 			if src[j] == '`' {
@@ -818,13 +870,56 @@ func (s *scanner) expandable(b *strings.Builder, i int) (int, bool) {
 			j++
 		}
 		if j >= len(src) {
-			return 0, false
+			return -1
 		}
-		b.WriteString(src[i : j+1])
-		return j + 1, true
+		return j + 1
+	case '$', '?', '^':
+		return i + 2
 	}
-	b.WriteByte(src[i])
-	return i + 1, true
+	if j := varNameEnd(src, i+1); j > i+1 {
+		return j
+	}
+	return i
+}
+
+// partList collects the Parts of an expandable string, merging adjacent
+// literal units into one Part.
+type partList struct {
+	parts    []Part
+	lit      []byte
+	open     bool
+	pos, end int // source range of the pending literal
+}
+
+func (p *partList) literal(text string, pos, end int) {
+	if !p.open {
+		p.pos, p.open = pos, true
+	}
+	p.lit = append(p.lit, text...)
+	p.end = end
+}
+
+func (p *partList) expr(text string, pos, end int) {
+	p.flush()
+	p.parts = append(p.parts, Part{Lit: text, Expr: true, Pos: pos, End: end})
+}
+
+func (p *partList) flush() {
+	if p.open && len(p.lit) > 0 {
+		p.parts = append(p.parts, Part{Lit: string(p.lit), Pos: p.pos, End: p.end})
+	}
+	p.lit, p.open = p.lit[:0], false
+}
+
+// trimLiteral drops the source line break of n bytes that ends the pending
+// literal (a here-string's last line break, which is not content).
+func (p *partList) trimLiteral(n int) {
+	if !p.open {
+		return
+	}
+	n = min(n, len(p.lit))
+	p.lit = p.lit[:len(p.lit)-n]
+	p.end -= n
 }
 
 // skipSubexpression returns the index just past the ")" that closes a $(
@@ -913,7 +1008,8 @@ func atLineStart(src string, start, i int) bool {
 	return i == start || src[i-1] == '\n' || src[i-1] == '\r'
 }
 
-// trimNewline drops the line break that precedes a here-string's closer.
+// trimNewline drops the line break that ends a single-quoted here-string's
+// source content.
 func trimNewline(v string) string {
 	if strings.HasSuffix(v, "\r\n") {
 		return v[:len(v)-2]
@@ -941,18 +1037,28 @@ func (s *scanner) scanHereSingle(start int) {
 func (s *scanner) scanHereDouble(start int) {
 	src := s.src
 	var b strings.Builder
+	var parts partList
 	for i := start; i < len(src); {
 		if atLineStart(src, start, i) {
 			if q := doubleQuoteAt(src, i); q > 0 && i+q < len(src) && src[i+q] == '@' {
 				v := b.String()
 				if i > start {
-					v = trimNewline(v)
+					// Drop the source line break before the closer. Trimming
+					// the decoded text instead would also eat a `r before it.
+					n := 1
+					if i-2 >= start && src[i-2:i] == "\r\n" {
+						n = 2
+					}
+					n = min(n, len(v))
+					v = v[:len(v)-n]
+					parts.trimLiteral(n)
 				}
-				s.emit(ExpandString, i+q+1, v)
+				parts.flush()
+				s.emitParts(ExpandString, i+q+1, v, parts.parts)
 				return
 			}
 		}
-		next, ok := s.expandable(&b, i)
+		next, ok := s.expandable(&b, &parts, i)
 		if !ok {
 			break
 		}
@@ -980,7 +1086,7 @@ func (s *scanner) genericWord(i int) (int, string) {
 			i += 1 + size
 			continue
 		}
-		if !isGenericChar(src, i) {
+		if s.wordEndsAt(i) {
 			break
 		}
 		_, size := utf8.DecodeRuneInString(src[i:])
@@ -988,6 +1094,12 @@ func (s *scanner) genericWord(i int) (int, string) {
 		i += size
 	}
 	return i, b.String()
+}
+
+// wordEndsAt reports whether a bare command word cannot continue at i: a
+// non-word character, or the "]" that closes the innermost open index.
+func (s *scanner) wordEndsAt(i int) bool {
+	return !isGenericChar(s.src, i) || (s.src[i] == ']' && s.top().closer == ']')
 }
 
 // identWord scans a member name or other bareword in an expression: letters,
