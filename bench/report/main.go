@@ -25,7 +25,8 @@ func main() {
 }
 
 // table renders one row per technique, sorted by id: the id, the
-// Invoke-Obfuscation menu path it decodes, and how many samples were decoded.
+// Invoke-Obfuscation menu path that made the samples, how many samples unmask
+// decoded, and that as a percentage.
 func table(data map[string][]bench.Sample) string {
 	ids := make([]string, 0, len(data))
 	for id := range data {
@@ -34,7 +35,7 @@ func table(data map[string][]bench.Sample) string {
 	sort.Strings(ids)
 
 	var b strings.Builder
-	b.WriteString("| Technique | Decoded | Rate |\n|---|---|---|\n")
+	b.WriteString("| Technique | Invoke-Obfuscation | Decoded | Rate |\n|---|---|---|---|\n")
 	for _, id := range ids {
 		samples := data[id]
 		var menu string
@@ -42,17 +43,16 @@ func table(data map[string][]bench.Sample) string {
 			menu = "`" + samples[0].Command + "`"
 		}
 		passed, total := bench.Score(samples)
-		fmt.Fprintf(&b, "| %s | %s | %s |\n", id, menu, rate(passed, total))
+		fmt.Fprintf(&b, "| %s | %s | %d/%d | %s |\n", id, menu, passed, total, percent(passed, total))
 	}
 	return b.String()
 }
 
-// rate formats a result as "12/50 (24%)", the percentage rounded to the
-// nearest whole number.
-func rate(passed, total int) string {
-	pct := 0
-	if total > 0 {
-		pct = (passed*100 + total/2) / total
+// percent formats passed/total as a whole-number percentage, rounded to the
+// nearest.
+func percent(passed, total int) string {
+	if total == 0 {
+		return "0%"
 	}
-	return fmt.Sprintf("%d/%d (%d%%)", passed, total, pct)
+	return fmt.Sprintf("%d%%", (passed*100+total/2)/total)
 }

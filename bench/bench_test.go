@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"github.com/xEstiwen/unmask"
 )
 
 var update = flag.Bool("update", false, "rewrite baseline.json with today's rates; refuses to write a lower rate than the file holds")
@@ -70,20 +72,34 @@ func utf16LEBase64(s string) string {
 
 func TestScore(t *testing.T) {
 	samples := []Sample{
-		// No layers: the input itself is compared.
-		{Plaintext: "IEX (New-Object Net.WebClient)", Obfuscated: "iex  new-object  Net.WebClient"},
-		{Plaintext: "Write-Host 'hi'", Obfuscated: "Get-Date"},
-		// Only the last layer holds the plaintext.
-		{Plaintext: "Write-Host 'hi'", Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("Write-Host 'hi'")},
+		// The last layer holds the plaintext, spelled differently.
+		{Plaintext: "Write-Host 'hi'", Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("WRITE-HOST  \"hi\"")},
+		// A layer was produced, but it is not the plaintext.
+		{Plaintext: "Write-Host 'hi'", Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("Get-Date")},
 		// A plaintext that canonicalises to nothing matches nothing.
-		{Plaintext: "()", Obfuscated: "anything"},
+		{Plaintext: "()", Obfuscated: "powershell -EncodedCommand " + utf16LEBase64("()")},
 	}
 	passed, total := Score(samples)
-	if passed != 2 || total != 4 {
-		t.Errorf("Score = %d/%d, want 2/4", passed, total)
+	if passed != 1 || total != 3 {
+		t.Errorf("Score = %d/%d, want 1/3", passed, total)
 	}
 	if p, n := Score(nil); p != 0 || n != 0 {
 		t.Errorf("Score(nil) = %d/%d, want 0/0", p, n)
+	}
+}
+
+// A sample whose obfuscated text already holds the plaintext (the launchers
+// only wrap it) must not count unless unmask produced a layer.
+func TestScoreNeedsALayer(t *testing.T) {
+	s := Sample{Plaintext: "Write-Host 'hi'", Obfuscated: "Write-Host 'hi'"}
+	if res := unmask.Run(s.Obfuscated, unmask.Options{}); len(res.Layers) != 0 {
+		t.Fatalf("premise broken: Run produced layers %+v", res.Layers)
+	}
+	if !strings.Contains(Canonical(s.Obfuscated), Canonical(s.Plaintext)) {
+		t.Fatal("premise broken: the input does not contain the plaintext")
+	}
+	if passed, total := Score([]Sample{s}); passed != 0 || total != 1 {
+		t.Errorf("Score = %d/%d, want 0/1", passed, total)
 	}
 }
 

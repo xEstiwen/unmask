@@ -36,27 +36,27 @@
     "total": 50
   },
   "launcher-cmd": {
-    "passed": 45,
+    "passed": 0,
     "total": 50
   },
   "launcher-ps": {
-    "passed": 45,
+    "passed": 0,
     "total": 50
   },
   "launcher-rundll": {
-    "passed": 45,
+    "passed": 0,
     "total": 50
   },
   "launcher-stdin": {
-    "passed": 50,
+    "passed": 0,
     "total": 50
   },
   "launcher-var": {
-    "passed": 50,
+    "passed": 47,
     "total": 50
   },
   "launcher-wmic": {
-    "passed": 35,
+    "passed": 0,
     "total": 50
   },
   "string-1": {

@@ -36,18 +36,20 @@ func Canonical(s string) string {
 	return tight.ReplaceAllString(s, "$1")
 }
 
-// Score runs unmask on every sample and counts those whose last layer holds
-// the plaintext, compared in canonical form. With no layers the input itself
-// is compared.
+// Score runs unmask on every sample and counts those it decoded: unmask
+// produced at least one layer, and the last layer holds the plaintext,
+// compared in canonical form. A sample that already contains its plaintext
+// but yields no layers does not count.
 func Score(samples []Sample) (passed, total int) {
 	for _, s := range samples {
 		total++
-		out := s.Obfuscated
-		if res := unmask.Run(s.Obfuscated, unmask.Options{}); len(res.Layers) > 0 {
-			out = res.Layers[len(res.Layers)-1].Output
+		res := unmask.Run(s.Obfuscated, unmask.Options{})
+		if len(res.Layers) == 0 {
+			continue
 		}
 		want := Canonical(s.Plaintext)
-		if want != "" && strings.Contains(Canonical(out), want) {
+		last := res.Layers[len(res.Layers)-1].Output
+		if want != "" && strings.Contains(Canonical(last), want) {
 			passed++
 		}
 	}
