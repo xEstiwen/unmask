@@ -459,6 +459,24 @@ func (e *Env) chain(n Node) Value {
 // ---- operators
 
 func (e *Env) binary(op string, l Value, rn Node) Value {
+	if op == "and" || op == "or" {
+		// -and and -or evaluate the right side only when the left one
+		// does not decide. When its truth is not known the right side is
+		// not evaluated here: in Exec the walk of the Unknown result
+		// accounts for it.
+		lt, ok := truth(l)
+		if !ok {
+			return unknown
+		}
+		if lt == (op == "or") {
+			return boolV(lt)
+		}
+		rt, ok := truth(e.eval(rn))
+		if !ok {
+			return unknown
+		}
+		return boolV(rt)
+	}
 	r := e.eval(rn)
 	if isUnknown(r) {
 		return unknown
@@ -488,6 +506,36 @@ func (e *Env) binary(op string, l Value, rn Node) Value {
 		return strV(s)
 	}
 	return unknown
+}
+
+// truth is PowerShell's conversion to Boolean (LanguagePrimitives.IsTrue):
+// $null, $false, 0, ” and an empty array are false, as is a
+// one-element array whose element is; any other array, string or number
+// is true. A character, and an array holding one array, are not
+// modelled.
+func truth(v Value) (bool, bool) {
+	switch v.Kind {
+	case VNull:
+		return false, true
+	case VBool, VInt:
+		return v.I != 0, true
+	case VStr:
+		return v.S != "", true
+	case VTypeName:
+		return true, true
+	case VArray:
+		switch len(v.A) {
+		case 0:
+			return false, true
+		case 1:
+			if v.A[0].Kind == VArray {
+				return false, false
+			}
+			return truth(v.A[0])
+		}
+		return true, true
+	}
+	return false, false
 }
 
 func (e *Env) add(l, r Value) Value {

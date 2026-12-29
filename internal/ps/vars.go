@@ -251,9 +251,9 @@ func (e *Env) exhausted() bool { return e.steps > e.b.Steps }
 // variable commands update the Env's variables; a statement off the
 // allowlist kills the Env. Exec calls on one Env continue from one
 // another, so a caller may run a script one statement at a time and Eval
-// sub-expressions in between. s.Src must be the whole script: a trap
-// statement anywhere in it kills the Env from the start. Nothing is ever
-// run for real.
+// sub-expressions in between. s.Src must be the whole script: a trap,
+// class, enum or using statement anywhere in it kills the Env from the
+// start. Nothing is ever run for real.
 func (e *Env) Exec(s *Script) {
 	if s == nil {
 		return
@@ -262,10 +262,10 @@ func (e *Env) Exec(s *Script) {
 	e.exec, e.src = true, s.Src
 	defer func() { e.exec, e.src = savedExec, savedSrc }()
 	if !e.dead && s.Src != e.trapSrc {
-		// trap applies to its whole scope, wherever it is written, and
-		// runs its block on any error.
+		// trap, class, enum and using act before the first statement
+		// runs, wherever they are written.
 		e.trapSrc = s.Src
-		if !e.bytes(len(s.Src)) || hasTrap(s.Src) {
+		if !e.bytes(len(s.Src)) || e.hoisted(s.Src) {
 			e.die()
 		}
 	}
@@ -612,7 +612,7 @@ func (e *Env) plainCall(m *Member) bool {
 		return false
 	}
 	if v, ok := unparen(m.X).(*Var); ok {
-		val := e.lookupVar(v.Name)
+		val := e.walkVar(v.Name)
 		if m.Static {
 			if val.Kind != VTypeName || !pureStatics[val.S] {
 				return false
@@ -622,11 +622,26 @@ func (e *Env) plainCall(m *Member) bool {
 		}
 	}
 	for _, a := range m.Args {
-		if v, ok := unparen(a).(*Var); ok && !scalarArg(e.lookupVar(v.Name)) {
+		if v, ok := unparen(a).(*Var); ok && !scalarArg(e.walkVar(v.Name)) {
 			return false
 		}
 	}
 	return true
+}
+
+// walkVar is a variable's value as the walk may use it. $_ and $PSItem
+// are Unknown: the walk follows blocks that rebind them (%, ?, .ForEach,
+// .Where) to items it does not know, so the item Exec bound outside is
+// not theirs.
+func (e *Env) walkVar(name string) Value {
+	if !e.bytes(len(name)) {
+		return unknown
+	}
+	r := parseRef(name)
+	if r.kind == refVar && r.name == "_" {
+		return unknown
+	}
+	return e.get(r)
 }
 
 func scalarArg(v Value) bool {
@@ -687,13 +702,15 @@ func init() {
 	add(clForEach, "foreach-object % foreach")
 	add(clBlocks, "where-object ? where")
 	// Built-in cmdlets that take no script block to run, evaluate no
-	// string as code and write no variable (their -OutVariable and the
-	// like kill, as on every command).
-	add(clInert, `new-object write-host write-output echo write write-verbose write-debug
-		write-warning write-information write-error write-progress out-null out-host
-		out-default out-string out-file start-sleep sleep get-date get-random test-path
-		invoke-webrequest iwr wget curl invoke-restmethod irm start-process start saps
-		get-content gc cat type`)
+	// string as code and write no variable, given only the parameters
+	// inertParams lists.
+	for c, a := range inertAliases {
+		add(clInert, c+" "+a)
+		for _, n := range strings.Fields(a) {
+			inertCmdlet[n] = c
+		}
+		inertCmdlet[c] = c
+	}
 	// Listed so that the report can name them; any unlisted name kills too.
 	add(clCode, `invoke-expression iex invoke-command icm import-module ipmo new-module nmo
 		set-alias sal new-alias nal import-alias ipal add-member update-typedata
@@ -703,28 +720,111 @@ func init() {
 		clear-content clc new-psdrive ndr mount`)
 }
 
-var cmdModules = []string{"microsoft.powershell.utility\\", "microsoft.powershell.core\\", "microsoft.powershell.management\\"}
+// inertAliases are the inert cmdlets, each with its Windows PowerShell 5.1
+// aliases.
+var inertAliases = map[string]string{
+	"new-object": "", "write-host": "", "write-output": "echo write", "write-verbose": "",
+	"write-debug": "", "write-warning": "", "write-information": "", "write-error": "",
+	"write-progress": "", "out-null": "", "out-host": "oh", "out-default": "", "out-string": "",
+	"out-file": "", "start-sleep": "sleep", "get-date": "", "get-random": "", "test-path": "",
+	"invoke-webrequest": "iwr wget curl", "invoke-restmethod": "irm", "start-process": "start saps",
+	"get-content": "gc cat type",
+}
 
-// classify names the class of command name (lower case) invoked with
-// invoke ("", "&" or "."). A dead Env models no command.
-func (e *Env) classify(name, invoke string) cmdClass {
-	if e.dead {
-		return clCode
-	}
-	for _, m := range cmdModules {
-		if strings.HasPrefix(name, m) {
-			name = name[len(m):]
-			break
+// inertCmdlet maps an inert command name or alias to its cmdlet.
+var inertCmdlet = map[string]string{}
+
+// inertParams are the parameters an inert cmdlet may be given, each
+// written out in full (a prefix or an alias might bind a parameter that
+// stores into a variable: Invoke-WebRequest's -SV is -SessionVariable).
+// The common parameters that change no value are allowed on all of them.
+var inertParams = map[string]string{
+	"new-object":        "typename argumentlist comobject strict",
+	"write-host":        "object nonewline separator foregroundcolor backgroundcolor",
+	"write-output":      "inputobject noenumerate",
+	"write-verbose":     "message",
+	"write-debug":       "message",
+	"write-warning":     "message",
+	"write-information": "messagedata tags",
+	"write-error":       "message category errorid targetobject recommendedaction",
+	"write-progress":    "activity status id percentcomplete secondsremaining currentoperation parentid completed",
+	"out-null":          "inputobject",
+	"out-host":          "paging inputobject",
+	"out-default":       "inputobject",
+	"out-string":        "stream width inputobject",
+	"out-file":          "filepath literalpath encoding append force noclobber width nonewline inputobject",
+	"start-sleep":       "seconds milliseconds",
+	"get-date":          "date format uformat year month day hour minute second millisecond displayhint",
+	"get-random":        "minimum maximum count inputobject setseed",
+	"test-path":         "path literalpath pathtype isvalid",
+	"invoke-webrequest": "uri method body contenttype outfile usebasicparsing useragent timeoutsec maximumredirection",
+	"invoke-restmethod": "uri method body contenttype outfile usebasicparsing useragent timeoutsec maximumredirection",
+	"start-process":     "filepath argumentlist windowstyle wait nonewwindow verb workingdirectory",
+	"get-content":       "path literalpath encoding raw totalcount tail readcount",
+}
+
+var inertCommon = map[string]bool{"verbose": true, "debug": true, "erroraction": true, "warningaction": true,
+	"informationaction": true, "outbuffer": true, "vb": true, "db": true, "ea": true, "wa": true, "infa": true, "ob": true}
+
+// inertOK reports that every parameter of an inert command is one
+// inertParams lists for its cmdlet, in full.
+func inertOK(name string, args []Node) bool {
+	allowed := " " + inertParams[inertCmdlet[name]] + " "
+	for _, a := range args {
+		p, ok := a.(*ParamArg)
+		if ok && !inertCommon[p.Name] && (p.Name == "" || !strings.Contains(allowed, " "+p.Name+" ")) {
+			return false
 		}
 	}
+	return true
+}
+
+// cmdletModule is the module of each modelled cmdlet, for a qualified
+// name such as Microsoft.PowerShell.Utility\Set-Variable.
+var cmdletModule = map[string]string{}
+
+func init() {
+	for m, names := range map[string]string{
+		"microsoft.powershell.utility": `set-variable new-variable clear-variable remove-variable
+			get-variable new-object write-host write-output write-verbose write-debug write-warning
+			write-information write-error write-progress out-string out-file start-sleep get-date
+			get-random invoke-webrequest invoke-restmethod`,
+		"microsoft.powershell.management": "set-item get-item get-childitem test-path start-process get-content",
+		"microsoft.powershell.core":       "foreach-object where-object out-null out-host out-default",
+	} {
+		for _, n := range strings.Fields(names) {
+			cmdletModule[n] = m
+		}
+	}
+}
+
+// classify names the class of command name (lower case) invoked with
+// invoke ("", "&" or "."), and the name without its module. A dead Env
+// models no command. A module-qualified name must be the cmdlet's full
+// name in its own module: an alias or another module is not modelled.
+func (e *Env) classify(name, invoke string) cmdClass {
+	c, _ := e.resolveCmd(name)
+	return c
+}
+
+func (e *Env) resolveCmd(name string) (cmdClass, string) {
+	if e.dead {
+		return clCode, ""
+	}
+	if m, rest, ok := strings.Cut(name, `\`); ok && !strings.ContainsAny(rest, `\/`) {
+		if cmdletModule[rest] != m {
+			return clCode, ""
+		}
+		name = rest
+	}
 	if strings.ContainsAny(name, `\/`) || strings.HasSuffix(name, ".ps1") {
-		return clCode // a script file
+		return clCode, "" // a script file
 	}
 	c, ok := cmdClasses[name]
 	if !ok {
-		return clUnknown
+		return clUnknown, ""
 	}
-	return c
+	return c, name
 }
 
 // staticName is a command name written as a literal.
@@ -737,14 +837,15 @@ func staticName(n Node) (string, bool) {
 
 // captureNames are parameters that store a command's output, errors or
 // session in a variable named by their argument.
-var captureNames = []string{"outvariable", "errorvariable", "warningvariable", "informationvariable", "pipelinevariable", "sessionvariable"}
+var captureNames = []string{"outvariable", "errorvariable", "warningvariable", "informationvariable",
+	"pipelinevariable", "sessionvariable", "responseheadersvariable", "statuscodevariable"}
 
 // captureParam reports a parameter that may be one of captureNames: an
 // alias, or any prefix (prefixes resolve per command, so a short one is
 // taken as a capture).
 func captureParam(p string) bool {
 	switch p {
-	case "ov", "ev", "wv", "iv", "pv":
+	case "ov", "ev", "wv", "iv", "pv", "sv", "rhv":
 		return true
 	}
 	for _, n := range captureNames {
@@ -792,7 +893,7 @@ func (e *Env) cmdEffect(c *Command, push func(...Node)) {
 		e.die() // a command named at run time
 		return
 	}
-	cls := e.classify(name, c.Invoke)
+	cls, name := e.resolveCmd(name)
 	switch cls {
 	case clCode, clUnknown:
 		e.die()
@@ -806,6 +907,10 @@ func (e *Env) cmdEffect(c *Command, push func(...Node)) {
 		push(b.Stmts...)
 		return
 	case clInert:
+		if !inertOK(name, c.Args) {
+			e.die()
+			return
+		}
 		push(c.Args...) // a block among them kills
 		return
 	}
@@ -1163,7 +1268,7 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 		e.die() // a command named at run time: Invoke-Expression, perhaps
 		return unknown, false, false
 	}
-	cls := e.classify(name, c.Invoke)
+	cls, name := e.resolveCmd(name)
 	switch cls {
 	case clGetVar, clGetItem, clGetChildItem:
 	case clSetVar, clNewVar, clClearVar, clRemoveVar, clSetItem, clInert:
@@ -1176,7 +1281,7 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 		// enclosing Unknown follows a literal block or kills.
 		return unknown, false, false
 	}
-	if hasCapture(c.Args) || hasBlockArg(c.Args) {
+	if hasCapture(c.Args) || hasBlockArg(c.Args) || cls == clInert && !inertOK(name, c.Args) {
 		e.die()
 		return unknown, false, false
 	}
@@ -1487,39 +1592,106 @@ func (e *Env) memberName(m *Member) (string, bool) {
 	return strings.ToLower(name), true
 }
 
-// ---- trap
+// ---- hoisted statements
 
-// hasTrap reports a trap statement anywhere in src: the word trap in any
-// letter case, with or without backticks between its letters, standing
-// alone. It errs toward yes: a trap in a string counts. Cost: one pass.
-func hasTrap(src string) bool {
-	const w = "trap"
-	for i := 0; i < len(src); i++ {
-		if src[i]|0x20 != 't' || i > 0 && trapWordByte(src[i-1]) {
-			continue
-		}
-		j, k := i, 0
-		for j < len(src) && k < len(w) {
-			c := src[j]
-			if c == '`' && k > 0 {
-				j++
-				continue
-			}
-			if c|0x20 != w[k] {
-				break
-			}
-			j++
-			k++
-		}
-		if k == len(w) && (j == len(src) || !trapWordByte(src[j])) {
+// hoistWords are the keywords of statements that act before the script's
+// first statement runs, wherever they are written: trap runs its block on
+// any error in its scope; class and enum define types when the script is
+// parsed, so a cast written earlier already runs a class's constructor;
+// using module and using assembly load code at parse time (using
+// namespace changes how type names resolve).
+var hoistWords = []string{"trap", "class", "enum", "using"}
+
+// hoisted reports one of hoistWords at statement position anywhere in
+// src, the $( … ) parts of its expandable strings included, as the
+// tokenizer reads it: in any letter case, with backticks, after any
+// whitespace PowerShell accepts. A word in a string or an argument is not
+// a statement. Running out of budget reports true. Most scripts hold none
+// of the words, so a byte filter runs first; tokenizing measured up to
+// 285ns a byte, so it costs 3 steps per 2 bytes.
+func (e *Env) hoisted(src string) bool {
+	if !looseHas(src) {
+		return false
+	}
+	work := []string{src}
+	for len(work) > 0 {
+		text := work[len(work)-1]
+		work = work[:len(work)-1]
+		if !e.charge(len(text) + len(text)/2) {
 			return true
+		}
+		toks := Tokenize(text)
+		if !e.charge(len(toks)) {
+			return true
+		}
+		stmt := true
+		for _, t := range toks {
+			switch t.Kind {
+			case Space, Comment:
+				continue
+			case Newline, Type:
+				stmt = true // a Type: an attribute before class
+				continue
+			case Punct:
+				switch t.Text {
+				case ";", "{", "}", "(", "$(", "@(", "|", "&&", "||", "]":
+					stmt = true
+					continue
+				}
+			case Word:
+				if stmt {
+					w := strings.ToLower(t.Value)
+					for _, h := range hoistWords {
+						if w == h {
+							return true
+						}
+					}
+				}
+			case ExpandString:
+				for _, p := range t.Parts {
+					if p.Expr {
+						work = append(work, p.Lit)
+					}
+				}
+			}
+			stmt = false
 		}
 	}
 	return false
 }
 
-// trapWordByte is a byte that continues a word, a variable or a parameter
-// name next to "trap".
-func trapWordByte(c byte) bool {
-	return isASCIILetter(c) || isASCIIDigit(c) || c == '_' || c == '-' || c == '$' || c == ':' || c >= 0x80
+// looseHas reports one of hoistWords anywhere in src, in any letter case
+// and with backticks between its letters: the filter before tokenizing.
+func looseHas(src string) bool {
+	for i := 0; i < len(src); i++ {
+		var w string
+		switch src[i] | 0x20 {
+		case 't':
+			w = "trap"
+		case 'c':
+			w = "class"
+		case 'e':
+			w = "enum"
+		case 'u':
+			w = "using"
+		default:
+			continue
+		}
+		j, k := i+1, 1
+		for j < len(src) && k < len(w) {
+			if src[j] == '`' {
+				j++
+				continue
+			}
+			if src[j]|0x20 != w[k] {
+				break
+			}
+			j++
+			k++
+		}
+		if k == len(w) {
+			return true
+		}
+	}
+	return false
 }

@@ -1552,7 +1552,7 @@ func TestNoFabrication(t *testing.T) {
 	}
 	// The scan for trap does not take a word that only contains it.
 	e := NewEnv(DefaultBudget())
-	e.Exec(Parse(`$x = 'a'; $y = '$trapped'; Write-Host -entrap q; $x`))
+	e.Exec(Parse(`$x = 'a'; $y = '$trapped'; Write-Host -Object entrap; $x`))
 	if v := e.Lookup("x"); v.Kind != VStr || v.S != "a" {
 		t.Errorf("no trap: $x = %v %q, want a", v.Kind, v.S)
 	}
@@ -1602,4 +1602,128 @@ func TestNoFabrication(t *testing.T) {
 		{`$ShellId[1]+$ShellId[13]+'x'`, "iex"},
 		{`$x = 'a'; $y = $x; $x = 'b'; $y`, "a"},
 	})
+}
+
+// execPrefix Execs the first k statements of src, with the whole source,
+// and Evals statement k: what Task 8 does statement by statement.
+func execPrefix(t *testing.T, src string, k int) Value {
+	t.Helper()
+	s := Parse(src)
+	if len(s.Stmts) <= k {
+		t.Fatalf("%q: %d statements, want more than %d", src, len(s.Stmts), k)
+	}
+	e := NewEnv(DefaultBudget())
+	e.Exec(&Script{Src: s.Src, Stmts: s.Stmts[:k]})
+	return e.Eval(s.Stmts[k])
+}
+
+// TestNoFabricationRound2: the second review's probes.
+func TestNoFabricationRound2(t *testing.T) {
+	checkExecUnknown(t,
+		// $_ in a block the walk follows is that block's own item.
+		`$x='a'; 'q' | % { $ExecutionContext.InvokeCommand | % { $_.ExpandString('$(sv x b)') } }; $x`,
+		`$x='a'; 'q' | % { $ExecutionContext.InvokeCommand | ? { $_.ExpandString('$(sv x b)') } }; $x`,
+		`$x='a'; 'q' | % { @($ExecutionContext.InvokeCommand).ForEach({ $_.ExpandString('$(sv x b)') }) }; $x`,
+		`$x='a'; 'q' | % { @($ExecutionContext.InvokeCommand).Where({ $_.ExpandString('$(sv x b)') }) }; $x`,
+		`$x='a'; 'q' | % { $ExecutionContext.SessionState.PSVariable | % { $_.Set('x','b') } }; $x`,
+		`$x='a'; 'q' | % { $ExecutionContext.InvokeCommand | % { $PSItem.ExpandString('$(sv x b)') } }; $x`,
+		`$x='a'; 'q' | % { $null = $u + ($ExecutionContext.InvokeCommand | % { $_.ExpandString('$(sv x b)') }) }; $x`,
+		// Parameters of the inert commands that capture into a variable.
+		`$x='a'; iwr http://example.com -SV x; $x`,
+		`$x='a'; iwr http://example.com -sv x; $x`,
+		`$x='a'; iwr http://example.com -SV:x; $x`,
+		"$x='a'; iwr http://example.com –SV x; $x",
+		"$x='a'; iwr http://example.com —SV x; $x",
+		`$x='a'; irm http://example.com -RHV x; $x`,
+		`$x='a'; irm http://example.com -ResponseHeadersVariable x; $x`,
+		`$x='a'; iwr http://example.com -StatusCodeVariable x; $x`,
+		`$x='a'; iwr http://example.com -Status x; $x`,
+		`$x='a'; iwr http://example.com -Session x; $x`,
+		`$x='a'; Invoke-WebRequest -Uri http://example.com -SessionVariable x; $x`,
+		`$x='a'; Write-Host -Obj q; $x`,
+		`$x='a'; Start-Process p -PassThru; $x`,
+		`$x='a'; iwr @p; $x`,
+		`$x='a'; 1 | Out-Null -Foo x; $x`,
+		// A module qualifier names the cmdlet's own module, or nothing.
+		`$x='a'; Microsoft.PowerShell.Core\Set-Variable x 'b'; $x`,
+		`$x='a'; Microsoft.PowerShell.Management\Set-Variable x 'b'; $x`,
+		`$x='a'; Microsoft.PowerShell.Utility\Set-Item variable:x 'b'; $x`,
+		`$x='a'; Microsoft.PowerShell.Utility\sv x 'b'; $x`,
+		`$x='a'; 1 | Microsoft.PowerShell.Utility\ForEach-Object { $y = 1 }; $x`,
+		`$x='a'; Microsoft.PowerShell.Core\Write-Host q; $x`,
+		// -and and -or with a left side whose truth is not known.
+		`$x='a'; $null = $u -and ($x='b'); $x`,
+		`$x='a'; $null = $u -or ($x='b'); $x`,
+		`$x='a'; $null = [char]'a' -and ($x='b'); $x`,
+		`$x='a'; $null = (,@()) -and ($x='b'); $x`,
+		`$x='a'; $null = $u -and ($ExecutionContext.InvokeCommand.InvokeScript('1')); $x`,
+	)
+	checkExecStrs(t, []strCase{
+		// -and and -or short-circuit on the truth of the left value.
+		{`$x='a'; $null = $false -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = $true -or ($x='c'); $x`, "a"},
+		{`$x='a'; $null = 0 -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = '' -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = $null -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = @() -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = @(0) -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = @(@()) -and ($x='b'); $x`, "a"},
+		{`$x='a'; $null = $false -and $($x='b'); $x`, "a"},
+		{`$x='a'; $null = $false -and (1 | % { $x='b' }); $x`, "a"},
+		{`$x='a'; $null = $false -and ($u.Foo()); $x`, "a"},
+		{`$x='a'; $null = 1 -or (Get-Thing); $x`, "a"},
+		{`$x='a'; $null = $true -and ($x='b'); $x`, "b"},
+		{`$x='a'; $null = $false -or ($x='b'); $x`, "b"},
+		{`$x='a'; $null = 'False' -and ($x='b'); $x`, "b"},
+		{`$x='a'; $null = @(0,0) -and ($x='b'); $x`, "b"},
+		{`$x='a'; $null = @(1) -and ($x='b'); $x`, "b"},
+		{`$x='a'; $null = $false -xor ($x='b'); $x`, "b"},
+		{`$x='a'; $null = $false -and ($x='b') -or ($x='c'); $x`, "c"},
+		{`"$(1 -and 'x')"`, "True"},
+		{`"$($false -or 0)"`, "False"},
+		{`"$('' -or @(1))"`, "True"},
+		// Inert commands with their own parameters, written in full.
+		{`$x='a'; Write-Host -Object q -NoNewline -ForegroundColor Red; $x`, "a"},
+		{`$x='a'; iwr -Uri http://example.com -UseBasicParsing -OutFile f; $x`, "a"},
+		{`$x='a'; Start-Sleep -Seconds 1 -ErrorAction SilentlyContinue; $x`, "a"},
+		{`$x='a'; Write-Host -Object:'q'; $x`, "a"},
+		// The right module.
+		{`Microsoft.PowerShell.Utility\Set-Variable x 'b'; $x`, "b"},
+		{`microsoft.powershell.management\set-item variable:x 'b'; $x`, "b"},
+		{`$s = ''; 1,2 | Microsoft.PowerShell.Core\ForEach-Object { $s += $_ }; $s`, "12"},
+		// $_ of a block Exec runs exactly is its known item.
+		{`$x='a'; 'q' | % { $y = $_.ToUpper() }; $x`, "a"},
+		{`$r = ''; 'q' | % { $r = $_.ToUpper() }; $r`, "Q"},
+		// The words alone, not at statement position, are not keywords.
+		{`$x='a'; Write-Host class trap enum using; $x`, "a"},
+		{`$x='a'; $c = 'class Foo {}; trap {}'; $x`, "a"},
+		{`$class='a'; $trap='b'; $class + $trap`, "ab"},
+	})
+	// Hoisted statements: a trap, class, enum or using statement anywhere
+	// in the script acts before the first statement runs.
+	for _, src := range []string{
+		"$x='a'; nv x 'b' -ea Stop; $x; trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; trap　{ $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x;　trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x\n trap [Exception] { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; tr`ap { $script:x='q'; continue }",
+		"$x='a'; $null = [Foo]'z'; $x; class Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = 'z' -as [Foo]; $x; class Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = [Foo]::Bar; $x; class Foo { static [string] $Bar = ($script:x='q') }",
+		"$x='a'; $null = [Foo]'z'; $x; class　Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = [Foo]'z'; $x; class Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = [Foo]'z'; $x; cl`ass Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = [E]::A; $x; enum E { A }",
+		"$x='a'; $null = [E]::A; $x; enum E { A }",
+		"$x='a'; $null = 1; $x; using module m",
+		"$x='a'; $null = 1; $x; using assembly a.dll",
+		"$x='a'; $null = 1; $x; using　module m",
+		"$x='a'; $null = 1; $x; us`ing module m",
+	} {
+		if v := execPrefix(t, src, 2); !isUnknown(v) {
+			t.Errorf("%q: before the hoisted statement, $x = %v %q, want Unknown", src, v.Kind, v.S)
+		}
+	}
 }
