@@ -1291,7 +1291,6 @@ var unknownAfterExec = []string{
 	`$x='a'; Set-Variable PSHome 'zz'; $x`,
 	// The ruling's kills of what Task 7 first modelled.
 	`$variable:a='v'; $a`,
-	`$OFS='-'; [string]('a','b')`,
 	`$x = 'a'; $t = [Text.Encoding]::UTF8.GetString($b); $x`,
 	`$x = 'a'; $h = @{k = 1; j = 'x'}; $x`,
 	`$x = 'a'; $h = @{k=1}; $x`,
@@ -1494,10 +1493,8 @@ func TestNoFabrication(t *testing.T) {
 		`$x='a'; Set-Variable WhatIfPreference $true; Set-Variable x 'b'; $x`,
 		`$x='a'; New-Variable ConfirmPreference 'Low' -Force; $x`,
 		`$x='a'; Set-Item variable:WhatIfPreference $true; Set-Variable x 'b'; $x`,
-		`$x='a'; Remove-Variable OFS; $x`,
 		`$IsWindows='q'; $IsWindows`,
 		`$IsCoreCLR='q'; $IsCoreCLR`,
-		`$x='a'; $OFS='-'; $x`,
 		`$x='a'; $script:ErrorView='q'; $x`,
 		`$x='a'; $PSItem = 1; $x`,
 		`$x = 'q'; 1 | % { $_ = 'z'; $x = $_ }; $x`,
@@ -1534,6 +1531,10 @@ func TestNoFabrication(t *testing.T) {
 		`$x='a'; $null = [scriptblock]::Create('$x=1'); $x`,
 		`$x='a'; $null = [Environment]::SetEnvironmentVariable('q', 'r'); $x`,
 		`$i = 1; $i++; $i`,
+		`$OFS=$u; [string]('a','b')`,
+		`$OFS=@(1,2); [string]('a','b')`,
+		`$OFS='-'; Get-Thing; [string]('a','b')`,
+		`$OFS='-'; [int]$OFS = 5; "$(1,2)"`,
 		deep,
 	}
 	// A trap later in the script runs on an error in an earlier
@@ -1579,6 +1580,19 @@ func TestNoFabrication(t *testing.T) {
 		{`$x='a'; $null = $u; Write-Host $u; $x`, "a"},
 		{`$x='a'; 'q' | Out-Null; $x`, "a"},
 		{`$x='a'; & { $y = 1 }; $x`, "a"},
+		// $OFS is an ordinary variable: every array-to-string conversion
+		// uses it, -join does not.
+		{`$OFS=''; [string][char[]](104,105)`, "hi"},
+		{`Set-Item Variable:OFS ''; "$([char[]](104,105))"`, "hi"},
+		{`sv OFS '-'; [string]('a','b')`, "a-b"},
+		{`Set-Variable -Name ofs -Value '-'; $a = 'a','b'; "x$a"`, "xa-b"},
+		{`$OFS=''; ('a','b') -join '+'`, "a+b"},
+		{`$OFS=1; [string]('a','b')`, "a1b"},
+		{`$OFS=$null; [string]('a','b')`, "a b"},
+		{`$OFS='-'; Remove-Variable OFS; [string]('a','b')`, "a b"},
+		{`$OFS='-'; Clear-Variable OFS; [string]('a','b')`, "a b"},
+		{`$x='a'; $OFS='-'; $x`, "a"},
+		{`$OFS = 'a'; $OFS += 'b'; [string](1,2)`, "1ab2"},
 		// A method of a string with scalar arguments cannot write a
 		// variable, modelled or not.
 		{`$x='a'; $s = 'abc'; $null = $u + $s.Foo(); $x`, "a"},

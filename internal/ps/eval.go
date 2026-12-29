@@ -212,14 +212,28 @@ func (e *Env) lookupVar(name string) Value {
 }
 
 // ofs is $OFS, the separator PowerShell puts between array elements when
-// it converts an array to a string. Unset, it is a space.
+// it converts an array to a string ([string]$a, "$a"). Unset or $null it
+// is a space; any other value is converted to a string, as PowerShell
+// does (an array's own conversion is not modelled). -join does not read
+// it.
 func (e *Env) ofs() (string, bool) {
-	// A script that writes $OFS kills the Env (protectedVars), so a live
-	// Env has it unset.
-	if e.dead {
+	v := e.get(varRef{kind: refVar, name: "ofs"})
+	switch v.Kind {
+	case VUnknown:
+		if e.dead {
+			return "", false
+		}
+		if _, set := e.vars["ofs"]; set {
+			return "", false
+		}
+		return " ", true // unset, or removed
+	case VNull:
+		return " ", true
+	case VArray, VTypeName:
 		return "", false
 	}
-	return " ", true
+	s, ok := scalarStr(v)
+	return s, ok && e.bytes(len(s))
 }
 
 // output collects the pipeline output of statements, as $( … ) and @( … )

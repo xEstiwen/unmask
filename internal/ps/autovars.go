@@ -110,7 +110,9 @@ var engineVars = map[string]bool{
 // preferences: $DebugPreference = 0 holds SilentlyContinue), overwrites
 // the engine's own, and the rest change what commands do. A script that
 // writes one kills the Env (vars.go). $null is not here: $null = …
-// discards a value.
+// discards a value. Neither is $OFS, although about_Preference_Variables
+// lists it: it is an ordinary untyped variable, unset by default, that
+// only array-to-string conversion reads (Env.ofs).
 var protectedVars = map[string]bool{}
 
 func init() {
@@ -125,7 +127,7 @@ func init() {
 		logcommandlifecycleevent logenginehealthevent logenginelifecycleevent
 		logproviderhealthevent logproviderlifecycleevent maximumaliascount
 		maximumdrivecount maximumerrorcount maximumfunctioncount maximumhistorycount
-		maximumvariablecount ofs outputencoding progresspreference
+		maximumvariablecount outputencoding progresspreference
 		psdefaultparametervalues psemailserver psmoduleautoloadingpreference
 		psnativecommandargumentpassing psnativecommanduseerroractionpreference
 		pssessionapplicationname pssessionconfigurationname pssessionoption psstyle
