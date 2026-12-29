@@ -20,7 +20,7 @@ const (
 	VChar     // I is the UTF-16 code unit, S the character as a string
 	VStr      // S
 	VArray    // A; never contains an Unknown
-	VTypeName // S is the canonical name, see canonType
+	VTypeName // S is the canonical name, or the name as written when it is not a modelled type; see canonType
 )
 
 var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName"}
@@ -63,28 +63,49 @@ func charFromCode(n int64) Value {
 	return charV(rune(n))
 }
 
-// typeAliases maps names that denote the same type to one spelling.
-var typeAliases = map[string]string{
-	"int32":   "int",
-	"int64":   "long",
-	"boolean": "bool",
+// accelerators are the PowerShell type accelerators modelled here, with
+// their canonical names. An accelerator takes no "System." prefix:
+// [System.Int] is not a type.
+var accelerators = map[string]string{
+	"string": "string", "char": "char", "int": "int", "long": "long",
+	"short": "short", "byte": "byte", "bool": "bool", "object": "object",
+	"array": "array", "type": "type", "scriptblock": "scriptblock",
 }
 
-// canonType normalises a type name the way PowerShell resolves it: case
-// folded, spaces dropped, the "System." prefix optional, and a few
-// accelerator aliases unified. [System.String] and [string] are both
-// "string"; [Char[]] is "char[]".
+// systemTypes are .NET types modelled here, by full lower-case name, with
+// their canonical names.
+var systemTypes = map[string]string{
+	"system.string": "string", "system.char": "char",
+	"system.int16": "short", "system.int32": "int", "system.int64": "long",
+	"system.byte": "byte", "system.boolean": "bool", "system.object": "object",
+	"system.array": "array", "system.type": "type",
+	"system.convert": "convert", "system.math": "math",
+	"system.text.encoding":                     "text.encoding",
+	"system.management.automation.scriptblock": "scriptblock",
+}
+
+// canonType resolves a type name the way PowerShell does, case-insensitively:
+// an accelerator, else a full name, else the name with "System." in
+// front. [System.String], [String] and [string] are all "string",
+// [Int32] is "int", [Char[]] is "char[]". A name that does not resolve
+// to a modelled type is returned as written, without spaces, and no
+// operation models it.
 func canonType(name string) string {
-	n := strings.ToLower(strings.Join(strings.Fields(name), ""))
-	n = strings.TrimPrefix(n, "system.")
-	base, suffix := n, ""
-	if strings.HasSuffix(base, "[]") {
-		base, suffix = base[:len(base)-2], "[]"
+	written := strings.Join(strings.Fields(name), "")
+	base, suffix := strings.ToLower(written), ""
+	if b, ok := strings.CutSuffix(base, "[]"); ok {
+		base, suffix = b, "[]"
 	}
-	if a, ok := typeAliases[base]; ok {
-		base = a
+	if c, ok := accelerators[base]; ok {
+		return c + suffix
 	}
-	return base + suffix
+	if c, ok := systemTypes[base]; ok {
+		return c + suffix
+	}
+	if c, ok := systemTypes["system."+base]; ok {
+		return c + suffix
+	}
+	return written
 }
 
 // chars returns s as UTF-16 code units, which is how .NET indexes and

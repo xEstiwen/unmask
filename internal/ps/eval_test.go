@@ -1,6 +1,7 @@
 package ps
 
 import (
+	"fmt"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -152,8 +153,13 @@ func TestReplace(t *testing.T) {
 		{`'ab' -replace 'a','[$&]'`, "[a]b"},
 		{`'ab' -replace '(a)','$2'`, "$2b"},     // no group 2: literal
 		{`'ab' -replace '(a)','${z}'`, "${z}b"}, // no group z: literal
-		{`'ab' -replace '(a)','$12'`, "a2b"},    // longest valid group number: $1 then "2"
-		{`'abc' -replace 'b'`, "ac"},            // no replacement: remove
+		// .NET reads the whole digit run; no such group leaves it literal
+		// (measured in pwsh 7.7.1).
+		{`'abc' -replace '(b)','$12'`, "a$12c"},
+		{`'abc' -replace 'b','$01'`, "a$01c"},
+		{`'abc' -replace '(b)','$11'`, "a$11c"},
+		{`'abc' -replace '(b)','[$1]'`, "a[b]c"},
+		{`'abc' -replace 'b'`, "ac"}, // no replacement: remove
 		{`'a.b' -replace '\.','-'`, "a-b"},
 		{`'a1b22' -replace '\d+','#'`, "a#b#"},
 		{`'abab' -replace 'b','x' -replace 'a','y'`, "yxyx"},
@@ -165,14 +171,16 @@ func TestReplace(t *testing.T) {
 	})
 	checkArray(t, `('ax','bx') -replace 'x','y'`, "ay", "by")
 	checkUnknown(t,
-		`'ab' -replace 'a','b','c'`,       // three operands
-		`'ab' -replace 'a',{ 'x' }`,       // script-block replacement
-		"'ab' -replace 'a','$`'",          // $` not modelled
-		`'ab' -replace 'a','$'''`,         // $' not modelled
-		`'ab' -replace 'a','$+'`,          // $+ not modelled
-		`'ab' -replace 'a','$_'`,          // $_ not modelled
-		`'ab' -replace '(?<n>a)(b)','$1'`, // .NET numbers named groups last
-		`'aXb'.Replace('','-')`,           // .NET throws on an empty old value
+		`'ab' -replace 'a','b','c'`,            // three operands
+		`'ab' -replace 'a',{ 'x' }`,            // script-block replacement
+		"'ab' -replace 'a','$`'",               // $` not modelled
+		`'ab' -replace 'a','$'''`,              // $' not modelled
+		`'ab' -replace 'a','$+'`,               // $+ not modelled
+		`'ab' -replace 'a','$_'`,               // $_ not modelled
+		`'ab' -replace '(a)','$99999999999'`,   // group number overflows int32
+		`'ab' -replace '(a)','${99999999999}'`, // likewise
+		`'ab' -replace '(?<n>a)(b)','$1'`,      // .NET numbers named groups last
+		`'aXb'.Replace('','-')`,                // .NET throws on an empty old value
 		`$x -replace 'a','b'`,
 	)
 }
@@ -188,26 +196,27 @@ func TestReplaceUnsupportedRegex(t *testing.T) {
 		`'ab' -replace '(?>a)b','x'`,       // atomic group
 		`'aab' -replace 'a*+b','x'`,        // possessive
 		`'aab' -replace 'a{2}+b','x'`,
-		`'ab' -replace '\Ga','x'`,         // \G
-		`'ab' -replace '(?(a)a|b)','x'`,   // conditional
-		`'ab' -replace '[a-z-[b]]','x'`,   // class subtraction
-		`'ab' -replace '[[:alpha:]]','x'`, // POSIX class: a set in .NET
-		`'ab' -replace '\pL','x'`,         // \p without braces
-		`'ab' -replace '\p{L}','x'`,       // \p: category names differ
-		`'ab' -replace '(?P<n>a)','x'`,    // Go-only group syntax
-		`'ab' -replace "(?'n'a)",'x'`,     // .NET quote-named group
-		`'ab' -replace '\Qa\E','x'`,       // Go-only quoting
-		`'ab' -replace '(?x)a','x'`,       // extended mode
-		`'ab' -replace '(?U)a+','x'`,      // Go-only ungreedy flag
-		`'ab' -replace '(?#c)a','x'`,      // comment group
-		`'ab' -replace 'a\Z','x'`,         // \Z
-		`'ab' -replace '\x{61}','x'`,      // Go-only brace hex
-		`'a_' -replace '\_','x'`,          // .NET rejects the escape
-		`'a1' -replace '[\d-z]','x'`,      // .NET rejects a shorthand as a range end
-		`'ab' -replace '(?<1>a)','x'`,     // numbered name
-		`'ab' -replace '(','x'`,           // does not compile
-		`'ab' -replace 'b*','x'`,          // can match empty: .NET and Go differ
-		`'ab' -replace '^','x'`,           // empty match
+		`'ab' -replace '\Ga','x'`,                 // \G
+		`'ab' -replace '(?(a)a|b)','x'`,           // conditional
+		`'ab' -replace '[a-z-[b]]','x'`,           // class subtraction
+		`'ab' -replace '[[:alpha:]]','x'`,         // POSIX class: a set in .NET
+		`'ab' -replace '\pL','x'`,                 // \p without braces
+		`'ab' -replace '\p{L}','x'`,               // \p: category names differ
+		`'ab' -replace '(?P<n>a)','x'`,            // Go-only group syntax
+		`'ab' -replace "(?'n'a)",'x'`,             // .NET quote-named group
+		`'ab' -replace '\Qa\E','x'`,               // Go-only quoting
+		`'ab' -replace '(?x)a','x'`,               // extended mode
+		`'ab' -replace '(?U)a+','x'`,              // Go-only ungreedy flag
+		`'ab' -replace '(?#c)a','x'`,              // comment group
+		`'ab' -replace 'a\Z','x'`,                 // \Z
+		`'ab' -replace '\x{61}','x'`,              // Go-only brace hex
+		`'y' -replace '(?<a>x)|(?<a>y)','[${a}]'`, // one shared group in .NET, two in Go
+		`'a_' -replace '\_','x'`,                  // .NET rejects the escape
+		`'a1' -replace '[\d-z]','x'`,              // .NET rejects a shorthand as a range end
+		`'ab' -replace '(?<1>a)','x'`,             // numbered name
+		`'ab' -replace '(','x'`,                   // does not compile
+		`'ab' -replace 'b*','x'`,                  // can match empty: .NET and Go differ
+		`'ab' -replace '^','x'`,                   // empty match
 		`'ab' -replace '','x'`,
 		`'éa' -replace 'A','x'`,      // case-insensitive over non-ASCII
 		`'éa' -replace '\w','x'`,     // \w is Unicode in .NET, ASCII in Go
@@ -391,11 +400,38 @@ func TestTypeNames(t *testing.T) {
 		{`[Text.Encoding]`, "text.encoding"},
 		{`[System.Text.Encoding]`, "text.encoding"},
 		{`[Int32]`, "int"},
+		{`[System.Int64]`, "long"},
+		{`[Boolean]`, "bool"},
+		{`[System.Char[]]`, "char[]"},
+		// Not a type: kept as written, and modelled by no operation.
+		{`[System.Int]`, "System.Int"},
+		{`[Net.WebClient]`, "Net.WebClient"},
 	} {
 		if v := evalSrc(t, c.src); v.Kind != VTypeName || v.S != c.want {
 			t.Errorf("Eval(%q) = %+v, want TypeName %q", c.src, v, c.want)
 		}
 	}
+	for _, c := range []struct {
+		src  string
+		want int64
+	}{
+		{`[int]'5'`, 5}, {`[Int32]'5'`, 5}, {`[System.Int32]'5'`, 5},
+		{`[long]'5'`, 5}, {`[System.Int64]'5'`, 5}, {`[System.Byte]'5'`, 5},
+	} {
+		if v := evalSrc(t, c.src); v.Kind != VInt || v.I != c.want {
+			t.Errorf("Eval(%q) = %+v, want Int %d", c.src, v, c.want)
+		}
+	}
+	checkStrs(t, []strCase{
+		{`[System.String]::Concat('a','b')`, "ab"},
+		{`-join [System.Char[]]'ab'`, "ab"},
+	})
+	// Accelerators do not take the System. prefix: PowerShell throws
+	// (measured in pwsh 7.7.1).
+	checkUnknown(t,
+		`[System.Int]'5'`, `[System.Long]'5'`, `[System.Bool]'5'`,
+		`[System.Int[]]'5'`, `[System.Strin]::Concat('a')`, `[System.Int]`+`::MaxValue`,
+	)
 }
 
 func TestUnknownPropagates(t *testing.T) {
@@ -461,6 +497,43 @@ func TestBudgetGrowth(t *testing.T) {
 	if v := evalSrc(t, `('104,'*5000) -split ','`); v.Kind != VArray || len(v.A) != 5001 {
 		t.Errorf("5000-way -split = %v with %d elements, want 5001", v.Kind, len(v.A))
 	}
+	// A small pattern can compile to a huge program: '[a-z]{1000}'*3000 is
+	// 33 KB and 3,000,002 instructions. Its size is estimated and refused
+	// before anything is compiled.
+	bomb := `'a' -replace ('[a-z]{1000}'*3000),'x'`
+	start := time.Now()
+	if v := evalSrc(t, bomb); v.Kind != VUnknown {
+		t.Errorf("compile bomb = %v, want Unknown", v.Kind)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("compile bomb took %v, want under 1s", d)
+	}
+	// The same on one Env, with a replacement that is not modelled.
+	e := NewEnv(DefaultBudget())
+	start = time.Now()
+	for i := 0; i < 8; i++ {
+		src := `'a' -replace (('[a-z]{1000}'*3000)+'N'),'$_'`
+		if v := e.Eval(Parse(src).Stmts[0]); v.Kind != VUnknown {
+			t.Errorf("compile bomb %d with $_ = %v, want Unknown", i, v.Kind)
+		}
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("8 compile bombs took %v, want under 1s", d)
+	}
+	// Distinct patterns just under the size cap: each compile is paid for
+	// in steps, so the budget bounds the total.
+	e = NewEnv(DefaultBudget())
+	start = time.Now()
+	for i := 0; i < 100; i++ {
+		src := fmt.Sprintf(`'a' -replace (('[a-z]{1000}'*7)+'N%d'),'x'`, i)
+		e.Eval(Parse(src).Stmts[0])
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("100 large distinct patterns took %v, want under 1s", d)
+	}
+	if v := e.Eval(Parse(`'a'`).Stmts[0]); v.Kind != VUnknown {
+		t.Errorf("after 100 large compiles the budget should be spent, got %v", v.Kind)
+	}
 	// A small budget is respected too.
 	b := DefaultBudget()
 	b.MaxString = 3
@@ -512,6 +585,25 @@ func TestEvalDeepTree(t *testing.T) {
 	src := "'a'" + strings.Repeat("+'a'", 999)
 	if got := evalStr(t, src); got != strings.Repeat("a", 1000) {
 		t.Errorf("1000-term concat = %d bytes, want 1000", len(got))
+	}
+}
+
+// TestStrSplitInvalidUTF8 checks that .Split advances by each character's
+// real byte width: an invalid byte decodes as U+FFFD but is one byte.
+func TestStrSplitInvalidUTF8(t *testing.T) {
+	e := NewEnv(DefaultBudget())
+	for _, c := range []struct {
+		s    string
+		want []string
+	}{
+		{"a\xff", []string{"a", ""}},
+		{"\xffb\xff", []string{"", "b", ""}},
+	} {
+		v := e.strSplit(c.s, []Value{charV(0xFFFD)})
+		got := strElems(t, c.s, v)
+		if strings.Join(got, "|") != strings.Join(c.want, "|") {
+			t.Errorf("strSplit(%q, U+FFFD) = %q, want %q", c.s, got, c.want)
+		}
 	}
 }
 

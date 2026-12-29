@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Budget bounds one Env. Exceeding any limit makes the expression being
@@ -40,7 +41,10 @@ type Env struct {
 	// vars holds the variables known to have a constant value, by lower-case
 	// name. Nothing sets them yet; a name that is not here is Unknown.
 	vars map[string]Value
-	rx   map[string]*netRegex // compiled patterns; nil records "not modelled"
+	// rx caches analysed patterns (nil records "not modelled") and
+	// rxInsts counts the estimated size of the programs it holds.
+	rx      map[string]*netRegex
+	rxInsts int
 }
 
 // NewEnv returns an Env with budget b and no variables.
@@ -1052,7 +1056,9 @@ func (e *Env) strSplit(s string, args []Value) Value {
 	for i, r := range s {
 		if in(r) {
 			out = append(out, strV(s[start:i]))
-			start = i + len(string(r))
+			// An invalid byte reads as U+FFFD but is one byte wide.
+			_, w := utf8.DecodeRuneInString(s[i:])
+			start = i + w
 			if !e.arrOK(len(out) + 1) {
 				return unknown
 			}
@@ -1067,19 +1073,32 @@ func (e *Env) strSplit(s string, args []Value) Value {
 
 // ---- -replace and -split
 
-// maxPattern bounds a regex pattern's length; compiling costs memory in
-// proportion to it.
-const maxPattern = 1 << 16
+// Regex limits. A pattern is parsed and its program size estimated
+// before anything is compiled: a short pattern can compile to millions of
+// instructions ('[a-z]{1000}'*3000 is 33 KB and 3,000,002 of them).
+const (
+	maxPattern = 1 << 16 // bytes of pattern source
+	maxInsts   = 1 << 14 // estimated program size of one pattern
+	// The per-Env cache keeps at most maxCached patterns and compiled
+	// programs of maxCachedInsts estimated instructions in all.
+	maxCached      = 256
+	maxCachedInsts = 1 << 16
+)
 
 // netRegex is a .NET pattern translated to Go, with what the translation
 // depends on. Go's RE2 agrees with .NET's backtracking engine on which
 // match and which submatches are found for the constructs translate
 // accepts; the flags record where the two still differ by input.
 type netRegex struct {
-	re    *regexp.Regexp
-	insts int  // program size, for charging the scan
-	ci    bool // case-insensitive
-	perl  bool // \d \w \s \b and negations: Unicode in .NET, ASCII in Go
+	src    string         // Go source: the pattern, after (?i) when case-insensitive
+	re     *regexp.Regexp // compiled on first use
+	bad    bool           // compiling failed
+	cached bool           // held in Env.rx
+	insts  int            // estimated program size
+	groups int            // capture groups, numbered as Go numbers them
+	names  map[string]int // named groups by Go number
+	ci     bool           // case-insensitive
+	perl   bool           // \d \w \s \b and negations: Unicode in .NET, ASCII in Go
 	// dollar: $ also matches before a final \n in .NET, only at the end
 	// in Go.
 	dollar bool
@@ -1088,24 +1107,57 @@ type netRegex struct {
 	mixed bool
 }
 
-// regex translates pattern, or returns nil when it is not modelled.
+// regex analyses pattern without compiling it, or returns nil when it is
+// not modelled.
 func (e *Env) regex(pat string, ci bool) *netRegex {
 	key := "c" + pat
 	if ci {
 		key = "i" + pat
 	}
 	if rx, ok := e.rx[key]; ok {
+		if rx == nil || rx.bad {
+			return nil
+		}
 		return rx
 	}
-	if !e.bytes(len(pat)) {
+	// Prescanning and parsing cost about 40ns a byte.
+	if !e.charge(len(pat)/4 + 1) {
 		return nil
 	}
-	rx := translate(pat, ci)
-	e.rx[key] = rx
+	rx := analyze(pat, ci)
+	if len(e.rx) < maxCached {
+		e.rx[key] = rx
+		if rx != nil {
+			rx.cached = true
+		}
+	}
 	return rx
 }
 
-func translate(pat string, ci bool) *netRegex {
+// compiled returns rx's program, compiling it on first use. Compiling
+// costs about 150ns an instruction, charged one step each beforehand.
+func (e *Env) compiled(rx *netRegex) *regexp.Regexp {
+	if rx.re != nil {
+		return rx.re
+	}
+	if rx.bad || !e.charge(rx.insts) {
+		return nil
+	}
+	re, err := regexp.Compile(rx.src)
+	if err != nil {
+		rx.bad = true
+		return nil
+	}
+	if rx.cached && e.rxInsts+rx.insts <= maxCachedInsts {
+		rx.re = re
+		e.rxInsts += rx.insts
+	}
+	return re
+}
+
+// analyze checks pat for constructs .NET and Go read differently, parses
+// it and estimates its program size. It compiles nothing.
+func analyze(pat string, ci bool) *netRegex {
 	if len(pat) > maxPattern || !bmpOnly(pat) || ci && !isASCII(pat) {
 		return nil
 	}
@@ -1115,15 +1167,11 @@ func translate(pat string, ci bool) *netRegex {
 		return nil
 	}
 	rx.mixed = named > 0 && unnamed > 0
-	src := pat
+	rx.src = pat
 	if ci {
-		src = "(?i)" + pat
+		rx.src = "(?i)" + pat
 	}
-	re, err := regexp.Compile(src)
-	if err != nil {
-		return nil
-	}
-	tree, err := syntax.Parse(src, syntax.Perl)
+	tree, err := syntax.Parse(rx.src, syntax.Perl)
 	if err != nil {
 		return nil
 	}
@@ -1133,12 +1181,62 @@ func translate(pat string, ci bool) *netRegex {
 	if nullable(tree) {
 		return nil
 	}
-	prog, err := syntax.Compile(tree.Simplify())
-	if err != nil {
+	// +2: the match and fail instructions.
+	if rx.insts = progSize(tree) + 2; rx.insts > maxInsts {
 		return nil
 	}
-	rx.re, rx.insts = re, len(prog.Inst)
+	rx.names = map[string]int{}
+	captures(tree, rx)
 	return rx
+}
+
+// progSize estimates the compiled program size of r: repeats multiply
+// their body, as compiling expands them. It saturates past maxInsts.
+func progSize(r *syntax.Regexp) int {
+	sum := func(subs []*syntax.Regexp) int {
+		n := len(subs)
+		for _, s := range subs {
+			if n += progSize(s); n > maxInsts {
+				return maxInsts + 1
+			}
+		}
+		return n
+	}
+	n := 1
+	switch r.Op {
+	case syntax.OpLiteral:
+		n = max(len(r.Rune), 1)
+	case syntax.OpCapture:
+		n = 2 + progSize(r.Sub[0])
+	case syntax.OpStar, syntax.OpPlus, syntax.OpQuest:
+		n = 1 + progSize(r.Sub[0])
+	case syntax.OpRepeat:
+		count := r.Max
+		if count < 0 {
+			count = r.Min + 1
+		}
+		body := progSize(r.Sub[0]) + 1
+		if count > 0 && body > (maxInsts+1)/count {
+			return maxInsts + 1
+		}
+		n = body * max(count, 1)
+	case syntax.OpConcat, syntax.OpAlternate:
+		n = sum(r.Sub)
+	}
+	return min(n, maxInsts+1)
+}
+
+// captures records r's capture groups in rx.
+func captures(r *syntax.Regexp, rx *netRegex) {
+	if r.Op == syntax.OpCapture {
+		rx.groups = max(rx.groups, r.Cap)
+		if r.Name != "" {
+			rx.names[r.Name] = r.Cap
+		}
+	}
+	for _, s := range r.Sub {
+		captures(s, rx)
+	}
 }
 
 // prescan rejects .NET constructs that Go lacks or reads differently, and
@@ -1147,6 +1245,7 @@ func translate(pat string, ci bool) *netRegex {
 // another meaning, so they are refused here first.
 func (rx *netRegex) prescan(pat string) (named, unnamed int, ok bool) {
 	inClass, classStart, quant := false, false, false
+	seen := map[string]bool{}
 	for i := 0; i < len(pat); i++ {
 		c := pat[i]
 		if c == '\\' {
@@ -1207,9 +1306,11 @@ func (rx *netRegex) prescan(pat string) (named, unnamed int, ok bool) {
 			case strings.HasPrefix(rest, ":"):
 			case strings.HasPrefix(rest, "<") && !strings.HasPrefix(rest, "<=") && !strings.HasPrefix(rest, "<!"):
 				end := strings.IndexByte(rest, '>')
-				if end < 2 || !groupName(rest[1:end]) {
+				// A repeated name is one shared group in .NET, two in Go.
+				if end < 2 || !groupName(rest[1:end]) || seen[rest[1:end]] {
 					return 0, 0, false
 				}
+				seen[rest[1:end]] = true
 				named++
 			default:
 				// Inline flags: only those both engines read the same way.
@@ -1286,11 +1387,15 @@ func (e *Env) matches(rx *netRegex, s string, sub bool, limit int) ([][]int, boo
 	if limit >= 0 && limit < n {
 		n = limit
 	}
+	re := e.compiled(rx)
+	if re == nil {
+		return nil, false
+	}
 	var m [][]int
 	if sub {
-		m = rx.re.FindAllStringSubmatchIndex(s, n)
+		m = re.FindAllStringSubmatchIndex(s, n)
 	} else {
-		m = rx.re.FindAllStringIndex(s, n)
+		m = re.FindAllStringIndex(s, n)
 	}
 	return m, e.charge(len(m) * matchSteps)
 }
@@ -1363,12 +1468,16 @@ type replSeg struct {
 	group int
 }
 
-// parseReplacement translates a .NET replacement string. $n takes the
-// longest digit prefix that names a group; ${name} a named or numbered
-// group; $$ is $, $0 and $& the whole match; a $ that starts none of
-// these is literal. $` $' $+ $_ are not modelled.
+// parseReplacement translates a .NET replacement string, as .NET's
+// RegexParser.ScanReplacement reads it:
+//   - $$ is $, and $& is the whole match.
+//   - $digits reads the whole digit run. A group of that number is used;
+//     otherwise the $digits stays literal ('$12' with one group is
+//     "$12"). A number past int32 is Unknown.
+//   - ${name} and ${digits} name a group, or stay literal.
+//   - Any other $ is literal.
+//   - $` $' $+ $_ are not modelled.
 func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
-	groups := rx.re.NumSubexp()
 	var segs []replSeg
 	var lit strings.Builder
 	// ref adds a group reference. A numeric one means a different group
@@ -1383,6 +1492,20 @@ func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
 		}
 		segs = append(segs, replSeg{group: g})
 		return true
+	}
+	// number reads a digit run as a group number: the group, -1 for no
+	// such group, or ok false past int32.
+	number := func(digits string) (g int, ok bool) {
+		n := int64(0)
+		for i := 0; i < len(digits); i++ {
+			if n = n*10 + int64(digits[i]-'0'); n > math.MaxInt32 {
+				return 0, false
+			}
+		}
+		if n > int64(rx.groups) {
+			return -1, true
+		}
+		return int(n), true
 	}
 	for i := 0; i < len(s); {
 		if s[i] != '$' || i+1 == len(s) {
@@ -1402,29 +1525,34 @@ func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
 		case d == '`' || d == '\'' || d == '+' || d == '_':
 			return nil, false
 		case d >= '0' && d <= '9':
-			best, end, n := -1, 0, 0
-			for j := i + 1; j < len(s) && s[j] >= '0' && s[j] <= '9' && n <= groups; j++ {
-				n = n*10 + int(s[j]-'0')
-				if n <= groups {
-					best, end = n, j+1
-				}
+			j := i + 1
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
 			}
-			if best >= 0 {
-				if !ref(best, true) {
+			g, ok := number(s[i+1 : j])
+			if !ok {
+				return nil, false
+			}
+			if g >= 0 {
+				if !ref(g, true) {
 					return nil, false
 				}
-				i = end
-				continue
+			} else {
+				lit.WriteString(s[i:j])
 			}
+			i = j
+			continue
 		case d == '{':
-			if k := strings.IndexByte(s[i+2:], '}'); k >= 0 {
+			if k := strings.IndexByte(s[i+2:], '}'); k > 0 {
 				name := s[i+2 : i+2+k]
-				g := -1
-				n, numeric := smallUint(name, 9)
-				if numeric && n <= int64(groups) {
-					g = int(n)
-				} else if !numeric && name != "" {
-					g = rx.re.SubexpIndex(name)
+				g, numeric := -1, strings.Trim(name, "0123456789") == ""
+				if numeric {
+					var ok bool
+					if g, ok = number(name); !ok {
+						return nil, false
+					}
+				} else if n, ok := rx.names[name]; ok {
+					g = n
 				}
 				if g >= 0 {
 					if !ref(g, numeric) {
@@ -1503,7 +1631,7 @@ func (e *Env) split(cs bool, l, r Value) Value {
 	}
 	rx := e.regex(pat, !cs)
 	// Regex.Split puts captured groups into the result.
-	if rx == nil || rx.re.NumSubexp() > 0 {
+	if rx == nil || rx.groups > 0 {
 		return unknown
 	}
 	var out []Value
