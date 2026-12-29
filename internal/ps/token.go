@@ -990,11 +990,15 @@ func unicodeEscape(src string, i int) (rune, int) {
 	return r, j + 1
 }
 
-// hereStart returns where a here-string's content begins when only blanks
-// and a newline follow the opening quote at i, or -1.
+// hereStart returns where a here-string's content begins when only
+// whitespace and a newline follow the opening quote at i, or -1.
 func hereStart(src string, i int) int {
-	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
-		i++
+	for i < len(src) {
+		r, size := utf8.DecodeRuneInString(src[i:])
+		if !isSpace(r) {
+			break
+		}
+		i += size
 	}
 	if n := newlineLen(src, i); n > 0 {
 		return i + n
@@ -1158,12 +1162,15 @@ func isGenericChar(src string, i int) bool {
 	return singleQuoteAt(src, i) == 0 && doubleQuoteAt(src, i) == 0
 }
 
+// isSpace reports whitespace other than \r and \n. PowerShell takes every
+// Unicode separator (Zs, Zl, Zp) as a blank; U+2028 and U+2029 do not end
+// a line.
 func isSpace(r rune) bool {
 	switch r {
 	case ' ', '\t', '\f', '\v', 0xa0, 0x85, 0xfeff:
 		return true
 	}
-	return r > 0x7f && unicode.Is(unicode.Zs, r)
+	return r > 0x7f && unicode.In(r, unicode.Zs, unicode.Zl, unicode.Zp)
 }
 
 func newlineLen(src string, i int) int {

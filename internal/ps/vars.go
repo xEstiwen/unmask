@@ -251,9 +251,9 @@ func (e *Env) exhausted() bool { return e.steps > e.b.Steps }
 // variable commands update the Env's variables; a statement off the
 // allowlist kills the Env. Exec calls on one Env continue from one
 // another, so a caller may run a script one statement at a time and Eval
-// sub-expressions in between. s.Src must be the whole script: a trap,
-// class, enum or using statement anywhere in it kills the Env from the
-// start. Nothing is ever run for real.
+// sub-expressions in between. s.Src must be the whole script: the words
+// trap, class, enum and using, and --%, anywhere in it outside literal
+// text kill the Env from the start. Nothing is ever run for real.
 func (e *Env) Exec(s *Script) {
 	if s == nil {
 		return
@@ -262,8 +262,8 @@ func (e *Env) Exec(s *Script) {
 	e.exec, e.src = true, s.Src
 	defer func() { e.exec, e.src = savedExec, savedSrc }()
 	if !e.dead && s.Src != e.trapSrc {
-		// trap, class, enum and using act before the first statement
-		// runs, wherever they are written.
+		// trap, class, enum and using statements act before the first
+		// statement runs, wherever they are written.
 		e.trapSrc = s.Src
 		if !e.bytes(len(s.Src)) || e.hoisted(s.Src) {
 			e.die()
@@ -1594,75 +1594,86 @@ func (e *Env) memberName(m *Member) (string, bool) {
 
 // ---- hoisted statements
 
-// hoistWords are the keywords of statements that act before the script's
-// first statement runs, wherever they are written: trap runs its block on
-// any error in its scope; class and enum define types when the script is
-// parsed, so a cast written earlier already runs a class's constructor;
-// using module and using assembly load code at parse time (using
-// namespace changes how type names resolve).
-var hoistWords = []string{"trap", "class", "enum", "using"}
+// Some statements act before the script's first statement runs, wherever
+// they are written: trap runs its block on any error in its scope; class
+// and enum define types when the script is parsed, so a cast written
+// earlier already runs a class's constructor; using module and using
+// assembly load code at parse time (using namespace changes how type
+// names resolve). And after --% PowerShell reads the rest of the line
+// verbatim, quotes included, so from there on this tokenizer may take
+// code for a string.
 
-// hoisted reports one of hoistWords at statement position anywhere in
-// src, the $( … ) parts of its expandable strings included, as the
-// tokenizer reads it: in any letter case, with backticks, after any
-// whitespace PowerShell accepts. A word in a string or an argument is not
-// a statement. Running out of budget reports true. Most scripts hold none
-// of the words, so a byte filter runs first; tokenizing measured up to
-// 285ns a byte, so it costs 3 steps per 2 bytes.
+// span is a byte range of source.
+type span struct{ pos, end int }
+
+// hoisted reports trap, class, enum or using, or --%, anywhere in src
+// outside literal text: a '…' string, the literal parts of a "…" string,
+// a comment. Where a statement may start is not judged, because
+// PowerShell needs no separator in many places (do {} while (0) trap {},
+// $y = class Foo {}): a bare word, an argument, a member or variable name
+// and unclassifiable source all count. Running out of budget reports
+// true.
+//
+// Most scripts hold none of the words, so src is only tokenized when
+// hoistHits finds one. Tokenizing costs by the byte in punctuation and
+// short tokens, and next to nothing in a long run of letters and digits (a
+// base64 payload), which the charge follows. It is one pass over src, as
+// Parse has already made.
 func (e *Env) hoisted(src string) bool {
-	if !looseHas(src) {
+	hits := hoistHits(src)
+	if len(hits) == 0 {
 		return false
 	}
-	work := []string{src}
-	for len(work) > 0 {
-		text := work[len(work)-1]
-		work = work[:len(work)-1]
-		if !e.charge(len(text) + len(text)/2) {
-			return true
+	other := 0
+	for i := 0; i < len(src); i++ {
+		if !isASCIILetter(src[i]) && !isASCIIDigit(src[i]) {
+			other++
 		}
-		toks := Tokenize(text)
-		if !e.charge(len(toks)) {
-			return true
-		}
-		stmt := true
-		for _, t := range toks {
-			switch t.Kind {
-			case Space, Comment:
-				continue
-			case Newline, Type:
-				stmt = true // a Type: an attribute before class
-				continue
-			case Punct:
-				switch t.Text {
-				case ";", "{", "}", "(", "$(", "@(", "|", "&&", "||", "]":
-					stmt = true
-					continue
-				}
-			case Word:
-				if stmt {
-					w := strings.ToLower(t.Value)
-					for _, h := range hoistWords {
-						if w == h {
-							return true
-						}
-					}
-				}
-			case ExpandString:
-				for _, p := range t.Parts {
-					if p.Expr {
-						work = append(work, p.Lit)
-					}
-				}
+	}
+	if !e.charge(len(src)/16 + other + other/2 + len(hits)) {
+		return true
+	}
+	// Hits and tokens are both in source order.
+	for _, t := range Tokenize(src) {
+		for len(hits) > 0 && hits[0].pos < t.End {
+			if !literalAt(t, hits[0]) {
+				return true
 			}
-			stmt = false
+			hits = hits[1:]
 		}
+		if len(hits) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// literalAt reports that h, which starts in t, lies wholly in literal text
+// of t.
+func literalAt(t Token, h span) bool {
+	if h.pos < t.Pos || h.end > t.End {
+		return false
+	}
+	switch t.Kind {
+	case StringLit, Comment:
+		return true
+	case ExpandString:
+		for _, p := range t.Parts {
+			if p.Expr && h.pos < p.End && p.Pos < h.end {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
 
-// looseHas reports one of hoistWords anywhere in src, in any letter case
-// and with backticks between its letters: the filter before tokenizing.
-func looseHas(src string) bool {
+// hoistHits finds the words trap, class, enum and using in src, in any
+// letter case and with backticks between their letters, and --% in any of
+// PowerShell's dashes. Only an ASCII letter, digit or underscore next to a
+// word makes it part of a longer one; anything else may border a keyword.
+func hoistHits(src string) []span {
+	var hits []span
 	for i := 0; i < len(src); i++ {
 		var w string
 		switch src[i] | 0x20 {
@@ -1674,7 +1685,19 @@ func looseHas(src string) bool {
 			w = "enum"
 		case 'u':
 			w = "using"
+		case '%' | 0x20:
+			if src[i] == '%' {
+				if d := dashBefore(src, i); d >= 0 {
+					if d = dashBefore(src, d); d >= 0 {
+						hits = append(hits, span{d, i + 1})
+					}
+				}
+			}
+			continue
 		default:
+			continue
+		}
+		if i > 0 && wordByte(src[i-1]) {
 			continue
 		}
 		j, k := i+1, 1
@@ -1683,15 +1706,43 @@ func looseHas(src string) bool {
 				j++
 				continue
 			}
-			if src[j]|0x20 != w[k] {
+			n := foldLetter(src[j:], w[k])
+			if n == 0 {
 				break
 			}
-			j++
+			j += n
 			k++
 		}
-		if k == len(w) {
-			return true
+		if k == len(w) && (j == len(src) || !wordByte(src[j])) {
+			hits = append(hits, span{i, j})
 		}
 	}
-	return false
+	return hits
+}
+
+// foldLetter is the length of the letter c (lower case) at the start of s
+// in either case, or 0. U+017F and U+0131 upper-case to S and I, so a
+// case-insensitive comparison may take them for those letters.
+func foldLetter(s string, c byte) int {
+	switch {
+	case s[0]|0x20 == c:
+		return 1
+	case c == 's' && strings.HasPrefix(s, "\u017f"), c == 'i' && strings.HasPrefix(s, "\u0131"):
+		return 2
+	}
+	return 0
+}
+
+func wordByte(c byte) bool { return isASCIILetter(c) || isASCIIDigit(c) || c == '_' }
+
+// dashBefore is the start of the dash (-, U+2013, U+2014 or U+2015) that
+// ends at i, or -1.
+func dashBefore(src string, i int) int {
+	switch {
+	case i >= 1 && src[i-1] == '-':
+		return i - 1
+	case i >= 3 && src[i-3:i-1] == "\xe2\x80" && src[i-1] >= 0x93 && src[i-1] <= 0x95:
+		return i - 3
+	}
+	return -1
 }

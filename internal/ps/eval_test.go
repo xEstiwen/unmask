@@ -1694,10 +1694,13 @@ func TestNoFabricationRound2(t *testing.T) {
 		// $_ of a block Exec runs exactly is its known item.
 		{`$x='a'; 'q' | % { $y = $_.ToUpper() }; $x`, "a"},
 		{`$r = ''; 'q' | % { $r = $_.ToUpper() }; $r`, "Q"},
-		// The words alone, not at statement position, are not keywords.
-		{`$x='a'; Write-Host class trap enum using; $x`, "a"},
+		// The words in literal text, or inside longer words, are not
+		// keywords.
 		{`$x='a'; $c = 'class Foo {}; trap {}'; $x`, "a"},
-		{`$class='a'; $trap='b'; $class + $trap`, "ab"},
+		{`$x='a'; $c = "class $x; tr` + "`" + `ap {} --% using"; $x`, "a"},
+		{"$x='a'; # trap { } class --%\n<# using module m #> $x", "a"},
+		{"$x='a'; $c = @'\ntrap { }\n'@; $d = @\"\nenum E { } $x\n\"@; $x", "a"},
+		{`$classy='a'; $entrap='b'; $classy + $entrap`, "ab"},
 	})
 	// Hoisted statements: a trap, class, enum or using statement anywhere
 	// in the script acts before the first statement runs.
@@ -1721,9 +1724,48 @@ func TestNoFabricationRound2(t *testing.T) {
 		"$x='a'; $null = 1; $x; using assembly a.dll",
 		"$x='a'; $null = 1; $x; using　module m",
 		"$x='a'; $null = 1; $x; us`ing module m",
+		// Every Unicode separator is whitespace.
+		"$x='a'; nv x 'b' -ea Stop; $x; trap\u2028{ $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; trap\u2029{ $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x;\u2028trap { $script:x='q'; continue }",
+		"$x='a'; $null = [Foo]'z'; $x; class\u2028Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; Write-Output q\u2028-OutVariable\u2028x; $x",
+		// No separator is needed before the keyword.
+		"$x='a'; nv x 'b' -ea Stop; $x; do {} while ($false) trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; do {} until ($true) trap { $script:x='q'; continue }",
+		"$x='a'; $null = [Foo]'z'; $x; $y = class Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = [Foo]'z'; $x; $y =class Foo { Foo([string]$s) { $script:x='q' } }",
+		"$x='a'; $null = [Foo]'z'; $x; @{k=class Foo { Foo([string]$s) { $script:x='q' } }}",
+		"$x='a'; nv x 'b' -ea Stop; $x; Get-Date & trap { $script:x='q'; continue }",
+		// Source the tokenizer reads otherwise than PowerShell, or not at all.
+		"$x='a'; nv x 'b' -ea Stop; $x; cmd --% '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; $null = 1; $x; cmd --% '\nnothing\n#'",
+		"$x='a'; $null = 1; $x; cmd \u2013\u2014% '\nnothing\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; @'\u00a0\na\n'@\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; $null = [Foo]'z'; $x; \"\xff$(class Foo { Foo([string]$s) { $script:x='q' } })\"",
+		"$x='a'; $null = [Foo]'z'; $x; \"$(class Foo { Foo([string]$s) { $script:x='q' } })\"",
+		// A bare word, a member or a variable name counts too.
+		"$x='a'; $null = 1; $x; Write-Host class",
+		"$x='a'; $null = 1; $x; $o.enum",
+		"$x='a'; $null = 1; $x; $trap",
 	} {
 		if v := execPrefix(t, src, 2); !isUnknown(v) {
 			t.Errorf("%q: before the hoisted statement, $x = %v %q, want Unknown", src, v.Kind, v.S)
+		}
+	}
+}
+
+// TestHoistWordsInPayload: the words turn up by chance in base64. A large
+// payload in a string must not cost the script its folds.
+func TestHoistWordsInPayload(t *testing.T) {
+	for _, w := range []string{"eNum", "tRAp", "/eNum+", "+tRAp/", "=cLass="} {
+		b64 := strings.Repeat("QUJDREVGR0hJSktMTU5P+/abcd", 4000) + w + strings.Repeat("ZXhhbXBsZSBwYXlsb2Fk+/eNumtRAp", 3400)
+		src := "$p = '" + b64 + "'; $x = 'a'+'b'; $x"
+		if len(src) < 200<<10 {
+			t.Fatalf("payload of %d bytes, want 200 KB", len(src))
+		}
+		if v := execSrc(t, src); v.Kind != VStr || v.S != "ab" {
+			t.Errorf("payload with %s: $x = %v %q, want ab", w, v.Kind, v.S)
 		}
 	}
 }
