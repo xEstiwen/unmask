@@ -1,0 +1,1531 @@
+package ps
+
+import (
+	"math"
+	"regexp"
+	"regexp/syntax"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// Budget bounds one Env. Exceeding any limit makes the expression being
+// evaluated Unknown; nothing aborts or panics. A zero limit allows nothing.
+type Budget struct {
+	// Steps is shared by every Eval on the Env: one per node visited, plus
+	// one per 64 bytes of string or 8 array elements an operation
+	// produces or scans, plus regex work by its measured cost (see
+	// scanPerStep). Once spent, everything evaluates to Unknown.
+	Steps int
+	// MaxString is the longest string, in bytes, a value may hold.
+	MaxString int
+	// MaxArray is the most elements an array value may hold.
+	MaxArray int
+	// MaxDepth bounds evaluation nesting. Left-associative chains
+	// ('a'+'b'+…, .M().M()…, x[0][1]…) are iterated and count once.
+	MaxDepth int
+}
+
+// DefaultBudget returns the budget unmask uses unless told otherwise.
+func DefaultBudget() Budget {
+	return Budget{Steps: 200_000, MaxString: 4 << 20, MaxArray: 1 << 16, MaxDepth: 256}
+}
+
+// Env evaluates nodes to Values without running anything. It holds the
+// budget counters and the variable scope.
+type Env struct {
+	b     Budget
+	steps int
+	depth int
+	// vars holds the variables known to have a constant value, by lower-case
+	// name. Nothing sets them yet; a name that is not here is Unknown.
+	vars map[string]Value
+	rx   map[string]*netRegex // compiled patterns; nil records "not modelled"
+}
+
+// NewEnv returns an Env with budget b and no variables.
+func NewEnv(b Budget) *Env {
+	return &Env{b: b, vars: map[string]Value{}, rx: map[string]*netRegex{}}
+}
+
+// Eval evaluates n. Anything it does not model exactly, or that touches
+// such a value, is Unknown.
+func (e *Env) Eval(n Node) Value { return e.eval(n) }
+
+// charge spends n steps, reporting whether the budget still holds. Once it
+// fails every later charge fails too.
+func (e *Env) charge(n int) bool {
+	if n < 0 || n > e.b.Steps-e.steps {
+		e.steps = e.b.Steps + 1
+		return false
+	}
+	e.steps += n
+	return true
+}
+
+// bytes charges for producing or scanning n bytes of string.
+func (e *Env) bytes(n int) bool { return e.charge(n / 64) }
+
+// elems charges for producing n array elements.
+func (e *Env) elems(n int) bool { return e.charge(n / 8) }
+
+func (e *Env) strOK(n int) bool { return n >= 0 && n <= e.b.MaxString }
+func (e *Env) arrOK(n int) bool { return n >= 0 && n <= e.b.MaxArray }
+
+func (e *Env) eval(n Node) Value {
+	if n == nil || e.depth >= e.b.MaxDepth || !e.charge(1) {
+		return unknown
+	}
+	e.depth++
+	v := e.node(n)
+	e.depth--
+	return v
+}
+
+func (e *Env) node(n Node) Value {
+	switch n := n.(type) {
+	case *Str:
+		return e.str(n)
+	case *Num:
+		return intV(n.Value)
+	case *Var:
+		return e.lookupVar(n.Name)
+	case *TypeLit:
+		return typeV(canonType(n.Name))
+	case *Binary, *Member, *Index:
+		return e.chain(n)
+	case *Unary:
+		return e.unary(n)
+	case *Range:
+		return e.rangeV(n)
+	case *Cast:
+		return e.cast(canonType(n.Type), e.eval(n.X))
+	case *ArrayLit:
+		if !e.arrOK(len(n.Elems)) || !e.elems(len(n.Elems)) {
+			return unknown
+		}
+		out := make([]Value, 0, len(n.Elems))
+		for _, x := range n.Elems {
+			v := e.eval(x)
+			if isUnknown(v) {
+				return unknown
+			}
+			out = append(out, v)
+		}
+		return arrV(out)
+	case *ArrayExpr:
+		return e.output(n.Stmts, true)
+	case *SubExpr:
+		return e.output(n.Stmts, false)
+	case *Paren:
+		return e.eval(n.X)
+	}
+	// *Block, *Command, *Pipeline, *Assign, *ParamArg, *OpaqueNode.
+	return unknown
+}
+
+// lookupVar is a variable's value: Unknown unless it is known constant.
+func (e *Env) lookupVar(name string) Value {
+	if v, ok := e.vars[name]; ok {
+		return v
+	}
+	return unknown
+}
+
+// ofs is $OFS, the separator PowerShell puts between array elements when
+// it converts an array to a string.
+func (e *Env) ofs() (string, bool) {
+	v, set := e.vars["ofs"]
+	if !set {
+		return " ", true
+	}
+	if v.Kind == VStr {
+		return v.S, true
+	}
+	return "", false
+}
+
+// output collects the pipeline output of statements, as $( … ) and @( … )
+// do: each statement's value is enumerated one level. @( … ) is always an
+// array; $( … ) is $null for no output and the value itself for one.
+func (e *Env) output(stmts []Node, always bool) Value {
+	out := []Value{}
+	for _, s := range stmts {
+		v := e.eval(s)
+		switch v.Kind {
+		case VUnknown:
+			return unknown
+		case VArray:
+			if !e.arrOK(len(out)+len(v.A)) || !e.elems(len(v.A)) {
+				return unknown
+			}
+			out = append(out, v.A...)
+		default:
+			out = append(out, v)
+		}
+	}
+	if always {
+		return arrV(out)
+	}
+	switch len(out) {
+	case 0:
+		return nullV
+	case 1:
+		return out[0]
+	}
+	return arrV(out)
+}
+
+// str evaluates a string literal, expanding $var and $( … ) parts.
+func (e *Env) str(n *Str) Value {
+	if !n.Expand {
+		if !e.strOK(len(n.Value)) {
+			return unknown
+		}
+		return strV(n.Value)
+	}
+	var b strings.Builder
+	for _, p := range n.Parts {
+		s, ok := e.toStr(e.eval(p))
+		if !ok || !e.strOK(b.Len()+len(s)) || !e.bytes(len(s)) {
+			return unknown
+		}
+		b.WriteString(s)
+	}
+	return strV(b.String())
+}
+
+// ---- conversions
+
+// scalarStr converts a non-array value to a string as PowerShell does.
+func scalarStr(v Value) (string, bool) {
+	switch v.Kind {
+	case VStr, VChar:
+		return v.S, true
+	case VInt:
+		return strconv.FormatInt(v.I, 10), true
+	case VBool:
+		if v.I != 0 {
+			return "True", true
+		}
+		return "False", true
+	case VNull:
+		return "", true
+	}
+	return "", false
+}
+
+// toStr converts v to a string as PowerShell does; an array becomes its
+// elements joined with $OFS.
+func (e *Env) toStr(v Value) (string, bool) {
+	if v.Kind != VArray {
+		return scalarStr(v)
+	}
+	sep, ok := e.ofs()
+	if !ok {
+		return "", false
+	}
+	return e.join(v.A, sep)
+}
+
+// join joins scalar values with sep. A nested array would format as its
+// type name, which is not modelled.
+func (e *Env) join(a []Value, sep string) (string, bool) {
+	parts := make([]string, len(a))
+	total := 0
+	for i, v := range a {
+		s, ok := scalarStr(v)
+		if !ok {
+			return "", false
+		}
+		parts[i] = s
+		total += len(s)
+		if i > 0 {
+			total += len(sep)
+		}
+		if !e.strOK(total) {
+			return "", false
+		}
+	}
+	if !e.bytes(total) {
+		return "", false
+	}
+	return strings.Join(parts, sep), true
+}
+
+// items is a value as a list: an array's elements, or the value alone.
+func items(v Value) []Value {
+	if v.Kind == VArray {
+		return v.A
+	}
+	return []Value{v}
+}
+
+// int32Of reports v as an Int in the int32 range, where PowerShell's
+// integer arithmetic stays exact and integral.
+func int32Of(v Value) (int64, bool) {
+	if v.Kind != VInt || v.I < math.MinInt32 || v.I > math.MaxInt32 {
+		return 0, false
+	}
+	return v.I, true
+}
+
+func int32V(n int64) Value {
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return unknown
+	}
+	return intV(n)
+}
+
+// ---- chains
+
+// chain evaluates a left-associative spine of binary operators, member
+// accesses and indexes iteratively, so a long 'a'+'b'+… or .M().M()…
+// chain costs steps, not stack. Only the right-hand children recurse.
+func (e *Env) chain(n Node) Value {
+	var spine []Node
+	cur := n
+	for {
+		var next Node
+		switch c := cur.(type) {
+		case *Binary:
+			next = c.L
+		case *Member:
+			next = c.X
+		case *Index:
+			next = c.X
+		}
+		if next == nil {
+			break
+		}
+		if len(spine) > 0 && !e.charge(1) {
+			return unknown
+		}
+		spine = append(spine, cur)
+		cur = next
+	}
+	v := e.eval(cur)
+	// A run of string + is appended into one builder, so a long
+	// concatenation is linear rather than quadratic.
+	var sb strings.Builder
+	building := false
+	for i := len(spine) - 1; i >= 0; i-- {
+		if b, ok := spine[i].(*Binary); ok && b.Op == "+" && (building || v.Kind == VStr) {
+			if !building {
+				sb.Reset()
+				sb.WriteString(v.S)
+				building = true
+			}
+			s, ok := e.toStr(e.eval(b.R))
+			if !ok || !e.strOK(sb.Len()+len(s)) || !e.bytes(len(s)) {
+				return unknown
+			}
+			sb.WriteString(s)
+			continue
+		}
+		if building {
+			v, building = strV(sb.String()), false
+		}
+		if isUnknown(v) {
+			return unknown
+		}
+		switch s := spine[i].(type) {
+		case *Binary:
+			v = e.binary(s.Op, v, s.R)
+		case *Member:
+			v = e.member(s, v)
+		case *Index:
+			v = e.index(v, e.eval(s.I))
+		}
+	}
+	if building {
+		v = strV(sb.String())
+	}
+	return v
+}
+
+// ---- operators
+
+func (e *Env) binary(op string, l Value, rn Node) Value {
+	r := e.eval(rn)
+	if isUnknown(r) {
+		return unknown
+	}
+	switch op {
+	case "+":
+		return e.add(l, r)
+	case "*":
+		return e.mul(l, r)
+	case "-", "/", "%", "bxor", "band", "bor":
+		return arith(op, l, r)
+	case "f":
+		return e.format(l, r)
+	case "replace", "ireplace", "creplace":
+		return e.replace(op == "creplace", l, r)
+	case "split", "isplit", "csplit":
+		return e.split(op == "csplit", l, r)
+	case "join":
+		sep, ok := scalarStr(r)
+		if !ok {
+			return unknown
+		}
+		s, ok := e.join(items(l), sep)
+		if !ok {
+			return unknown
+		}
+		return strV(s)
+	}
+	return unknown
+}
+
+func (e *Env) add(l, r Value) Value {
+	switch l.Kind {
+	case VStr, VChar:
+		// PowerShell concatenates when the left side is a string. A char
+		// on the left concatenates with a char or string ($ShellId[1]+
+		// $ShellId[13]+'x' is 'iex'); with anything else it is numeric,
+		// which is not modelled.
+		if l.Kind == VChar && r.Kind != VChar && r.Kind != VStr {
+			return unknown
+		}
+		s, ok := e.toStr(r)
+		if !ok || !e.strOK(len(l.S)+len(s)) || !e.bytes(len(l.S)+len(s)) {
+			return unknown
+		}
+		return strV(l.S + s)
+	case VArray:
+		add := items(r)
+		if r.Kind == VNull {
+			return unknown
+		}
+		n := len(l.A) + len(add)
+		if !e.arrOK(n) || !e.elems(n) {
+			return unknown
+		}
+		out := make([]Value, 0, n)
+		return arrV(append(append(out, l.A...), add...))
+	case VNull:
+		return r
+	case VInt:
+		return arith("+", l, r)
+	}
+	return unknown
+}
+
+func (e *Env) mul(l, r Value) Value {
+	n, ok := int32Of(r)
+	switch {
+	case l.Kind == VStr && ok:
+		if n < 0 || len(l.S) > 0 && n > int64(e.b.MaxString/len(l.S)) {
+			return unknown
+		}
+		size := len(l.S) * int(n)
+		if !e.strOK(size) || !e.bytes(size) {
+			return unknown
+		}
+		if size == 0 {
+			return strV("")
+		}
+		return strV(strings.Repeat(l.S, int(n)))
+	case l.Kind == VArray && ok:
+		if n < 0 || len(l.A) > 0 && n > int64(e.b.MaxArray/len(l.A)) {
+			return unknown
+		}
+		size := len(l.A) * int(n)
+		if !e.arrOK(size) || !e.elems(size) {
+			return unknown
+		}
+		if size == 0 {
+			return arrV([]Value{})
+		}
+		out := make([]Value, 0, size)
+		for i := int64(0); i < n; i++ {
+			out = append(out, l.A...)
+		}
+		return arrV(out)
+	case l.Kind == VInt:
+		return arith("*", l, r)
+	}
+	return unknown
+}
+
+// arith is integer arithmetic within int32, where PowerShell's result is
+// an exact int. Anything that would widen to long or double is Unknown.
+func arith(op string, l, r Value) Value {
+	a, ok1 := int32Of(l)
+	b, ok2 := int32Of(r)
+	if !ok1 || !ok2 {
+		return unknown
+	}
+	switch op {
+	case "+":
+		return int32V(a + b)
+	case "-":
+		return int32V(a - b)
+	case "*":
+		return int32V(a * b)
+	case "/":
+		if b == 0 || a%b != 0 {
+			return unknown
+		}
+		return int32V(a / b)
+	case "%":
+		if b == 0 {
+			return unknown
+		}
+		return int32V(a % b)
+	case "bxor":
+		return intV(int64(int32(a) ^ int32(b)))
+	case "band":
+		return intV(int64(int32(a) & int32(b)))
+	case "bor":
+		return intV(int64(int32(a) | int32(b)))
+	}
+	return unknown
+}
+
+func (e *Env) unary(n *Unary) Value {
+	x := e.eval(n.X)
+	if isUnknown(x) {
+		return unknown
+	}
+	switch n.Op {
+	case "join":
+		s, ok := e.join(items(x), "")
+		if !ok {
+			return unknown
+		}
+		return strV(s)
+	case "split":
+		var out []Value
+		for _, it := range items(x) {
+			s, ok := scalarStr(it)
+			if !ok || !stableSpace(s) || !e.bytes(len(s)) {
+				return unknown
+			}
+			// PowerShell trims, then splits on \s+.
+			f := strings.FieldsFunc(s, unicode.IsSpace)
+			if len(f) == 0 {
+				f = []string{""}
+			}
+			if !e.arrOK(len(out)+len(f)) || !e.elems(len(f)) {
+				return unknown
+			}
+			for _, p := range f {
+				out = append(out, strV(p))
+			}
+		}
+		return arrV(out)
+	case "-":
+		if x.Kind == VInt && x.I != math.MinInt64 {
+			return intV(-x.I)
+		}
+	case "+":
+		if x.Kind == VInt {
+			return x
+		}
+	}
+	return unknown
+}
+
+// stableSpace reports that s holds no character whose whitespace status
+// differs between the Unicode versions of .NET Framework and Go.
+func stableSpace(s string) bool { return !strings.ContainsRune(s, '᠎') }
+
+func (e *Env) rangeV(n *Range) Value {
+	from, to := e.eval(n.From), e.eval(n.To)
+	a, ok1 := int32Of(from)
+	b, ok2 := int32Of(to)
+	if !ok1 || !ok2 {
+		return unknown
+	}
+	step := int64(1)
+	if b < a {
+		step = -1
+	}
+	size := (b-a)*step + 1
+	if size > int64(e.b.MaxArray) || !e.elems(int(size)) {
+		return unknown
+	}
+	out := make([]Value, 0, size)
+	for i := a; ; i += step {
+		out = append(out, intV(i))
+		if i == b {
+			break
+		}
+	}
+	return arrV(out)
+}
+
+// index is x[i]. A negative index counts from the end. A single index out
+// of range is $null; out-of-range entries of an index list are skipped.
+func (e *Env) index(x, i Value) Value {
+	var elems []Value
+	var cs []rune
+	switch x.Kind {
+	case VStr:
+		var ok bool
+		if cs, ok = chars(x.S); !ok || !e.bytes(len(x.S)) {
+			return unknown
+		}
+	case VArray:
+		elems = x.A
+	default:
+		return unknown
+	}
+	n := int64(len(elems) + len(cs))
+	at := func(k int64) (Value, bool) {
+		if k < 0 {
+			k += n
+		}
+		if k < 0 || k >= n {
+			return unknown, false
+		}
+		if cs != nil {
+			return charV(cs[k]), true
+		}
+		return elems[k], true
+	}
+	switch i.Kind {
+	case VInt:
+		if v, ok := at(i.I); ok {
+			return v
+		}
+		return nullV
+	case VArray:
+		if !e.elems(len(i.A)) {
+			return unknown
+		}
+		out := make([]Value, 0, len(i.A))
+		for _, k := range i.A {
+			if k.Kind != VInt {
+				return unknown
+			}
+			if v, ok := at(k.I); ok {
+				out = append(out, v)
+			}
+		}
+		return arrV(out)
+	}
+	return unknown
+}
+
+// ---- casts
+
+// cast is [t]x, with t a canonical type name.
+func (e *Env) cast(t string, x Value) Value {
+	if isUnknown(x) {
+		return unknown
+	}
+	if el, ok := strings.CutSuffix(t, "[]"); ok {
+		switch el {
+		case "char", "string", "int", "long", "byte", "object":
+		default:
+			return unknown
+		}
+		src := items(x)
+		switch {
+		case x.Kind == VNull:
+			return unknown
+		case el == "char" && x.Kind == VStr:
+			cs, ok := chars(x.S)
+			if !ok || !e.arrOK(len(cs)) || !e.elems(len(cs)) {
+				return unknown
+			}
+			out := make([]Value, len(cs))
+			for i, c := range cs {
+				out[i] = charV(c)
+			}
+			return arrV(out)
+		}
+		if !e.elems(len(src)) {
+			return unknown
+		}
+		out := make([]Value, len(src))
+		for i, v := range src {
+			if v.Kind == VArray {
+				return unknown
+			}
+			if out[i] = e.cast(el, v); isUnknown(out[i]) {
+				return unknown
+			}
+		}
+		return arrV(out)
+	}
+	switch t {
+	case "object":
+		return x
+	case "array":
+		if x.Kind == VNull {
+			return unknown
+		}
+		return arrV(items(x))
+	case "string":
+		s, ok := e.toStr(x)
+		if !ok {
+			return unknown
+		}
+		return strV(s)
+	case "char":
+		switch x.Kind {
+		case VChar:
+			return x
+		case VInt:
+			return charFromCode(x.I)
+		case VStr:
+			if cs, ok := chars(x.S); ok && len(cs) == 1 {
+				return charV(cs[0])
+			}
+		}
+		return unknown
+	case "int", "long", "byte":
+		var n int64
+		switch x.Kind {
+		case VInt, VChar:
+			n = x.I
+		case VNull:
+			n = 0
+		case VStr:
+			var ok bool
+			if n, ok = parseDecimal(x.S); !ok {
+				return unknown
+			}
+		default:
+			return unknown
+		}
+		lo, hi := int64(math.MinInt32), int64(math.MaxInt32)
+		switch t {
+		case "long":
+			lo, hi = math.MinInt64, math.MaxInt64
+		case "byte":
+			lo, hi = 0, 255
+		}
+		if n < lo || n > hi {
+			return unknown
+		}
+		return intV(n)
+	}
+	return unknown
+}
+
+// parseDecimal accepts only a plain optional sign and decimal digits;
+// PowerShell's other numeric string forms (hex, exponents, culture
+// separators, surrounding space) are not modelled.
+func parseDecimal(s string) (int64, bool) {
+	d := strings.TrimLeft(s, "+-")
+	if len(s)-len(d) > 1 || d == "" || len(d) > 18 {
+		return 0, false
+	}
+	for i := 0; i < len(d); i++ {
+		if d[i] < '0' || d[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	return n, err == nil
+}
+
+// ---- -f
+
+// format is the -f operator: .NET composite formatting with {n} and
+// {n,align} items. Format strings ({n:X}) are culture- and type-specific
+// and not modelled.
+func (e *Env) format(l, r Value) Value {
+	f, ok := scalarStr(l)
+	if !ok {
+		return unknown
+	}
+	args := items(r)
+	var b strings.Builder
+	for i := 0; i < len(f); {
+		switch c := f[i]; c {
+		case '{':
+			if i+1 < len(f) && f[i+1] == '{' {
+				b.WriteByte('{')
+				i += 2
+				continue
+			}
+			j := strings.IndexByte(f[i:], '}')
+			if j < 0 {
+				return unknown
+			}
+			item := f[i+1 : i+j]
+			i += j + 1
+			idx, align, _ := strings.Cut(item, ",")
+			k, ok1 := smallUint(idx, 6)
+			w, ok2 := int64(0), true
+			if strings.Contains(item, ",") {
+				neg := strings.HasPrefix(align, "-")
+				if w, ok2 = smallUint(strings.TrimPrefix(align, "-"), 7); neg {
+					w = -w
+				}
+			}
+			if !ok1 || !ok2 || k >= int64(len(args)) {
+				return unknown
+			}
+			s, ok := scalarStr(args[k])
+			if !ok {
+				return unknown
+			}
+			pad := 0
+			if aw := int(max(w, -w)); aw > utf16Len(s) {
+				pad = aw - utf16Len(s)
+			}
+			if !e.strOK(b.Len() + len(s) + pad) {
+				return unknown
+			}
+			if w > 0 {
+				b.WriteString(strings.Repeat(" ", pad))
+			}
+			b.WriteString(s)
+			if w < 0 {
+				b.WriteString(strings.Repeat(" ", pad))
+			}
+		case '}':
+			if i+1 < len(f) && f[i+1] == '}' {
+				b.WriteByte('}')
+				i += 2
+				continue
+			}
+			return unknown
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	if !e.bytes(b.Len()) {
+		return unknown
+	}
+	return strV(b.String())
+}
+
+// smallUint parses 1 to max decimal digits.
+func smallUint(s string, max int) (int64, bool) {
+	if s == "" || len(s) > max {
+		return 0, false
+	}
+	var n int64
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int64(s[i]-'0')
+	}
+	return n, true
+}
+
+// ---- members
+
+func (e *Env) member(m *Member, x Value) Value {
+	var name string
+	if s, ok := m.Name.(*Str); ok && !s.Expand {
+		name = s.Value
+	} else if v := e.eval(m.Name); v.Kind == VStr {
+		name = v.S
+	} else {
+		return unknown
+	}
+	name = strings.ToLower(name)
+	var args []Value
+	if m.Call {
+		args = make([]Value, 0, len(m.Args))
+		for _, a := range m.Args {
+			v := e.eval(a)
+			if isUnknown(v) {
+				return unknown
+			}
+			args = append(args, v)
+		}
+	}
+	if m.Static {
+		if x.Kind != VTypeName {
+			return unknown
+		}
+		return e.static(x.S, name, m.Call, args)
+	}
+	switch x.Kind {
+	case VStr:
+		return e.strMember(x.S, name, m.Call, args)
+	case VArray:
+		if !m.Call && (name == "length" || name == "count") {
+			return intV(int64(len(x.A)))
+		}
+	case VChar, VInt:
+		if m.Call && name == "tostring" && len(args) == 0 {
+			s, _ := scalarStr(x)
+			return strV(s)
+		}
+	}
+	return unknown
+}
+
+// static is [type]::name or [type]::name(args).
+func (e *Env) static(t, name string, call bool, args []Value) Value {
+	if t != "string" {
+		return unknown
+	}
+	switch {
+	case !call && name == "empty":
+		return strV("")
+	case call && name == "join" && len(args) >= 2:
+		sep, ok := scalarStr(args[0])
+		vals := args[1:]
+		if len(vals) == 1 {
+			vals = items(vals[0])
+		}
+		if !ok || len(args) == 2 && args[1].Kind == VNull { // .NET throws on a null array
+			return unknown
+		}
+		if s, ok := e.join(vals, sep); ok {
+			return strV(s)
+		}
+	case call && name == "concat" && len(args) >= 1:
+		vals := args
+		if len(vals) == 1 {
+			vals = items(vals[0])
+		}
+		if s, ok := e.join(vals, ""); ok {
+			return strV(s)
+		}
+	}
+	return unknown
+}
+
+// strMember is a property or method of a string. Indexes and lengths are
+// in UTF-16 code units, as in .NET.
+func (e *Env) strMember(s, name string, call bool, args []Value) Value {
+	if !call {
+		if name == "length" {
+			return intV(int64(utf16Len(s)))
+		}
+		return unknown
+	}
+	if !e.bytes(len(s)) {
+		return unknown
+	}
+	switch name {
+	case "tostring":
+		if len(args) == 0 {
+			return strV(s)
+		}
+	case "tolower", "toupper", "tolowerinvariant", "toupperinvariant":
+		// Non-ASCII casing depends on culture and Unicode version.
+		if len(args) == 0 && isASCII(s) {
+			if strings.HasPrefix(name, "tolower") {
+				return strV(strings.ToLower(s))
+			}
+			return strV(strings.ToUpper(s))
+		}
+	case "trim", "trimstart", "trimend":
+		return e.trim(s, name, args)
+	case "substring", "remove", "insert":
+		return e.slice(s, name, args)
+	case "replace":
+		return e.strReplace(s, args)
+	case "split":
+		return e.strSplit(s, args)
+	case "tochararray":
+		if len(args) == 0 {
+			return e.cast("char[]", strV(s))
+		}
+	}
+	return unknown
+}
+
+// charSet reads a .Split/.Trim separator argument: a char, a one-char
+// string, or an array of those. A longer string converts differently in
+// PowerShell 5 (to char[]) and 7 (to a string overload), so it is not
+// modelled.
+func charSet(args []Value) (map[rune]bool, bool) {
+	if len(args) != 1 {
+		return nil, false
+	}
+	set := map[rune]bool{}
+	for _, v := range items(args[0]) {
+		if v.Kind != VChar && v.Kind != VStr {
+			return nil, false
+		}
+		cs, ok := chars(v.S)
+		if !ok || len(cs) != 1 {
+			return nil, false
+		}
+		set[cs[0]] = true
+	}
+	return set, len(set) > 0
+}
+
+func (e *Env) trim(s, name string, args []Value) Value {
+	in := unicode.IsSpace
+	if len(args) > 0 {
+		set, ok := charSet(args)
+		if !ok {
+			return unknown
+		}
+		in = func(r rune) bool { return set[r] }
+	} else if !stableSpace(s) {
+		return unknown
+	}
+	switch name {
+	case "trimstart":
+		return strV(strings.TrimLeftFunc(s, in))
+	case "trimend":
+		return strV(strings.TrimRightFunc(s, in))
+	}
+	return strV(strings.TrimFunc(s, in))
+}
+
+// slice is .Substring, .Remove and .Insert. Arguments out of range throw
+// in .NET, so they are Unknown here.
+func (e *Env) slice(s, name string, args []Value) Value {
+	cs, ok := chars(s)
+	if !ok || len(args) == 0 || len(args) > 2 {
+		return unknown
+	}
+	n := int64(len(cs))
+	start, ok := int32Of(args[0])
+	if !ok || start < 0 || start > n {
+		return unknown
+	}
+	if name == "insert" {
+		if len(args) != 2 || args[1].Kind != VStr && args[1].Kind != VChar {
+			return unknown
+		}
+		if !e.strOK(len(s)+len(args[1].S)) || !e.bytes(len(s)+len(args[1].S)) {
+			return unknown
+		}
+		return strV(string(cs[:start]) + args[1].S + string(cs[start:]))
+	}
+	count := n - start
+	if len(args) == 2 {
+		if count, ok = int32Of(args[1]); !ok || count < 0 || start+count > n {
+			return unknown
+		}
+	} else if name == "remove" && start == n {
+		// .NET Framework throws here; .NET Core returns the string.
+		return unknown
+	}
+	if name == "substring" {
+		return strV(string(cs[start : start+count]))
+	}
+	return strV(string(cs[:start]) + string(cs[start+count:]))
+}
+
+// strReplace is .Replace(old, new): ordinal and case-sensitive.
+func (e *Env) strReplace(s string, args []Value) Value {
+	if len(args) != 2 || args[0].Kind != VStr && args[0].Kind != VChar {
+		return unknown
+	}
+	old := args[0].S
+	var repl string
+	switch args[1].Kind {
+	case VStr, VChar:
+		repl = args[1].S
+	case VNull:
+	default:
+		return unknown
+	}
+	if old == "" {
+		return unknown // .NET throws
+	}
+	size := len(s) + strings.Count(s, old)*(len(repl)-len(old))
+	if !e.strOK(size) || !e.bytes(size) {
+		return unknown
+	}
+	return strV(strings.ReplaceAll(s, old, repl))
+}
+
+// strSplit is .Split() on whitespace or .Split(chars). Empty entries are
+// kept, as .NET does.
+func (e *Env) strSplit(s string, args []Value) Value {
+	in := unicode.IsSpace
+	if len(args) > 0 {
+		set, ok := charSet(args)
+		if !ok {
+			return unknown
+		}
+		in = func(r rune) bool { return set[r] }
+	} else if !stableSpace(s) {
+		return unknown
+	}
+	var out []Value
+	start := 0
+	for i, r := range s {
+		if in(r) {
+			out = append(out, strV(s[start:i]))
+			start = i + len(string(r))
+			if !e.arrOK(len(out) + 1) {
+				return unknown
+			}
+		}
+	}
+	out = append(out, strV(s[start:]))
+	if !e.elems(len(out)) {
+		return unknown
+	}
+	return arrV(out)
+}
+
+// ---- -replace and -split
+
+// maxPattern bounds a regex pattern's length; compiling costs memory in
+// proportion to it.
+const maxPattern = 1 << 16
+
+// netRegex is a .NET pattern translated to Go, with what the translation
+// depends on. Go's RE2 agrees with .NET's backtracking engine on which
+// match and which submatches are found for the constructs translate
+// accepts; the flags record where the two still differ by input.
+type netRegex struct {
+	re    *regexp.Regexp
+	insts int  // program size, for charging the scan
+	ci    bool // case-insensitive
+	perl  bool // \d \w \s \b and negations: Unicode in .NET, ASCII in Go
+	// dollar: $ also matches before a final \n in .NET, only at the end
+	// in Go.
+	dollar bool
+	// mixed: named and unnamed groups. .NET numbers the named ones after
+	// all unnamed ones, Go in order of appearance.
+	mixed bool
+}
+
+// regex translates pattern, or returns nil when it is not modelled.
+func (e *Env) regex(pat string, ci bool) *netRegex {
+	key := "c" + pat
+	if ci {
+		key = "i" + pat
+	}
+	if rx, ok := e.rx[key]; ok {
+		return rx
+	}
+	if !e.bytes(len(pat)) {
+		return nil
+	}
+	rx := translate(pat, ci)
+	e.rx[key] = rx
+	return rx
+}
+
+func translate(pat string, ci bool) *netRegex {
+	if len(pat) > maxPattern || !bmpOnly(pat) || ci && !isASCII(pat) {
+		return nil
+	}
+	rx := &netRegex{ci: ci}
+	named, unnamed, ok := rx.prescan(pat)
+	if !ok {
+		return nil
+	}
+	rx.mixed = named > 0 && unnamed > 0
+	src := pat
+	if ci {
+		src = "(?i)" + pat
+	}
+	re, err := regexp.Compile(src)
+	if err != nil {
+		return nil
+	}
+	tree, err := syntax.Parse(src, syntax.Perl)
+	if err != nil {
+		return nil
+	}
+	// .NET and Go step past empty matches differently (Go drops an empty
+	// match that abuts the previous one), so patterns that can match
+	// empty are not modelled.
+	if nullable(tree) {
+		return nil
+	}
+	prog, err := syntax.Compile(tree.Simplify())
+	if err != nil {
+		return nil
+	}
+	rx.re, rx.insts = re, len(prog.Inst)
+	return rx
+}
+
+// prescan rejects .NET constructs that Go lacks or reads differently, and
+// counts capture groups. Go rejects most of the rest itself (lookaround,
+// atomic groups, conditionals, \G, \k<…>), but some compile in Go with
+// another meaning, so they are refused here first.
+func (rx *netRegex) prescan(pat string) (named, unnamed int, ok bool) {
+	inClass, classStart, quant := false, false, false
+	for i := 0; i < len(pat); i++ {
+		c := pat[i]
+		if c == '\\' {
+			if i+1 >= len(pat) {
+				return 0, 0, false
+			}
+			d := pat[i+1]
+			switch {
+			case d >= '0' && d <= '9': // backreference or octal
+				return 0, 0, false
+			case strings.IndexByte("pPQE_", d) >= 0: // category names differ; Go-only quoting; .NET rejects \_
+				return 0, 0, false
+			case d == 'x' && i+2 < len(pat) && pat[i+2] == '{': // Go-only \x{…}
+				return 0, 0, false
+			case strings.IndexByte("dwsbDWSB", d) >= 0:
+				rx.perl = true
+				// .NET rejects a class shorthand as a range end: [\d-z].
+				if inClass && i+3 < len(pat) && pat[i+2] == '-' && pat[i+3] != ']' {
+					return 0, 0, false
+				}
+			}
+			i++
+			quant, classStart = false, false
+			continue
+		}
+		if inClass {
+			switch {
+			case c == '[': // subtraction [a-[b]], POSIX [:x:]: differ in .NET
+				return 0, 0, false
+			case c == ']' && !classStart:
+				inClass = false
+			}
+			classStart = false
+			continue
+		}
+		wasQuant := quant
+		quant = false
+		switch c {
+		case '[':
+			inClass, classStart = true, true
+			if i+1 < len(pat) && pat[i+1] == '^' {
+				i++
+			}
+		case '$':
+			rx.dollar = true
+		case '*', '+', '?', '}':
+			if c == '+' && wasQuant { // possessive
+				return 0, 0, false
+			}
+			quant = c != '?' || !wasQuant
+		case '(':
+			if i+1 >= len(pat) || pat[i+1] != '?' {
+				unnamed++
+				continue
+			}
+			rest := pat[i+2:]
+			switch {
+			case strings.HasPrefix(rest, ":"):
+			case strings.HasPrefix(rest, "<") && !strings.HasPrefix(rest, "<=") && !strings.HasPrefix(rest, "<!"):
+				end := strings.IndexByte(rest, '>')
+				if end < 2 || !groupName(rest[1:end]) {
+					return 0, 0, false
+				}
+				named++
+			default:
+				// Inline flags: only those both engines read the same way.
+				end := strings.IndexAny(rest, ":)")
+				if end < 1 || strings.Trim(rest[:end], "ims-") != "" {
+					return 0, 0, false
+				}
+			}
+		}
+	}
+	return named, unnamed, true
+}
+
+// groupName is a name both engines accept with the same meaning: .NET
+// reads a leading digit as a group number.
+func groupName(s string) bool {
+	if s == "" || s[0] >= '0' && s[0] <= '9' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c != '_' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return true
+}
+
+// nullable reports whether r can match the empty string somewhere.
+// Assertions (^ $ \b) match empty, so they count.
+func nullable(r *syntax.Regexp) bool {
+	switch r.Op {
+	case syntax.OpNoMatch, syntax.OpCharClass, syntax.OpAnyCharNotNL, syntax.OpAnyChar:
+		return false
+	case syntax.OpLiteral:
+		return len(r.Rune) == 0
+	case syntax.OpCapture, syntax.OpPlus:
+		return nullable(r.Sub[0])
+	case syntax.OpRepeat:
+		return r.Min == 0 || nullable(r.Sub[0])
+	case syntax.OpConcat:
+		for _, s := range r.Sub {
+			if !nullable(s) {
+				return false
+			}
+		}
+		return true
+	case syntax.OpAlternate:
+		for _, s := range r.Sub {
+			if nullable(s) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// matches finds the matches of rx in s, or reports that the input is one
+// where .NET and Go would disagree or the budget does not cover the scan.
+func (e *Env) matches(rx *netRegex, s string, sub bool, limit int) ([][]int, bool) {
+	if !bmpOnly(s) || rx.ci && !isASCII(s) ||
+		rx.perl && (!isASCII(s) || strings.IndexByte(s, '\v') >= 0) ||
+		rx.dollar && strings.IndexByte(s, '\n') >= 0 {
+		return nil, false
+	}
+	// Go's NFA simulation is O(len(s) * program size): measured at 10-15ns
+	// per byte and instruction, against well under 1µs for a node visit.
+	if !e.charge(len(s) * rx.insts / scanPerStep) {
+		return nil, false
+	}
+	// The budget left bounds how many matches to look for.
+	n := (e.b.Steps-e.steps)/matchSteps + 1
+	if limit >= 0 && limit < n {
+		n = limit
+	}
+	var m [][]int
+	if sub {
+		m = rx.re.FindAllStringSubmatchIndex(s, n)
+	} else {
+		m = rx.re.FindAllStringIndex(s, n)
+	}
+	return m, e.charge(len(m) * matchSteps)
+}
+
+// Regex work is charged by its measured cost: scanning one step per
+// scanPerStep byte-instructions, each match (about 250ns in Go's engine)
+// matchSteps steps. The default budget then bounds regex work to tens of
+// milliseconds.
+const (
+	scanPerStep = 16
+	matchSteps  = 4
+)
+
+// replaceArgs reads the right side of -replace: pattern or pattern,
+// replacement.
+func replaceArgs(r Value) (pat, repl string, ok bool) {
+	vals := items(r)
+	if len(vals) < 1 || len(vals) > 2 {
+		return "", "", false
+	}
+	if pat, ok = scalarStr(vals[0]); !ok {
+		return "", "", false
+	}
+	if len(vals) == 2 {
+		if repl, ok = scalarStr(vals[1]); !ok {
+			return "", "", false
+		}
+	}
+	return pat, repl, true
+}
+
+// replace is -replace (cs: -creplace). An array on the left is replaced
+// element by element.
+func (e *Env) replace(cs bool, l, r Value) Value {
+	pat, repl, ok := replaceArgs(r)
+	if !ok {
+		return unknown
+	}
+	rx := e.regex(pat, !cs)
+	if rx == nil {
+		return unknown
+	}
+	segs, ok := parseReplacement(repl, rx)
+	if !ok {
+		return unknown
+	}
+	one := func(v Value) Value {
+		s, ok := scalarStr(v)
+		if !ok {
+			return unknown
+		}
+		return e.replaceOne(rx, segs, s)
+	}
+	if l.Kind != VArray {
+		return one(l)
+	}
+	out := make([]Value, len(l.A))
+	for i, v := range l.A {
+		if out[i] = one(v); isUnknown(out[i]) {
+			return unknown
+		}
+	}
+	return arrV(out)
+}
+
+// replSeg is a piece of a .NET replacement string: literal text, or a
+// group (group >= 0) by Go submatch index.
+type replSeg struct {
+	lit   string
+	group int
+}
+
+// parseReplacement translates a .NET replacement string. $n takes the
+// longest digit prefix that names a group; ${name} a named or numbered
+// group; $$ is $, $0 and $& the whole match; a $ that starts none of
+// these is literal. $` $' $+ $_ are not modelled.
+func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
+	groups := rx.re.NumSubexp()
+	var segs []replSeg
+	var lit strings.Builder
+	// ref adds a group reference. A numeric one means a different group
+	// in .NET than in Go when named and unnamed groups are mixed.
+	ref := func(g int, numeric bool) bool {
+		if numeric && g > 0 && rx.mixed {
+			return false
+		}
+		if lit.Len() > 0 {
+			segs = append(segs, replSeg{lit: lit.String(), group: -1})
+			lit.Reset()
+		}
+		segs = append(segs, replSeg{group: g})
+		return true
+	}
+	for i := 0; i < len(s); {
+		if s[i] != '$' || i+1 == len(s) {
+			lit.WriteByte(s[i])
+			i++
+			continue
+		}
+		switch d := s[i+1]; {
+		case d == '$':
+			lit.WriteByte('$')
+			i += 2
+			continue
+		case d == '&':
+			ref(0, true)
+			i += 2
+			continue
+		case d == '`' || d == '\'' || d == '+' || d == '_':
+			return nil, false
+		case d >= '0' && d <= '9':
+			best, end, n := -1, 0, 0
+			for j := i + 1; j < len(s) && s[j] >= '0' && s[j] <= '9' && n <= groups; j++ {
+				n = n*10 + int(s[j]-'0')
+				if n <= groups {
+					best, end = n, j+1
+				}
+			}
+			if best >= 0 {
+				if !ref(best, true) {
+					return nil, false
+				}
+				i = end
+				continue
+			}
+		case d == '{':
+			if k := strings.IndexByte(s[i+2:], '}'); k >= 0 {
+				name := s[i+2 : i+2+k]
+				g := -1
+				n, numeric := smallUint(name, 9)
+				if numeric && n <= int64(groups) {
+					g = int(n)
+				} else if !numeric && name != "" {
+					g = rx.re.SubexpIndex(name)
+				}
+				if g >= 0 {
+					if !ref(g, numeric) {
+						return nil, false
+					}
+					i += 3 + k
+					continue
+				}
+			}
+		}
+		lit.WriteByte('$')
+		i++
+	}
+	if lit.Len() > 0 {
+		segs = append(segs, replSeg{lit: lit.String(), group: -1})
+	}
+	return segs, true
+}
+
+func (e *Env) replaceOne(rx *netRegex, segs []replSeg, s string) Value {
+	ms, ok := e.matches(rx, s, true, -1)
+	if !ok {
+		return unknown
+	}
+	var b strings.Builder
+	prev := 0
+	write := func(t string) bool {
+		if !e.strOK(b.Len() + len(t)) {
+			return false
+		}
+		b.WriteString(t)
+		return true
+	}
+	for _, m := range ms {
+		if !write(s[prev:m[0]]) {
+			return unknown
+		}
+		for _, sg := range segs {
+			t := sg.lit
+			if sg.group >= 0 {
+				t = ""
+				if a := m[2*sg.group]; a >= 0 {
+					t = s[a:m[2*sg.group+1]]
+				}
+			}
+			if !write(t) {
+				return unknown
+			}
+		}
+		prev = m[1]
+	}
+	if !write(s[prev:]) || !e.bytes(b.Len()) {
+		return unknown
+	}
+	return strV(b.String())
+}
+
+// split is -split (cs: -csplit): pattern, or pattern, max-substrings.
+func (e *Env) split(cs bool, l, r Value) Value {
+	vals := items(r)
+	limit := 0
+	switch len(vals) {
+	case 1:
+	case 2:
+		n, ok := int32Of(vals[1])
+		if !ok || n < 0 { // a negative count splits from the right (PS7 only)
+			return unknown
+		}
+		limit = int(n)
+	default:
+		return unknown
+	}
+	pat, ok := scalarStr(vals[0])
+	if !ok {
+		return unknown
+	}
+	rx := e.regex(pat, !cs)
+	// Regex.Split puts captured groups into the result.
+	if rx == nil || rx.re.NumSubexp() > 0 {
+		return unknown
+	}
+	var out []Value
+	for _, it := range items(l) {
+		s, ok := scalarStr(it)
+		if !ok {
+			return unknown
+		}
+		max := -1
+		if limit > 0 {
+			max = limit - 1
+		}
+		ms, ok := e.matches(rx, s, false, max)
+		if !ok || !e.arrOK(len(out)+len(ms)+1) || !e.elems(len(ms)+1) {
+			return unknown
+		}
+		prev := 0
+		for _, m := range ms {
+			out = append(out, strV(s[prev:m[0]]))
+			prev = m[1]
+		}
+		out = append(out, strV(s[prev:]))
+	}
+	return arrV(out)
+}
