@@ -875,6 +875,12 @@ func hostileProbes() []hostileProbe {
 	// hoisted tokenizes the source again; the word trap makes it do so.
 	ex("nested $( ) in strings", `$x='a'; trap; `+R(`"$(`, 100000)+"1"+R(`)"`, 100000))
 	ex("nested $( ) in a word", `$x='a'; echo `+R(`a$(`, 200000)+"1"+R(`)`, 200000)+`; trap`)
+	// Many hits before the same trivia, or the same unclosed "[".
+	ex("trap in one long comment", `$x='a'; #`+R(`trap #`, 300000))
+	ex("trap before many comments", `$x='a'; #`+R(`trap #`, 1000)+R("\n#", 500000))
+	ex("trap [ in one long comment", `$x='a'; #`+R(`trap [`, 300000))
+	ex("trap [ with closers", `$x='a'; #`+R(`trap [#]]]`, 200000))
+	ex("class names", `$x='a'; #`+R(`class a <#`, 200000))
 	ex("doubled quotes in $( )", `$x="$(`+R(`""a""+`, 100000)+`'b')"; trap`)
 	ex("long word", `$x='a'; echo `+R("a'b'#", 400000)+`; trap`)
 	ex("100,000 statements $a=$a+'x'", "$a=''"+R("; $a=$a+'x'", 100000))
@@ -1701,10 +1707,10 @@ func TestNoFabricationRound2(t *testing.T) {
 		{`$r = ''; 'q' | % { $r = $_.ToUpper() }; $r`, "Q"},
 		// The words in literal text, or inside longer words, are not
 		// keywords.
-		{`$x='a'; $c = 'class Foo {}; trap {}'; $x`, "a"},
-		{`$x='a'; $c = "class $x; tr` + "`" + `ap {} --% using"; $x`, "a"},
-		{"$x='a'; # trap { } class --%\n<# using module m #> $x", "a"},
-		{"$x='a'; $c = @'\ntrap { }\n'@; $d = @\"\nenum E { } $x\n\"@; $x", "a"},
+		{`$x='a'; $c = 'class Foo; trap'; $x`, "a"},
+		{`$x='a'; $c = "class $x; tr` + "`" + `ap --% using"; $x`, "a"},
+		{"$x='a'; # trap ( ) class --%\n<# using modules #> $x", "a"},
+		{"$x='a'; $c = @'\ntrap ()\n'@; $d = @\"\nenum E ( ) $x\n\"@; $x", "a"},
 		{`$classy='a'; $entrap='b'; $classy + $entrap`, "ab"},
 	})
 	// Hoisted statements: a trap, class, enum or using statement anywhere
@@ -1769,6 +1775,31 @@ func TestNoFabricationRound2(t *testing.T) {
 		"$x='a'; nv x 'b' -ea Stop; $x; @\"\na`\n\"@; '\n\"@\ntrap { $script:x='q'; continue }\n#'",
 		"$x='a'; nv x 'b' -ea Stop; $x; @{b#'\n=1}; trap { $script:x='q'; continue } #'",
 		"$x='a'; nv x 'b' -ea Stop; $x; echo '\"$(\"'; \"'\"; '$('#;'\ntrap { $script:x='q'; continue }\n#'",
+		// Ternaries, labels, a quoted --%, surrogate escapes and a bare 0x.
+		"$x='a'; nv x 'b' -ea Stop; $x; $t ? 1\n:2#'\n'a ';trap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; ($t ? 1\n:2#'\n);'a ';trap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; ($t ? 1\n:2)#'\n'a ';trap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; break $a..2#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break 'a'??b#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break 'a'??b#c;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break - 'b'x#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break $a.b`cx#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break 'b'.b{1}x#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break $a::\nbx#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; break 1*2#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; continue 1*2#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; & \"--%\" '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; . '--%' '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; & \u2018--%\u2019 '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; & \u201c--%\u201d '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; & @'\n--%\n'@ '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; & @\"\n--%\n\"@ '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo '--%' '\ntrap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo `u{D83D}#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; echo `u{DFFF}#;trap { $script:x='q'; continue }",
+		"$x='a'; nv x 'b' -ea Stop; $x; 0x#'\n'a ';trap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; 0xl#'\n'a ';trap { $script:x='q'; continue }\n#'",
+		"$x='a'; nv x 'b' -ea Stop; $x; 0xkb#'\n'a ';trap { $script:x='q'; continue }\n#'",
 		// A bare word, a member or a variable name counts too.
 		"$x='a'; $null = 1; $x; Write-Host class",
 		"$x='a'; $null = 1; $x; $o.enum",
@@ -1778,6 +1809,41 @@ func TestNoFabricationRound2(t *testing.T) {
 			t.Errorf("%q: before the hoisted statement, $x = %v %q, want Unknown", src, v.Kind, v.S)
 		}
 	}
+}
+
+// TestHoistInLiteralText: a string or a comment that reads like a trap, a
+// type definition or a using statement counts as one, whatever the
+// tokenizer makes of it; other text that holds the words does not.
+func TestHoistInLiteralText(t *testing.T) {
+	for _, text := range []string{
+		"trap {", "TRAP{", "tr`ap {}", "trap\n\t{", "trap `\n {", "trap<# { #>{", "trap #'\n{", "trap\u00a0{",
+		"trap [int] {", "trap [a.b]{", "trap [ a[b,c] ]\n{", "trap [a[]]{", "trap [a<#]#>] {", "trap [a #]\n]{", "trap [a, b]{",
+		"class a{", "class a {", "CLASS A : B", "class\nFoo\n{", "class <#k#> Foo #:\n:", "cl`ass F`oo {", "class \u00e9 {",
+		"enum a{", "enum E : int {", "enum #k\nE{",
+		"using module m", "using  Namespace a.b", "using`\nassembly a", "using #k\ntype a", "using <##>command c", "u\u017fing module m",
+	} {
+		srcs := []string{"$x='a'; $c=@'\n" + text + "\n'@; $x"}
+		if !strings.Contains(text, "#>") {
+			srcs = append(srcs, "$x='a'; <# "+text+"#>; $x")
+		}
+		if !strings.ContainsAny(text, "'`") {
+			srcs = append(srcs, "$x='a'; $c='"+text+"'; $x", "$x='a'; $c=\""+text+"\"; $x")
+		}
+		checkExecUnknown(t, srcs...)
+	}
+	var folds []strCase
+	for _, text := range []string{
+		"this class is used to trap errors", "the enum: a, b", "trap; class; enum; using", "using the class of", "a class (see below) {",
+		"trap the signal {", "trap [int] overflow", "trap [a, b] and [c] {", "a trap", "using modules", "class='b' {", "class: a", "enum 'E' {", "entrap {", "using",
+	} {
+		folds = append(folds,
+			strCase{"$x='a'; # " + text + "\n$x", "a"},
+			strCase{"$x='a'; <# " + text + "\n#> $x", "a"},
+			strCase{"$x='a'; $c=\"" + text + "\"; $x", "a"},
+			strCase{"$x='a'; $c=@'\n" + text + "\n'@; $x", "a"},
+		)
+	}
+	checkExecStrs(t, folds)
 }
 
 // TestCommandWords: in a command's arguments a word runs through quotes,

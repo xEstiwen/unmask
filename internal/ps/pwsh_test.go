@@ -60,6 +60,10 @@ func TestAgainstPowerShell(t *testing.T) {
 			if !NewEnv(DefaultBudget()).hoisted(want.Src) {
 				t.Errorf("%q: PowerShell sees a trap or type definition, hoisted does not", want.Src)
 			}
+			// It must not take the tokenizer to see it.
+			if found, _ := defined(want.Src, hoistHits(want.Src)); !found {
+				t.Errorf("%q: PowerShell sees a trap or type definition, the raw source does not show it", want.Src)
+			}
 		}
 	}
 	if n < 1000 || hoists < 50 {
