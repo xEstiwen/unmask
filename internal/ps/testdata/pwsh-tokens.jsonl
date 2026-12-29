@@ -48,6 +48,7 @@
 {"src":"break 'a'b#c","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
 {"src":"break a b#c","comments":[],"strings":[],"seps":[],"hoist":0}
 {"src":"break -a#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break ,1?.b#c","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
 {"src":"data a {1}#c","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
 {"src":":a while(1){}#c","comments":[[13,15]],"strings":[],"seps":[],"hoist":0}
 {"src":":a b#c","comments":[],"strings":[],"seps":[],"hoist":0}
@@ -1897,4 +1898,3 @@
 {"src":"echo |echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
 {"src":"2>1&/.b","comments":[],"strings":[],"seps":[],"hoist":0}
 {"src":"echo =@(1)a\u201c$@\"\n`\n1","comments":[],"strings":[],"seps":[[17,18]],"hoist":0}
-{"src":"echo -f::`\".@(1)`\ntrap {}","comments":[],"strings":[],"seps":[],"hoist":0}

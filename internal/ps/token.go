@@ -442,7 +442,7 @@ func (s *scanner) scanValue(i int, r rune) {
 	if len(s.stack) < depth {
 		return
 	}
-	if f := &s.stack[depth-1]; f.mode == modeExpr && s.prevSig.Kind != Operator {
+	if f := &s.stack[depth-1]; f.mode == modeExpr && s.prevSig.Kind != Operator && s.prevSig.Text != "," {
 		f.mode = modeValue
 	}
 }

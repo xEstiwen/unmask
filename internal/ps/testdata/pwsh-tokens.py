@@ -35,7 +35,7 @@ PROBES = [FOLD + s for s in [
     "a :b`'c''#d'", "a -b`'c'#d", "a -b.c#d", "a -b:c#d", "a -b:'c'#d", "a 'b'c#d", "a b c;`-`-% d",
     "a --% b #c;d\n#e", "a --% \"|\" b | c #d", "a -\"-%\" b #c", "a \u2013-% b #c", "a 1,--% b #c",
     ">--% b #c;d", "a >--% b #c;d", "a 2>&1b#c", "a 2>&1#c", "a 7>b#c", "a *>&1 b#c",
-    "break 'a'b#c", "break a b#c", "break -a#c", "data a {1}#c", ":a while(1){}#c", ":a b#c",
+    "break 'a'b#c", "break a b#c", "break -a#c", "break ,1?.b#c", "data a {1}#c", ":a while(1){}#c", ":a b#c",
     "for(;;){}else b#c", "if(1){}\ncatch b#c", "!\u0660#c", "+\u0660a#c",
     "[a,#b]1#c", "[a[b#c]]1#d", "[a[b,\n c]]1#d", "[int][b#c]1#d", "(1) ? 1:2#c", "1?2:3#c", "1+1?2:3#c",
     "!0x1#c", "!1#c", "-join1#c", "-joina#c", "1.::b#c", "].b#c", "$a[$(]b#c)]#d", "a `\n#c",
