@@ -1,0 +1,1900 @@
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a'b'#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[59,62]],"seps":[[6,7],[25,26],[29,30],[41,42],[62,63]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a\"b\"#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[59,62]],"seps":[[6,7],[25,26],[29,30],[41,42],[62,63]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a$b#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[58,61]],"seps":[[6,7],[25,26],[29,30],[40,41],[61,62]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a$(1)#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[60,63]],"seps":[[6,7],[25,26],[29,30],[42,43],[63,64]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo $b#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[57,60]],"seps":[[6,7],[25,26],[29,30],[39,40],[60,61]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo @b#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[57,60]],"seps":[[6,7],[25,26],[29,30],[39,40],[60,61]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo -foo#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[59,62]],"seps":[[6,7],[25,26],[29,30],[41,42],[62,63]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; if(1){} foo#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[61,64]],"seps":[[6,7],[25,26],[29,30],[43,44],[64,65]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a\u0001#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[57,60]],"seps":[[6,7],[25,26],[29,30],[39,40],[60,61]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo \ufeff#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[58,61]],"seps":[[6,7],[25,26],[29,30],[40,41],[61,62]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; /a#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[52,55]],"seps":[[6,7],[25,26],[29,30],[34,35],[55,56]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a<#;trap { $script:x='q'; continue }\n#>","comments":[[73,75]],"strings":[[3,6],[13,16],[57,60]],"seps":[[6,7],[25,26],[29,30],[39,40],[60,61],[72,73]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; 1 > foo#;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,16],[57,60]],"seps":[[6,7],[25,26],[29,30],[39,40],[60,61]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; echo a'b'#; '\nx'; trap { $script:x='q'; continue } #'","comments":[[82,84]],"strings":[[3,6],[13,16],[43,47],[66,69]],"seps":[[6,7],[25,26],[29,30],[41,42],[47,48],[69,70]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; \"$(\"\"#\"\")\"; $null=(1\n); trap { $script:x='q'; continue } #\"","comments":[[88,90]],"strings":[[3,6],[13,16],[31,41],[72,75]],"seps":[[6,7],[25,26],[29,30],[41,42],[51,52],[53,54],[75,76]],"hoist":1}
+{"src":"$x='a'; nv x 'b' -ea Stop; $x; @\"\na`\n\"@; '\n\"@\ntrap { $script:x='q'; continue }\n#'","comments":[[79,81]],"strings":[[3,6],[13,16],[31,45],[63,66]],"seps":[[6,7],[25,26],[29,30],[45,46],[66,67],[78,79]],"hoist":1}
+{"src":"echo a'b'#;$x='z'; $x","comments":[],"strings":[[14,17]],"seps":[[10,11],[17,18]],"hoist":0}
+{"src":"$::#c","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $::#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"\"$env:a:b\"#c","comments":[[10,12]],"strings":[[0,10]],"seps":[],"hoist":0}
+{"src":"$a?b#c","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b=x#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a ${b}=x#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $a.b=1#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $a.b\"c\"#c","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a $?[0]#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)?.b#c","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)?[0]#c","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 'b'.#c\nd#c","comments":[[6,8],[10,12]],"strings":[[2,5]],"seps":[[8,9]],"hoist":0}
+{"src":"a :b`'c''#d'","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b`'c'#d","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b.c#d","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:c#d","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:'c'#d","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a 'b'c#d","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a b c;`-`-% d","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"a --% b #c;d\n#e","comments":[[13,15]],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"a --% \"|\" b | c #d","comments":[[16,18]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -\"-%\" b #c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a \u2013-% b #c","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,--% b #c","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":">--% b #c;d","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a >--% b #c;d","comments":[[9,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1#c","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 7>b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a *>&1 b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break 'a'b#c","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"break a b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break -a#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"data a {1}#c","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":":a while(1){}#c","comments":[[13,15]],"strings":[],"seps":[],"hoist":0}
+{"src":":a b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"for(;;){}else b#c","comments":[],"strings":[],"seps":[[4,5],[5,6]],"hoist":0}
+{"src":"if(1){}\ncatch b#c","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"!\u0660#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"+\u0660a#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[a,#b]1#c","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"[a[b#c]]1#d","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"[a[b,\n c]]1#d","comments":[[11,13]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"[int][b#c]1#d","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1) ? 1:2#c","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"1?2:3#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1+1?2:3#c","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"!0x1#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"!1#c","comments":[[2,4]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join1#c","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"-joina#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1.::b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"].b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$a[$(]b#c)]#d","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a `\n#c","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}else{}b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}.b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a;param(b#c\n)","comments":[],"strings":[],"seps":[[1,2],[11,12]],"hoist":0}
+{"src":"param($a=1#c\n)","comments":[[10,12]],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"if(1){param(b#c\n)}","comments":[],"strings":[],"seps":[[15,16]],"hoist":0}
+{"src":"trap{begin{}$a='b'#c\n}","comments":[],"strings":[],"seps":[[20,21]],"hoist":1}
+{"src":"function a#b {}#c","comments":[[15,17]],"strings":[],"seps":[],"hoist":0}
+{"src":"switch(1){a#b{1}}#c","comments":[[17,19]],"strings":[],"seps":[],"hoist":0}
+{"src":"switch -file a#b {1{}}#c","comments":[[22,24]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)a#b","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$a=if(1){}#c","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"$a=b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return b#c","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"class A{[int]$a=1#c\n}","comments":[[17,19]],"strings":[],"seps":[[19,20]],"hoist":1}
+{"src":"enum E{A#c\n}","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":1}
+{"src":"@'\na'@\n'@#b","comments":[[9,11]],"strings":[[0,9]],"seps":[],"hoist":0}
+{"src":"@\"\n$(1\n)\"@\n\"@#b","comments":[[13,15]],"strings":[[0,13]],"seps":[],"hoist":0}
+{"src":"@\"\na``\n\"@#b","comments":[[9,11]],"strings":[[0,9]],"seps":[],"hoist":0}
+{"src":"@'\r\na\r\n'@#b","comments":[[9,11]],"strings":[[0,9]],"seps":[],"hoist":0}
+{"src":"\"$('\"\"')\"#c","comments":[[9,11]],"strings":[[0,9]],"seps":[],"hoist":0}
+{"src":"\"${\"}\"#c","comments":[[6,8]],"strings":[[0,6]],"seps":[],"hoist":0}
+{"src":"\u201ca\u201d#b","comments":[[7,9]],"strings":[[0,7]],"seps":[],"hoist":0}
+{"src":"\u2018a\u2019#b","comments":[[7,9]],"strings":[[0,7]],"seps":[],"hoist":0}
+{"src":"a\u00a0#b","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a\u0085#b","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a\u200b#b","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a\u2028#b","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"!x#z\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"##z","comments":[[0,3]],"strings":[],"seps":[],"hoist":0}
+{"src":"##z\n","comments":[[0,3]],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"-x#z\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"<x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<x#z\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":">#z","comments":[[1,3]],"strings":[],"seps":[],"hoist":0}
+{"src":">#z\n","comments":[[1,3]],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":">x#z\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"[a]#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"[a]#z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"]#z","comments":[[1,3]],"strings":[],"seps":[],"hoist":0}
+{"src":"]x#z\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"1#z","comments":[[1,3]],"strings":[],"seps":[],"hoist":0}
+{"src":"'q'#z\n","comments":[[3,5]],"strings":[[0,3]],"seps":[[5,6]],"hoist":0}
+{"src":"\"q\"#z\n","comments":[[3,5]],"strings":[[0,3]],"seps":[[5,6]],"hoist":0}
+{"src":"$v#z\n","comments":[[2,4]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"\n#z","comments":[[1,3]],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"\n#z\n","comments":[[1,3]],"strings":[],"seps":[[0,1],[3,4]],"hoist":0}
+{"src":"\nx#z","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"\nx#z\n","comments":[],"strings":[],"seps":[[0,1],[4,5]],"hoist":0}
+{"src":"`\n#z","comments":[[2,4]],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n#z\n","comments":[[2,4]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\nx#z\n","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"<#k#>#z","comments":[[0,5],[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>#z\n","comments":[[0,5],[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"<#k#>x#z","comments":[[0,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>x#z\n","comments":[[0,5]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"(1)#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)#z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"{1}#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"{1}#z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"$(1)#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"&x#z\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":";#z","comments":[[1,3]],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":";#z\n","comments":[[1,3]],"strings":[],"seps":[[0,1],[3,4]],"hoist":0}
+{"src":";x#z","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":";x#z\n","comments":[],"strings":[],"seps":[[0,1],[4,5]],"hoist":0}
+{"src":"@(1)#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"@{}#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"in #z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"in #z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"in x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a !#z\n","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"a ##z\n","comments":[[2,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"a -x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a ]#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a ]#z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"a ]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a ]x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a 'q'#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a 'q'x#z\n","comments":[],"strings":[[2,5]],"seps":[[8,9]],"hoist":0}
+{"src":"a \"q\"#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"q\"x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"q\"x#z\n","comments":[],"strings":[[2,5]],"seps":[[8,9]],"hoist":0}
+{"src":"a \n#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a \nx#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a `\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a <#k#>#z","comments":[[2,7],[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a <#k#>x#z","comments":[[2,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)x#z\n","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a {1}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a {1}x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a {1}x#z\n","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a $(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a &#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a &#z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"a &x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a |x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a |x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a &&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a &&x#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a ;#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a ;x#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a @(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a @{}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a @{}x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a in #z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a in #z\n","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"$x=!x#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"$x=-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=-x#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"$x=<x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=>#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=[a]#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=]#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='q'#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"$x=\"q\"#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"$x=$v#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x= x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x= x#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"$x=\nx#z","comments":[],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"$x=`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=<#k#>x#z","comments":[[3,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x={1}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=$(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=@(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=@{}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=in #z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x=in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(!x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"(-x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"(<x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"(>#z\n)","comments":[[2,4]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"(>x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"([a]#z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"(]#z\n)","comments":[[2,4]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"(]x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"(1#z\n)","comments":[[2,4]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"('q'#z\n)","comments":[[4,6]],"strings":[[1,4]],"seps":[[6,7]],"hoist":0}
+{"src":"(\"q\"#z\n)","comments":[[4,6]],"strings":[[1,4]],"seps":[[6,7]],"hoist":0}
+{"src":"($v#z\n)","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"( x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"(\nx#z\n)","comments":[],"strings":[],"seps":[[1,2],[5,6]],"hoist":0}
+{"src":"(`\nx#z\n)","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"(<#k#>x#z\n)","comments":[[1,6]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"((1)#z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"({1}#z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"($(1)#z\n)","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"(2>x#z\n)","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"(&x#z\n)","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"(@(1)#z\n)","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"(@{}#z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"(in #z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"(in x#z\n)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a (!x#z\n)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a (-x#z\n)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a (<x#z\n)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a (>#z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a ([a]#z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a (]#z\n)","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a ('q'#z\n)","comments":[[6,8]],"strings":[[3,6]],"seps":[[8,9]],"hoist":0}
+{"src":"a (\"q\"#z\n)","comments":[[6,8]],"strings":[[3,6]],"seps":[[8,9]],"hoist":0}
+{"src":"a ($v#z\n)","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a ( x#z\n)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a (\nx#z\n)","comments":[],"strings":[],"seps":[[3,4],[7,8]],"hoist":0}
+{"src":"a (`\nx#z\n)","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a (<#k#>x#z\n)","comments":[[3,8]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"a ((1)#z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a ({1}#z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a ($(1)#z\n)","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a (&x#z\n)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a (@(1)#z\n)","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a (@{}#z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a (in #z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b=!x#z\n}","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b=-x#z\n}","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b=<x#z\n}","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b=>#z\n}","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"@{b=[a]#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"@{b=]#z\n}","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"@{b=1#z\n}","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"@{b='q'#z\n}","comments":[[7,9]],"strings":[[4,7]],"seps":[[9,10]],"hoist":0}
+{"src":"@{b=\"q\"#z\n}","comments":[[7,9]],"strings":[[4,7]],"seps":[[9,10]],"hoist":0}
+{"src":"@{b=$v#z\n}","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b= x#z\n}","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b=\nx#z\n}","comments":[],"strings":[],"seps":[[4,5],[8,9]],"hoist":0}
+{"src":"@{b=`\nx#z\n}","comments":[],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"@{b=<#k#>x#z\n}","comments":[[4,9]],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"@{b=(1)#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"@{b={1}#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"@{b=$(1)#z\n}","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"@{b=&x#z\n}","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"@{b=@(1)#z\n}","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"@{b=@{}#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"@{b=in #z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"@{##z\n}","comments":[[2,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"@{ #z\n}","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"@{\n#z\n}","comments":[[3,5]],"strings":[],"seps":[[2,3],[5,6]],"hoist":0}
+{"src":"@{`\n#z\n}","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"@{<#k#>#z\n}","comments":[[2,7],[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"$a[[a]#z\n]","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$a[1#z\n]","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"$a['q'#z\n]","comments":[[6,8]],"strings":[[3,6]],"seps":[[8,9]],"hoist":0}
+{"src":"$a[\"q\"#z\n]","comments":[[6,8]],"strings":[[3,6]],"seps":[[8,9]],"hoist":0}
+{"src":"$a[$v#z\n]","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"$a[(1)#z\n]","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$a[{1}#z\n]","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$a[$(1)#z\n]","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"$a[@(1)#z\n]","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"$a[@{}#z\n]","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"& !#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"& !#z\n","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"& -x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"& -x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"& <x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"& >#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"& >x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"& ]#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"& ]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"& 'q'#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"& 'q'x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"& \"q\"#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"& \"q\"x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"& `\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"& <#k#>x#z","comments":[[2,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"& (1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"& {1}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"& $(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"& @(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"& @{}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"& in #z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"& in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". !#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". !#z\n","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":". -x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". -x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":". <x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". >#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":". >x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". ]#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":". ]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". 'q'#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":". 'q'x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":". \"q\"#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":". \"q\"x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":". `\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":". <#k#>x#z","comments":[[2,7]],"strings":[],"seps":[],"hoist":0}
+{"src":". (1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":". {1}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":". $(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":". @(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":". @{}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":". in #z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":". in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1|!x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1|-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1|-x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"1|<x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1|>#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"1|>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1|]#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"1|]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1| x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1| x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"1|\nx#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"1|`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1|<#k#>x#z","comments":[[2,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1|&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1||x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1||x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"1|in #z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1|in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + [a]#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + 1#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + 'q'#z","comments":[[7,9]],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"1 + \"q\"#z","comments":[[7,9]],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"1 + $v#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + (1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + {1}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + $(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + 2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + @(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 + @{}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,[a]#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,1#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,'q'#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"1,\"q\"#z","comments":[[5,7]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"1,$v#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,{1}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,$(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1,@(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1,@{}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,!#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,!#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a 1,]#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,'q'x#z","comments":[],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"a 1,\"q\"x#z","comments":[],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"a 1, x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1, x#z\n","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a 1,\nx#z","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a 1,`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,<#k#>x#z","comments":[[4,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,in #z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 1,in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return !x#z\n","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"return ##z","comments":[[7,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"return ##z\n","comments":[[7,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"return -x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return -x#z\n","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"return <x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return >#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"return >x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return [a]#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"return ]#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"return ]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return 1#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"return 'q'#z","comments":[[10,12]],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"return \"q\"#z","comments":[[10,12]],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"return $v#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"return \n#z","comments":[[8,10]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"return \nx#z","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"return `\n#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"return `\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return <#k#>#z","comments":[[7,12],[12,14]],"strings":[],"seps":[],"hoist":0}
+{"src":"return <#k#>x#z","comments":[[7,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"return (1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"return {1}#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"return $(1)#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"return 2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return &x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"return ;#z","comments":[[8,10]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"return ;x#z","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"return @(1)#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"return @{}#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"return in #z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"return in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){!x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){##z\n}","comments":[[6,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"if(1){-x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){<x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){>#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"if(1){>x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){[a]#z\n}","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){]#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"if(1){]x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){1#z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"if(1){'q'#z\n}","comments":[[9,11]],"strings":[[6,9]],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){\"q\"#z\n}","comments":[[9,11]],"strings":[[6,9]],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){$v#z\n}","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){ #z\n}","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"if(1){ x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){\n#z\n}","comments":[[7,9]],"strings":[],"seps":[[6,7],[9,10]],"hoist":0}
+{"src":"if(1){\nx#z\n}","comments":[],"strings":[],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":"if(1){`\n#z\n}","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){`\nx#z\n}","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){<#k#>#z\n}","comments":[[6,11],[11,13]],"strings":[],"seps":[[13,14]],"hoist":0}
+{"src":"if(1){<#k#>x#z\n}","comments":[[6,11]],"strings":[],"seps":[[14,15]],"hoist":0}
+{"src":"if(1){(1)#z\n}","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){{1}#z\n}","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){$(1)#z\n}","comments":[[10,12]],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"if(1){2>x#z\n}","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){&x#z\n}","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){;#z\n}","comments":[[7,9]],"strings":[],"seps":[[6,7],[9,10]],"hoist":0}
+{"src":"if(1){;x#z\n}","comments":[],"strings":[],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":"if(1){@(1)#z\n}","comments":[[10,12]],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"if(1){@{}#z\n}","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){in #z\n}","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){in x#z\n}","comments":[],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"if(1){}-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}-x#z\n","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){}<x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}>#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}[a]#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}]#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}1#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}'q'#z","comments":[[10,12]],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"if(1){}\"q\"#z","comments":[[10,12]],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"if(1){}$v#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){} #z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){} #z\n","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"if(1){} x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){} x#z\n","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"if(1){}\nx#z","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"if(1){}`\n#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}<#k#>#z","comments":[[7,12],[12,14]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}<#k#>x#z","comments":[[7,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}{1}#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}$(1)#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){};#z","comments":[[8,10]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"if(1){};x#z","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"if(1){}@(1)#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}@{}#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}in #z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"if(1){}in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$a.b(##z\n)","comments":[[5,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$a.b([a]#z\n)","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"$a.b(1#z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$a.b('q'#z\n)","comments":[[8,10]],"strings":[[5,8]],"seps":[[10,11]],"hoist":0}
+{"src":"$a.b(\"q\"#z\n)","comments":[[8,10]],"strings":[[5,8]],"seps":[[10,11]],"hoist":0}
+{"src":"$a.b($v#z\n)","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"$a.b( #z\n)","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$a.b(\n#z\n)","comments":[[6,8]],"strings":[],"seps":[[5,6],[8,9]],"hoist":0}
+{"src":"$a.b(`\n#z\n)","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"$a.b(<#k#>#z\n)","comments":[[5,10],[10,12]],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"$a.b((1)#z\n)","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"$a.b({1}#z\n)","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"$a.b($(1)#z\n)","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"$a.b(@(1)#z\n)","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"$a.b(@{}#z\n)","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"a> #z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a> x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a>\nx#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a>(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a>{1}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a>&#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"a>&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a>|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a>&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a>;#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a>;x#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"a>@{}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >!#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >]#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >'q'#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"1 >\"q\"#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"1 > x#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"1 >`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1 ><#k#>x#z","comments":[[3,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >{1}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >$(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >@(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >@{}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 >in #z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:!#z\n","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a -b:]#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:'q'x#z","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a -b:\"q\"#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a -b:\"q\"x#z","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a -b: x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b: x#z\n","comments":[],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a -b:`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:<#k#>x#z","comments":[[5,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:{1}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:$(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:@(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:@{}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:in #z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -b:in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-join [a]#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join 1#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join 'q'#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"-join \"q\"#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"-join $v#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join (1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join {1}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join $(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join 2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-join @(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"-join @{}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"break !x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break !x#z\n","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"break ##z","comments":[[6,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"break ##z\n","comments":[[6,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"break -x#z\n","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"break <x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break >#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"break >x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break [a]#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"break ]#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"break ]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break _#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"break 1#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"break 'q'#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"break \"q\"#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"break \"q\"x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"break $v#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"break \n#z","comments":[[7,9]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"break \nx#z","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"break `\n#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"break `\nx#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"break <#k#>#z","comments":[[6,11],[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"break <#k#>x#z","comments":[[6,11],[12,14]],"strings":[],"seps":[],"hoist":0}
+{"src":"break (1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"break {1}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"break $(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"break 2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break &x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"break ;#z","comments":[[7,9]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"break ;x#z","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"break @(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"break @{}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"break in #z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"data {1}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a \"b\"-x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"-x#z\n","comments":[],"strings":[[2,5]],"seps":[[9,10]],"hoist":0}
+{"src":"a \"b\".x#z","comments":[[7,9]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\">x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"]#z","comments":[[6,8]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"]x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"'q'#z","comments":[[8,10]],"strings":[[2,5],[5,8]],"seps":[],"hoist":0}
+{"src":"a \"b\"'q'x#z","comments":[],"strings":[[2,5],[5,8]],"seps":[],"hoist":0}
+{"src":"a \"b\" #z","comments":[[6,8]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\" #z\n","comments":[[6,8]],"strings":[[2,5]],"seps":[[8,9]],"hoist":0}
+{"src":"a \"b\" x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\" x#z\n","comments":[],"strings":[[2,5]],"seps":[[9,10]],"hoist":0}
+{"src":"a \"b\"\n#z","comments":[[6,8]],"strings":[[2,5]],"seps":[[5,6]],"hoist":0}
+{"src":"a \"b\"\nx#z","comments":[],"strings":[[2,5]],"seps":[[5,6]],"hoist":0}
+{"src":"a \"b\"`\n#z","comments":[[7,9]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"`\nx#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"<#k#>#z","comments":[[5,10],[10,12]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"<#k#>x#z","comments":[[5,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"(1)#z","comments":[[8,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"{1}#z","comments":[[8,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"$(1)#z","comments":[[9,11]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"::x#z","comments":[[8,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"&#z","comments":[[6,8]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"&x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\",x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"|x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"&&x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\";#z","comments":[[6,8]],"strings":[[2,5]],"seps":[[5,6]],"hoist":0}
+{"src":"a \"b\";x#z","comments":[],"strings":[[2,5]],"seps":[[5,6]],"hoist":0}
+{"src":"a \"b\"@(1)#z","comments":[[9,11]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"@{}#z","comments":[[8,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"?.x#z","comments":[[8,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"?[0]#z","comments":[[9,11]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"?[0]x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"in #z","comments":[[8,10]],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a \"b\"in x#z","comments":[],"strings":[[2,5]],"seps":[],"hoist":0}
+{"src":"a $b #z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b #z\n","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a $b x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b x#z\n","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a $b\n#z","comments":[[5,7]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a $b\nx#z","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a $b(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b{1}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b::x#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b&#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b,x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b;#z","comments":[[5,7]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a $b;x#z","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a $b@(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b@{}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b?[0]#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b #z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b\n#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"$b`\n#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b<#k#>#z","comments":[[2,7],[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::x#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b--#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b--#z\n","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"$b&#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b;#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"$b.5#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b+=x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b+=x#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"$b++#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b++#z\n","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a $b.'q'#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a $b.'q'x#z","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a $b.\"q\"#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a $b.\"q\"x#z","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a $b. #z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b. x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.`\nx#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.<#k#>x#z","comments":[[5,10],[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.{1}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.$(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.@(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.@{}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.in #z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(1).x#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(1) #z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1) #z\n","comments":[[4,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"(1)\n#z","comments":[[4,6]],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"(1)\nx#z","comments":[],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"(1)`\n#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)<#k#>#z","comments":[[3,8],[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)::x#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)&#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(1);#z","comments":[[4,6]],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"(1);x#z","comments":[],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"(1).5#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)-x#z\n","comments":[],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a (1)]#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)'q'#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a (1)'q'x#z","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a (1)\"q\"#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a (1)\"q\"x#z","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"a (1) x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1) x#z\n","comments":[],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a (1)`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)<#k#>x#z","comments":[[5,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)$(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1),x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)@(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)@{}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)in #z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a (1)in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c.x#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c=x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c\n#z","comments":[[5,7]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"$b.c\nx#z","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"$b.c`\n#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c<#k#>#z","comments":[[4,9],[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c{1}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c::x#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c--#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c&#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c;#z","comments":[[5,7]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"$b.c.5#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c?.x#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c?[0]#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c+=x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b.c++#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c!#z\n","comments":[],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a $b.c-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c-x#z\n","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"a $b.c]#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c'q'#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a $b.c'q'x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a $b.c\"q\"x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a $b.c`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c<#k#>x#z","comments":[[6,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c$(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c,x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c@(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b.c@{}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]-x#z\n","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"a $b[0].x#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]]#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]'q'#z","comments":[[10,12]],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"a $b[0]'q'x#z","comments":[],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"a $b[0]\"q\"#z","comments":[[10,12]],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"a $b[0]\"q\"x#z","comments":[],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"a $b[0] #z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0] #z\n","comments":[[8,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"a $b[0] x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0] x#z\n","comments":[],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"a $b[0]\n#z","comments":[[8,10]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a $b[0]\nx#z","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a $b[0]`\n#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]`\nx#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]<#k#>#z","comments":[[7,12],[12,14]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]<#k#>x#z","comments":[[7,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0](1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]{1}#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]$(1)#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]::x#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]&#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0],x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0];#z","comments":[[8,10]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a $b[0];x#z","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a $b[0]@(1)#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]@{}#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]?.x#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]?[0]#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]in #z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b[0]in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::[a]#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::1#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::'q'#z","comments":[[7,9]],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"$b::\"q\"#z","comments":[[7,9]],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"$b::$v#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b:: x#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::\nx#z","comments":[[6,8]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"$b::`\nx#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::<#k#>x#z","comments":[[4,9],[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::{1}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::$(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::@(1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::@{}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b::in #z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a $b::'q'x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a $b::\"q\"x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a $b::in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"{}##z","comments":[[2,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"{}.x#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"{}::x#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"{}&#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"{}|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"{}&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"{}.5#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"{}?.x#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"{}?[0]#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a {}!#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a {}]#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a {}]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a {}'q'x#z","comments":[],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"a {}\"q\"x#z","comments":[],"strings":[[4,7]],"seps":[],"hoist":0}
+{"src":"a {},x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a {}in #z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a {}in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[int].x#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]'q'#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"[int]\"q\"#z","comments":[[8,10]],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"[int]$v#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int] #z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]\n#z","comments":[[6,8]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"[int]`\n#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int](1)#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]{1}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]$(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]::x#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]&#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[int];#z","comments":[[6,8]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"[int]@(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]@{}#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int].5#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"[int]?.x#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -5&#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -5,x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -5|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -5&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a -in #z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a -in #z\n","comments":[[6,8]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"-[a]#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"-'q'#z","comments":[[4,6]],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":"-\"q\"#z","comments":[[4,6]],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":"-$v#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"-(1)#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"-{1}#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"-$(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"-@(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"-@{}#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"-in #z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"-in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1 #z","comments":[[2,4]],"strings":[],"seps":[],"hoist":0}
+{"src":"1 #z\n","comments":[[2,4]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"1\n#z","comments":[[2,4]],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"1\nx#z","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"1<#k#>#z","comments":[[1,6],[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1&#z","comments":[[2,4]],"strings":[],"seps":[],"hoist":0}
+{"src":"1&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1;#z","comments":[[2,4]],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"1;x#z","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"1..5#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"a .'q'#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"a .'q'x#z","comments":[],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"a .\"q\"#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"a .\"q\"x#z","comments":[],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"a .$(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":":a #z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":":a #z\n","comments":[[3,5]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":":a x#z\n","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":":a\n#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":":a\nx#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":":a(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":":a{1}#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":":a${v}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":":a${v}x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":":a&#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":":a&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":":a|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":":a&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":":a;#z","comments":[[3,5]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":":a;x#z","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"class A{##z\n}","comments":[[8,11]],"strings":[],"seps":[[11,12]],"hoist":1}
+{"src":"class A{$v#z\n}","comments":[[10,12]],"strings":[],"seps":[[12,13]],"hoist":1}
+{"src":"class A{ #z\n}","comments":[[9,11]],"strings":[],"seps":[[11,12]],"hoist":1}
+{"src":"class A{\n#z\n}","comments":[[9,11]],"strings":[],"seps":[[8,9],[11,12]],"hoist":1}
+{"src":"class A{`\n#z\n}","comments":[[10,12]],"strings":[],"seps":[[12,13]],"hoist":1}
+{"src":"do{}while(1)<x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)>#z","comments":[[13,15]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)[a]#z","comments":[[15,17]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)]#z","comments":[[13,15]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)1#z","comments":[[13,15]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)$v#z","comments":[[14,16]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)in #z","comments":[[15,17]],"strings":[],"seps":[],"hoist":0}
+{"src":"do{}while(1)in x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b=#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b=#z\n","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a @b #z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b #z\n","comments":[[5,7]],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"a @b x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b x#z\n","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"a @b\n#z","comments":[[5,7]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a @b\nx#z","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a @b(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b{1}#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b&#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a @b;#z","comments":[[5,7]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"a @b;x#z","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"$??.x#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"$??[0]#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"a --% &&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1-x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1-x#z\n","comments":[],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"a 2>&1>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1]x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1'q'#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a 2>&1'q'x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a 2>&1\"q\"#z","comments":[[9,11]],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a 2>&1\"q\"x#z","comments":[],"strings":[[6,9]],"seps":[],"hoist":0}
+{"src":"a 2>&1 #z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1 #z\n","comments":[[7,9]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"a 2>&1\n#z","comments":[[7,9]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a 2>&1\nx#z","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a 2>&1`\n#z","comments":[[8,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1<#k#>#z","comments":[[6,11],[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1(1)#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1{1}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1$(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1&#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1|x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1&&x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1;#z","comments":[[7,9]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a 2>&1;x#z","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"a 2>&1@(1)#z","comments":[[10,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"a 2>&1@{}#z","comments":[[9,11]],"strings":[],"seps":[],"hoist":0}
+{"src":"![a]#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"!'q'#z","comments":[[4,6]],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":"!\"q\"#z","comments":[[4,6]],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":"!$v#z","comments":[[3,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"!(1)#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"!{1}#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"!$(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"!2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"!@(1)#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"!@{}#z","comments":[[4,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b?.[a]#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b?.$v#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b?. x#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"$b?.\nx#z","comments":[[6,8]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"$b?.2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$b?..5#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"'b'.x#z","comments":[[5,7]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'>x#z","comments":[],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b' #z","comments":[[4,6]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b' #z\n","comments":[[4,6]],"strings":[[0,3]],"seps":[[6,7]],"hoist":0}
+{"src":"'b'\n#z","comments":[[4,6]],"strings":[[0,3]],"seps":[[3,4]],"hoist":0}
+{"src":"'b'\nx#z","comments":[],"strings":[[0,3]],"seps":[[3,4]],"hoist":0}
+{"src":"'b'`\n#z","comments":[[5,7]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'<#k#>#z","comments":[[3,8],[8,10]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'::x#z","comments":[[6,8]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'&#z","comments":[[4,6]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'&x#z","comments":[],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'|x#z","comments":[],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'&&x#z","comments":[],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b';#z","comments":[[4,6]],"strings":[[0,3]],"seps":[[3,4]],"hoist":0}
+{"src":"'b';x#z","comments":[],"strings":[[0,3]],"seps":[[3,4]],"hoist":0}
+{"src":"'b'.5#z","comments":[[5,7]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'?.x#z","comments":[[6,8]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"'b'?[0]#z","comments":[[7,9]],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"process {1}#z","comments":[[11,13]],"strings":[],"seps":[],"hoist":0}
+{"src":"${b}?.5#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..[a]#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..'q'#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"1..\"q\"#z","comments":[[6,8]],"strings":[[3,6]],"seps":[],"hoist":0}
+{"src":"1..$v#z","comments":[[5,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..(1)#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..{1}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..$(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..2>x#z","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1..@(1)#z","comments":[[7,9]],"strings":[],"seps":[],"hoist":0}
+{"src":"1..@{}#z","comments":[[6,8]],"strings":[],"seps":[],"hoist":0}
+{"src":"<\u2018q\u2019!-a ","comments":[],"strings":[[1,8]],"seps":[],"hoist":0}
+{"src":"<\u2018q\u2019!-a ;trap { $script:x='q'; continue }","comments":[],"strings":[[1,8],[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"echo trap {}&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo trap {}&;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":";-a 1","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":";-a 1;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[0,1],[5,6],[26,27]],"hoist":1}
+{"src":"in \ufeff$?::%_\"q\"/;trap { $script:x='q'; continue }","comments":[],"strings":[[34,37]],"seps":[[16,17],[37,38]],"hoist":1}
+{"src":"::trap {}$?b ?`\n`\"?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"::trap {}$?b ?`\n`\"?;trap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"$x='a'; `\"^<#if2><#-f::","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"-a /$?`\"${v}--'q';trap { $script:x='q'; continue }","comments":[],"strings":[[35,38]],"seps":[[17,18],[38,39]],"hoist":1}
+{"src":"`@{}/a;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"\ntrap { $script:x='q'; continue }?","comments":[],"strings":[[18,21]],"seps":[[0,1],[21,22]],"hoist":1}
+{"src":"\n#'\u201c\\\u2013\r\n\u2018q\u2019","comments":[[1,10]],"strings":[[12,19]],"seps":[[0,1],[10,12]],"hoist":0}
+{"src":"\n#'\u201c\\\u2013\r\n\u2018q\u2019;trap { $script:x='q'; continue }","comments":[[1,10]],"strings":[[12,19],[37,40]],"seps":[[0,1],[10,12],[19,20],[40,41]],"hoist":1}
+{"src":"$x='a'; ??>$(1)trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35]],"seps":[[6,7],[35,36]],"hoist":0}
+{"src":"$x='a'; ??>$(1)trap { $script:x='q'; continue };trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35],[65,68]],"seps":[[6,7],[35,36],[47,48],[68,69]],"hoist":1}
+{"src":"echo  $(1)@(1)!-?b \u2018q\u2019","comments":[],"strings":[[19,26]],"seps":[],"hoist":0}
+{"src":"echo  $(1)@(1)!-?b \u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[19,26],[44,47]],"seps":[[26,27],[47,48]],"hoist":1}
+{"src":"$x='a'; \n#\".5\t","comments":[[9,14]],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"$x='a'; #>,=%trap { $script:x='q'; continue }\"","comments":[[8,46]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; footrap {}!<#k#>#@{}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"&>:!if@{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; -a :.echo 1kb","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -a :.echo 1kb;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[39,42]],"seps":[[6,7],[21,22],[42,43]],"hoist":1}
+{"src":"$x='a'; in ??-trap { $script:x='q'; continue }$]-++[a]","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[34,35]],"hoist":0}
+{"src":"\n'@.b=:'\n#\"@(1)","comments":[[9,15]],"strings":[[1,8]],"seps":[[0,1],[8,9]],"hoist":0}
+{"src":"b --%`\n$v>(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"b --%`\n$v>(1);trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":"2>echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"2>echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[25,28]],"seps":[[7,8],[28,29]],"hoist":1}
+{"src":"echo +=*@{}>?\u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[38,41]],"seps":[[20,21],[41,42]],"hoist":1}
+{"src":"echo -a ::@{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ?.]''1\n#'","comments":[[15,17]],"strings":[[3,6]],"seps":[[6,7],[14,15]],"hoist":0}
+{"src":"1a{1}b -f\r\n.b!","comments":[],"strings":[],"seps":[[9,11]],"hoist":0}
+{"src":"1a{1}b -f\r\n.b!;trap { $script:x='q'; continue }","comments":[],"strings":[[32,35]],"seps":[[9,11],[14,15],[35,36]],"hoist":1}
+{"src":"echo \u2013=\ufeff\n#')\"echo ${v}\n#'","comments":[[13,26],[27,29]],"strings":[],"seps":[[12,13],[26,27]],"hoist":0}
+{"src":"$x='a'; <#`\nin if..!\"}<#k#>;trap { $script:x='q'; continue }","comments":[[8,27]],"strings":[[3,6],[45,48]],"seps":[[6,7],[27,28],[48,49]],"hoist":1}
+{"src":"echo trap { $script:x='q'; continue };.b')';trap { $script:x='q'; continue }","comments":[],"strings":[[22,25],[61,64]],"seps":[[25,26],[37,38],[43,44],[64,65]],"hoist":1}
+{"src":"echo @\"\n?:\n\"@","comments":[],"strings":[[5,13]],"seps":[],"hoist":0}
+{"src":"echo @\"\n?:\n\"@;trap { $script:x='q'; continue }","comments":[],"strings":[[5,13],[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":"1kb.\"\"&$v&&+=@{}'q'","comments":[],"strings":[[4,6],[16,19]],"seps":[],"hoist":0}
+{"src":"1kb.\"\"&$v&&+=@{}'q';trap { $script:x='q'; continue }","comments":[],"strings":[[4,6],[16,19],[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"echo .5 -f-a -=\u2018q\u2019","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>^++;trap { $script:x='q'; continue }","comments":[[0,5]],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"echo $v_","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo $v_;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"in \u2018q\u2019#'q'`,","comments":[[10,16]],"strings":[[3,10]],"seps":[],"hoist":0}
+{"src":"$x='a'; &if'q'","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; &if'q';trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35]],"seps":[[6,7],[14,15],[35,36]],"hoist":1}
+{"src":"echo 1\r\n?[0]@(1)\n#\".5${v}\n#'if","comments":[[17,25],[26,30]],"strings":[],"seps":[[6,8],[16,17],[25,26]],"hoist":0}
+{"src":"echo echo !.5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; \u2019%\n#'","comments":[],"strings":[[3,6],[8,15]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; foo<#k#>??@{},]--","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; foo<#k#>??@{},]--;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[43,46]],"seps":[[6,7],[25,26],[46,47]],"hoist":1}
+{"src":"$x='a'; \t..\\{1}\"q\"$?<","comments":[],"strings":[[3,6],[15,18]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; \t..\\{1}\"q\"$?<;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[15,18],[39,42]],"seps":[[6,7],[21,22],[42,43]],"hoist":1}
+{"src":"trap {}@(1)::echo ","comments":[],"strings":[],"seps":[],"hoist":1}
+{"src":"trap {}@(1)::echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[36,39]],"seps":[[18,19],[39,40]],"hoist":2}
+{"src":"$x='a'; \t%","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; \t%;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[28,31]],"seps":[[6,7],[10,11],[31,32]],"hoist":1}
+{"src":"echo =--0x1`\n#echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"$x='a'; trap {}?[0]\u2018q\u2019a|if","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":1}
+{"src":"$x='a'; trap {}?[0]\u2018q\u2019a|if;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[48,51]],"seps":[[6,7],[30,31],[51,52]],"hoist":2}
+{"src":"\r\n:in \n#\"{-++","comments":[[7,13]],"strings":[],"seps":[[0,2],[6,7]],"hoist":0}
+{"src":"$x='a'; a0x1;","comments":[],"strings":[[3,6]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"$x='a'; a0x1;;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[12,13],[13,14],[34,35]],"hoist":1}
+{"src":"$x='a'; =>.`footrap { $script:x='q'; continue }in ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35],[68,71]],"seps":[[6,7],[35,36],[50,51],[71,72]],"hoist":1}
+{"src":"echo +!;'q'","comments":[],"strings":[[8,11]],"seps":[[7,8]],"hoist":0}
+{"src":"echo +!;'q';trap { $script:x='q'; continue }","comments":[],"strings":[[8,11],[29,32]],"seps":[[7,8],[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; ?? --\n.5trap { $script:x='q'; continue }-~-f","comments":[],"strings":[[3,6],[33,36]],"seps":[[6,7],[13,14],[36,37]],"hoist":0}
+{"src":"(1)&<''","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"(1)&<'';trap { $script:x='q'; continue }","comments":[],"strings":[[5,7],[25,28]],"seps":[[7,8],[28,29]],"hoist":1}
+{"src":"echo $@{}\"\"`\"--%@(1)+\\","comments":[],"strings":[[9,11]],"seps":[],"hoist":0}
+{"src":"echo $@{}\"\"`\"--%@(1)+\\;trap { $script:x='q'; continue }","comments":[],"strings":[[9,11],[40,43]],"seps":[[22,23],[43,44]],"hoist":1}
+{"src":"$x='a'; ~b --@-f--@{}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo \u2018q\u2019@{}+=+=","comments":[],"strings":[[5,12]],"seps":[],"hoist":0}
+{"src":"{1}`\n","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"{1}`\n;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"]\\@\"\n\"\"\u201ctrap {}*","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo .bin \"q\".foo","comments":[],"strings":[[10,13]],"seps":[],"hoist":0}
+{"src":"echo .bin \"q\".foo;trap { $script:x='q'; continue }","comments":[],"strings":[[10,13],[35,38]],"seps":[[17,18],[38,39]],"hoist":1}
+{"src":"$x='a'; ?.\t;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"{1};\n#\"-fif\"q\"&`\"foo","comments":[[5,20]],"strings":[],"seps":[[3,4],[4,5]],"hoist":0}
+{"src":"echo in echo _2>`_.b","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; _b ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; _b ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; \n_(1)","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"`\"]echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"-a  !><\r\n::;#","comments":[[12,13]],"strings":[],"seps":[[7,9],[11,12]],"hoist":0}
+{"src":"echo 1+echo \u2018q\u2019","comments":[],"strings":[[12,19]],"seps":[],"hoist":0}
+{"src":"{1}\n#'0x1@\"\n*","comments":[[4,11]],"strings":[],"seps":[[3,4],[11,12]],"hoist":0}
+{"src":"{1}\n#'0x1@\"\n*;trap { $script:x='q'; continue }","comments":[[4,11]],"strings":[[31,34]],"seps":[[3,4],[11,12],[13,14],[34,35]],"hoist":1}
+{"src":"echo `1\t@(1);","comments":[],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"echo `1\t@(1);;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[12,13],[13,14],[34,35]],"hoist":1}
+{"src":"$x='a'; -f.b","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -f.b;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[12,13],[33,34]],"hoist":1}
+{"src":"echo %%?b 2>=in 1kb","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n::]$v><#k#>;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":"$x='a'; #<#\r\n#++\n#'+\u2013","comments":[[8,11],[13,16],[17,23]],"strings":[[3,6]],"seps":[[6,7],[11,13],[16,17]],"hoist":0}
+{"src":"echo $&& trap {}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; \u0001@(1)#","comments":[[13,14]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }trap { $script:x='q'; continue }","comments":[],"strings":[[22,25],[54,57]],"seps":[[25,26],[57,58]],"hoist":0}
+{"src":"\":@\"\n-a #{1}","comments":[[8,12]],"strings":[[0,4]],"seps":[[4,5]],"hoist":0}
+{"src":"&2>","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"&2>;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"*@{}1","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"*@{}1;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"$x='a'; \r\n`\"#++#>..@(1)trap {}\ufeff","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,10]],"hoist":0}
+{"src":"\r\n{1}","comments":[],"strings":[],"seps":[[0,2]],"hoist":0}
+{"src":".becho ..$(1)&&<","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":".becho ..$(1)&&<;trap { $script:x='q'; continue }","comments":[],"strings":[[34,37]],"seps":[[16,17],[37,38]],"hoist":1}
+{"src":"echo @{}.b-?[0]","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }<#k#>echo ","comments":[[37,42]],"strings":[[22,25]],"seps":[[25,26]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }<#k#>echo ;trap { $script:x='q'; continue }","comments":[[37,42]],"strings":[[22,25],[65,68]],"seps":[[25,26],[47,48],[68,69]],"hoist":1}
+{"src":"echo b \r\n%..\n#'$(1)","comments":[[13,19]],"strings":[],"seps":[[7,9],[12,13]],"hoist":0}
+{"src":"echo @(1)>!$\u2018q\u2019.btrap { $script:x='q'; continue }$(1)","comments":[],"strings":[[38,41]],"seps":[[41,42]],"hoist":0}
+{"src":"$x='a'; b `\",''?.\n\"@\n#\"","comments":[],"strings":[[3,6],[13,15],[18,23]],"seps":[[6,7],[17,18]],"hoist":0}
+{"src":"$x='a'; b `\",''?.\n\"@\n#\";trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,15],[18,23],[41,44]],"seps":[[6,7],[17,18],[23,24],[44,45]],"hoist":1}
+{"src":"\u0001*1kb?[0]echo \u0001&\n..","comments":[],"strings":[],"seps":[[16,17]],"hoist":0}
+{"src":"\u0001*1kb?[0]echo \u0001&\n..;trap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[16,17],[19,20],[40,41]],"hoist":1}
+{"src":"$x='a'; ~/:b &&_ ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; ~/:b &&_ ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[35,38]],"seps":[[6,7],[17,18],[38,39]],"hoist":1}
+{"src":"0x1<#k#>;trap { $script:x='q'; continue }","comments":[[3,8]],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"<\u2013echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<\u2013echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"echo @{}if_1kb~\n;trap { $script:x='q'; continue }","comments":[],"strings":[[34,37]],"seps":[[15,16],[16,17],[37,38]],"hoist":1}
+{"src":"echo \n'@'&&\ufeff++trap { $script:x='q'; continue }b ","comments":[],"strings":[[6,9],[33,36]],"seps":[[5,6],[36,37]],"hoist":0}
+{"src":"echo \n'@'&&\ufeff++trap { $script:x='q'; continue }b ;trap { $script:x='q'; continue }","comments":[],"strings":[[6,9],[33,36],[68,71]],"seps":[[5,6],[36,37],[50,51],[71,72]],"hoist":1}
+{"src":"??_\u2013<''&&::","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"??_\u2013<''&&::;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":"echo `\"|\u0001;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"$x='a'; *\n#>\"\"\\=","comments":[[10,16]],"strings":[[3,6]],"seps":[[6,7],[9,10]],"hoist":0}
+{"src":"echo ''`\";trap { $script:x='q'; continue }","comments":[],"strings":[[5,7],[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"echo `\n1kb`\n^@(1)??\"q\"\"\"","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ^ a\"q\"b ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"$x='a'; \r\n/echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[34,37]],"seps":[[6,7],[8,10],[16,17],[37,38]],"hoist":1}
+{"src":"echo ''\n.b","comments":[],"strings":[[5,7]],"seps":[[7,8]],"hoist":0}
+{"src":"$x='a'; ?[0]&&<","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":":.5&`;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[26,27]],"hoist":0}
+{"src":"$x='a'; ''&@{}\n#';.5trap {}","comments":[[15,27]],"strings":[[3,6],[8,10]],"seps":[[6,7],[14,15]],"hoist":0}
+{"src":"&$(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"+@(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; @(1)\r\n''","comments":[],"strings":[[3,6],[14,16]],"seps":[[6,7],[12,14]],"hoist":0}
+{"src":"$x='a'; ~\n@{}#>$($(1)@{}foo","comments":[[13,27]],"strings":[[3,6]],"seps":[[6,7],[9,10]],"hoist":0}
+{"src":"*\n=@{}&\u0001#/","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"..\n#\"::echo _\t?[0]","comments":[[3,18]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"echo ?[0].b$(1)\necho \n#\")","comments":[[22,25]],"strings":[],"seps":[[15,16],[21,22]],"hoist":0}
+{"src":"echo -a ]0x1 +=","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo -a ]0x1 +=;trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[15,16],[36,37]],"hoist":1}
+{"src":"\r\n2>\"\"","comments":[],"strings":[[4,6]],"seps":[[0,2]],"hoist":0}
+{"src":"\r\n2>\"\";trap { $script:x='q'; continue }","comments":[],"strings":[[4,6],[24,27]],"seps":[[0,2],[6,7],[27,28]],"hoist":1}
+{"src":"\n::","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"??{1}2>::/#>","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo &\u0001@{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"#>+=@\"\n&$?::","comments":[[0,6]],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"\n+=-a _]\ufeff\n#\"","comments":[[12,14]],"strings":[],"seps":[[0,1],[11,12]],"hoist":0}
+{"src":"1.5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#><#k#>\u0001in `\n.5","comments":[[0,5],[5,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#><#k#>\u0001in `\n.5;trap { $script:x='q'; continue }","comments":[[0,5],[5,10]],"strings":[[36,39]],"seps":[[18,19],[39,40]],"hoist":1}
+{"src":"$x='a'; \t1kb","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; \t1kb;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[12,13],[33,34]],"hoist":1}
+{"src":"echo (1)@{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo (1)@{};trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"echo 2>echo `;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[34,35]],"hoist":0}
+{"src":"in trap {}>-a \t;trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[15,16],[36,37]],"hoist":1}
+{"src":"\u0001+;a\t {1}","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":";trap {}%$?>''","comments":[],"strings":[],"seps":[[0,1]],"hoist":1}
+{"src":"echo `\n\"q\"_\u2018q\u2019","comments":[],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"=&&%_\n/","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"=&&%_\n/;trap { $script:x='q'; continue }","comments":[],"strings":[[25,28]],"seps":[[5,6],[7,8],[28,29]],"hoist":1}
+{"src":"1$vfoo<#{1}+;","comments":[],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"1$vfoo<#{1}+;;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[12,13],[13,14],[34,35]],"hoist":1}
+{"src":"trap {}0x1@'\n'-a -a ","comments":[],"strings":[],"seps":[],"hoist":1}
+{"src":"trap {}0x1@'\n'-a -a ;trap { $script:x='q'; continue }","comments":[],"strings":[[38,41]],"seps":[[20,21],[41,42]],"hoist":2}
+{"src":"$x='a'; `\nb ?\"q\"--%\n#'\u2013&&","comments":[[20,27]],"strings":[[3,6]],"seps":[[6,7],[19,20]],"hoist":0}
+{"src":".5[a]?[0]@'\n@'\n1","comments":[],"strings":[],"seps":[[14,15]],"hoist":0}
+{"src":".5[a]?[0]@'\n@'\n1;trap { $script:x='q'; continue }","comments":[],"strings":[[34,37]],"seps":[[14,15],[16,17],[37,38]],"hoist":1}
+{"src":"in .5'<#k#>\n#'+=]echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[40,43]],"seps":[[22,23],[43,44]],"hoist":1}
+{"src":"?@'\n$v\\trap {} ${@'\n%","comments":[],"strings":[],"seps":[[19,20]],"hoist":0}
+{"src":"?@'\n$v\\trap {} ${@'\n%;trap { $script:x='q'; continue }","comments":[],"strings":[[39,42]],"seps":[[19,20],[21,22],[42,43]],"hoist":1}
+{"src":"echo [a]+echo ::=`;trap { $script:x='q'; continue }","comments":[],"strings":[[36,39]],"seps":[[39,40]],"hoist":0}
+{"src":"$v=[a];foo","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"$v=[a];foo;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[6,7],[10,11],[31,32]],"hoist":1}
+{"src":"\ufeff&;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[4,5],[25,26]],"hoist":1}
+{"src":"$x='a'; \ufeff&","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; echo \u2019#in ),@\u2019","comments":[],"strings":[[3,6],[13,26]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; echo \u2019#in ),@\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[13,26],[44,47]],"seps":[[6,7],[26,27],[47,48]],"hoist":1}
+{"src":"$x='a'; in 1\r\n??","comments":[],"strings":[[3,6]],"seps":[[6,7],[12,14]],"hoist":0}
+{"src":"$x='a'; ;.\u2013","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"$x='a'; ?[0] 1kbifb --%$?","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"\u2019?\r\n--%'","comments":[],"strings":[[0,10]],"seps":[],"hoist":0}
+{"src":";%\n@{}","comments":[],"strings":[],"seps":[[0,1],[2,3]],"hoist":0}
+{"src":"echo @1kb","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo @1kb;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":" echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; `\n\ufeff","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":":echo {1}a\u2018q\u2019","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"ifb -a echo ^%","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"::in ''<#k#>:$?<#","comments":[[7,12]],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"\"q\"\n#'@\"\n;trap { $script:x='q'; continue }","comments":[[4,8]],"strings":[[0,3],[27,30]],"seps":[[3,4],[8,9],[9,10],[30,31]],"hoist":1}
+{"src":"$x='a'; echo \r\ntrap {}","comments":[],"strings":[[3,6]],"seps":[[6,7],[13,15]],"hoist":1}
+{"src":"$x='a'; \"q\".5#>?[0]","comments":[[13,19]],"strings":[[3,6],[8,11]],"seps":[[6,7]],"hoist":0}
+{"src":"echo b -a \ufeff$?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; foo\t?<#k#>.b\t@{}a","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; foo\t?<#k#>.b\t@{}a;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[43,46]],"seps":[[6,7],[25,26],[46,47]],"hoist":1}
+{"src":"echo ]trap {}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"#(1foo_`\n`;trap { $script:x='q'; continue }","comments":[[0,8]],"strings":[[28,31]],"seps":[[8,9],[31,32]],"hoist":0}
+{"src":"foo&&\\;","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"echo if0x1\n#\"$?{","comments":[[11,16]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":",\"q\"","comments":[],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":",\"q\";trap { $script:x='q'; continue }","comments":[],"strings":[[1,4],[22,25]],"seps":[[4,5],[25,26]],"hoist":1}
+{"src":"echo :.5@(1)~,+;","comments":[],"strings":[],"seps":[[15,16]],"hoist":0}
+{"src":"-a .5+= \\>\n#\"$?\ufeff","comments":[[11,18]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"<$(1)\n#'","comments":[[6,8]],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"echo ''\u2013#in echo .","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"-f ;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"echo foo^\n#\"\u2019+%@\"\n$v","comments":[[10,19]],"strings":[],"seps":[[9,10],[19,20]],"hoist":0}
+{"src":"echo foo^\n#\"\u2019+%@\"\n$v;trap { $script:x='q'; continue }","comments":[[10,19]],"strings":[[40,43]],"seps":[[9,10],[19,20],[22,23],[43,44]],"hoist":1}
+{"src":"::\n","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"::\n;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[2,3],[3,4],[24,25]],"hoist":1}
+{"src":";\r\n?[0]#''''trap { $script:x='q'; continue }b ","comments":[],"strings":[[29,32]],"seps":[[0,1],[1,3],[32,33]],"hoist":0}
+{"src":"+=..<#2>b [a](1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"]??-f{1}ifif","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo ]> \"\"/$?`1trap { $script:x='q'; continue }","comments":[],"strings":[[8,10],[32,35]],"seps":[[35,36]],"hoist":0}
+{"src":"echo <#k#>in !\r\na0x1\u2018q\u2019","comments":[[5,10]],"strings":[],"seps":[[14,16]],"hoist":0}
+{"src":"$x='a'; ]_<#k#>\u2013","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; ]_<#k#>\u2013;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[36,39]],"seps":[[6,7],[18,19],[39,40]],"hoist":1}
+{"src":"echo \u2019echo \u2018q\u2019@'\nin ","comments":[],"strings":[[5,16]],"seps":[[22,23]],"hoist":0}
+{"src":"echo \u2019echo \u2018q\u2019@'\nin ;trap { $script:x='q'; continue }","comments":[],"strings":[[5,16],[44,47]],"seps":[[22,23],[26,27],[47,48]],"hoist":1}
+{"src":"echo \u2018q\u2019\ufeff^(1)","comments":[],"strings":[[5,12]],"seps":[],"hoist":0}
+{"src":"$x='a'; $v=..","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; $v=..;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[13,14],[34,35]],"hoist":1}
+{"src":"echo ?[0]|\t\u0001\ufeff","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo ?[0]|\t\u0001\ufeff;trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[15,16],[36,37]],"hoist":1}
+{"src":"$x='a'; trap {}>\ufeff\"\"2>&&\"\"","comments":[],"strings":[[3,6],[25,27]],"seps":[[6,7]],"hoist":1}
+{"src":"$x='a'; trap {}>\ufeff\"\"2>&&\"\";trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[25,27],[45,48]],"seps":[[6,7],[27,28],[48,49]],"hoist":2}
+{"src":"$x='a'; (1)<#k#>&`\"","comments":[[11,16]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo <#k#>%$?1<#k#>trap { $script:x='q'; continue }_","comments":[[5,10]],"strings":[[36,39]],"seps":[[39,40]],"hoist":0}
+{"src":"$x='a'; @\"\n$?+=`\"q\"(1)$(1)\n\"@","comments":[],"strings":[[3,6],[8,29]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; @\"\n$?+=`\"q\"(1)$(1)\n\"@;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[8,29],[47,50]],"seps":[[6,7],[29,30],[50,51]],"hoist":1}
+{"src":"$x='a'; b ]\u2013--%^;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[36,39]],"seps":[[6,7],[18,19],[39,40]],"hoist":1}
+{"src":"$x='a'; <#k#>-a .2>$?$(1)(1)","comments":[[8,13]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":",\n{1}","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"\u0001 \n#\"{''-","comments":[[3,9]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"echo %\n<\"q\"`<#k#>@(1)","comments":[],"strings":[[8,11]],"seps":[[6,7]],"hoist":0}
+{"src":"echo !.$?\r\n$?.5","comments":[],"strings":[],"seps":[[9,11]],"hoist":0}
+{"src":"echo !.$?\r\n$?.5;trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[9,11],[15,16],[36,37]],"hoist":1}
+{"src":"]-a ${v}&%`\"\u2018q\u2019trap { $script:x='q'; continue }","comments":[],"strings":[[36,39]],"seps":[[39,40]],"hoist":0}
+{"src":"echo ?[0]\u2018q\u2019;echo --","comments":[],"strings":[],"seps":[[16,17]],"hoist":0}
+{"src":"echo ?[0]\u2018q\u2019;echo --;trap { $script:x='q'; continue }","comments":[],"strings":[[42,45]],"seps":[[16,17],[24,25],[45,46]],"hoist":1}
+{"src":"$x='a'; -a $?","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -a $?;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[13,14],[34,35]],"hoist":1}
+{"src":"echo -<#k#>trap {}::'',0x1","comments":[],"strings":[[20,22]],"seps":[],"hoist":0}
+{"src":"echo -<#k#>trap {}::'',0x1;trap { $script:x='q'; continue }","comments":[],"strings":[[20,22],[44,47]],"seps":[[26,27],[47,48]],"hoist":1}
+{"src":"echo \"q\"-f-f;trap { $script:x='q'; continue }","comments":[],"strings":[[5,8],[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"<:>_;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[4,5],[25,26]],"hoist":1}
+{"src":"echo \u2018q\u2019echo :b ~+=$","comments":[],"strings":[[5,12]],"seps":[],"hoist":0}
+{"src":"$x='a'; 1kbecho $v?[0]echo ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; 1kbecho $v?[0]echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[45,48]],"seps":[[6,7],[27,28],[48,49]],"hoist":1}
+{"src":"echo $&&[a]","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo $&&[a];trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"`*@{}-a in ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`*@{}-a in ;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"echo '',`\n_-${v}","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"$x='a'; '' \r\n]?[0]%","comments":[],"strings":[[3,6],[8,10]],"seps":[[6,7],[11,13]],"hoist":0}
+{"src":".%&%`\n!b -.","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \"\"\r\n","comments":[],"strings":[[5,7]],"seps":[[7,9]],"hoist":0}
+{"src":"echo \"\"\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[5,7],[27,30]],"seps":[[7,9],[9,10],[30,31]],"hoist":1}
+{"src":">\n\n#'","comments":[[3,5]],"strings":[],"seps":[[1,2],[2,3]],"hoist":0}
+{"src":"$x='a'; ~0x1@{}<#k#>;trap { $script:x='q'; continue }","comments":[[15,20]],"strings":[[3,6],[38,41]],"seps":[[6,7],[20,21],[41,42]],"hoist":1}
+{"src":"$x='a'; ..echo echo -ffoo].b","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo {1}b \r\n..--%","comments":[],"strings":[],"seps":[[10,12]],"hoist":0}
+{"src":"$x='a'; ?.?.<#k#>(1)''\n#\"$?|\n","comments":[[23,28]],"strings":[[3,6],[20,22]],"seps":[[6,7],[22,23],[28,29]],"hoist":0}
+{"src":"echo @(1)-(1)\t","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo @(1)-(1)\t;trap { $script:x='q'; continue }","comments":[],"strings":[[32,35]],"seps":[[14,15],[35,36]],"hoist":1}
+{"src":"-a \n#\"=0x1\\\u2013''{if","comments":[[4,19]],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"$x='a'; echo $(1)#","comments":[[17,18]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"b \\\"q\"--%&&2>++","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n`\n\\echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n`\n\\echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"echo echo &","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo echo &;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":">''`\"","comments":[],"strings":[[1,3]],"seps":[],"hoist":0}
+{"src":"echo \n\u2013+${v}??0x1\r\n\n#\"","comments":[[22,24]],"strings":[],"seps":[[5,6],[19,21],[21,22]],"hoist":0}
+{"src":"*echo \"q\"''","comments":[],"strings":[[6,9],[9,11]],"seps":[],"hoist":0}
+{"src":"*echo \"q\"'';trap { $script:x='q'; continue }","comments":[],"strings":[[6,9],[9,11],[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"a\n#\"+=!1kb","comments":[[2,10]],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"[a]\t\n#\"echo trap { $script:x='q'; continue }@\t.b","comments":[[5,48]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"echo echo \"q\"@^^!?.*","comments":[],"strings":[[10,13]],"seps":[],"hoist":0}
+{"src":"echo .5!echo @(1)-f;trap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"echo \u0001@(1)!-a echo ]","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; -f&","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -f&;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"echo @(1)&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo @(1)&;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"\"\"2>-a #>1kb$v","comments":[[7,14]],"strings":[[0,2]],"seps":[],"hoist":0}
+{"src":".~'q'trap { $script:x='q'; continue }_\n#'\n#\":&","comments":[[39,41],[42,46]],"strings":[[22,25]],"seps":[[25,26],[38,39],[41,42]],"hoist":0}
+{"src":"echo 2>\u2018q\u2019","comments":[],"strings":[[7,14]],"seps":[],"hoist":0}
+{"src":"echo 2>\u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[7,14],[32,35]],"seps":[[14,15],[35,36]],"hoist":1}
+{"src":"echo ;\"\"","comments":[],"strings":[[6,8]],"seps":[[5,6]],"hoist":0}
+{"src":"echo ;\"\";trap { $script:x='q'; continue }","comments":[],"strings":[[6,8],[26,29]],"seps":[[5,6],[8,9],[29,30]],"hoist":1}
+{"src":"echo `\n\u2019,`\n''%@'\n","comments":[],"strings":[[7,18]],"seps":[[18,19]],"hoist":0}
+{"src":"echo `\n\u2019,`\n''%@'\n;trap { $script:x='q'; continue }","comments":[],"strings":[[7,18],[37,40]],"seps":[[18,19],[19,20],[40,41]],"hoist":1}
+{"src":"$(1)>@(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"\r\nin ::\"q\"??--","comments":[],"strings":[],"seps":[[0,2]],"hoist":0}
+{"src":" ..>$(1)in $(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":";{1}","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"-fb $$(1)-a in ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo +='q'\n#\"1\r\n=","comments":[[11,14]],"strings":[],"seps":[[10,11],[14,16]],"hoist":0}
+{"src":"echo +='q'\n#\"1\r\n=;trap { $script:x='q'; continue }","comments":[[11,14]],"strings":[[35,38]],"seps":[[10,11],[14,16],[17,18],[38,39]],"hoist":1}
+{"src":"$x='a'; -f\t","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -f\t;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; ''\n#\"","comments":[[11,13]],"strings":[[3,6],[8,10]],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":"\r\n.5\n#\"-a 2>1kb.5=%","comments":[[5,19]],"strings":[],"seps":[[0,2],[4,5]],"hoist":0}
+{"src":"$x='a'; $\u0001\t;","comments":[],"strings":[[3,6]],"seps":[[6,7],[11,12]],"hoist":0}
+{"src":"$x='a'; $\u0001\t;;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[11,12],[12,13],[33,34]],"hoist":1}
+{"src":";`\n`\"foo<#k#><#k#>","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"-a {1}??\"q\"","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":".5/2>${v}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":".5/2>${v};trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"$x='a'; .5in 2>`\n$","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":";=<#\\(1)","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":",'q'::[a]","comments":[],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":"echo *]\n#\"@\"\nfoo","comments":[[8,12]],"strings":[],"seps":[[7,8],[12,13]],"hoist":0}
+{"src":"echo *]\n#\"@\"\nfoo;trap { $script:x='q'; continue }","comments":[[8,12]],"strings":[[34,37]],"seps":[[7,8],[12,13],[16,17],[37,38]],"hoist":1}
+{"src":"echo 1{1}+=in .","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"''&1kb","comments":[],"strings":[[0,2]],"seps":[],"hoist":0}
+{"src":"''&1kb;trap { $script:x='q'; continue }","comments":[],"strings":[[0,2],[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"-a 1","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"\u0001:]<#foo\u2018q\u2019\t-f.","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<{1}-f","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<{1}-f;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"echo ::in \"\"","comments":[],"strings":[[10,12]],"seps":[],"hoist":0}
+{"src":"echo ::in \"\";trap { $script:x='q'; continue }","comments":[],"strings":[[10,12],[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"$x='a'; echo echo @(1)","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; \n#'$(1)$`\n$v..[a]","comments":[[9,17]],"strings":[[3,6]],"seps":[[6,7],[8,9],[17,18]],"hoist":0}
+{"src":"*echo @{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1kbin 1","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo _a`?.1::echo $(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"trap { $script:x='q'; continue }@{}","comments":[],"strings":[[17,20]],"seps":[[20,21]],"hoist":1}
+{"src":"\ufeff\tb $v","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo #>\n@(1)&\u2019trap {}\r\n@'\n1","comments":[[5,7]],"strings":[[13,27]],"seps":[[7,8],[27,28]],"hoist":0}
+{"src":"$x='a'; ''''#>:::'\t#>b ","comments":[[12,23]],"strings":[[3,6],[8,12]],"seps":[[6,7]],"hoist":0}
+{"src":"echo $-f'q'?.&''","comments":[],"strings":[[14,16]],"seps":[],"hoist":0}
+{"src":"echo $-f'q'?.&'';trap { $script:x='q'; continue }","comments":[],"strings":[[14,16],[34,37]],"seps":[[16,17],[37,38]],"hoist":1}
+{"src":"\n#'\r\n\n#\"1kb@{}$?.b<#","comments":[[1,3],[6,20]],"strings":[],"seps":[[0,1],[3,5],[5,6]],"hoist":0}
+{"src":"$x='a'; b @(1)0x1_","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"\n/","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"echo #}_{1}@{}.5\r\nb ;trap { $script:x='q'; continue }","comments":[[5,16]],"strings":[[38,41]],"seps":[[16,18],[20,21],[41,42]],"hoist":1}
+{"src":"$x='a'; \u201c+in #>??\"","comments":[],"strings":[[3,6],[8,20]],"seps":[[6,7]],"hoist":0}
+{"src":">`\n\r\n-f+\t","comments":[],"strings":[],"seps":[[3,5]],"hoist":0}
+{"src":">`\n\r\n-f+\t;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[3,5],[9,10],[30,31]],"hoist":1}
+{"src":" \n#'*<#k#>\r\ntrap { $script:x='q'; continue }","comments":[[2,10]],"strings":[[29,32]],"seps":[[1,2],[10,12],[32,33]],"hoist":1}
+{"src":"\n\"@${v}$v+++=\"<#k#>2>$?","comments":[[14,19]],"strings":[[1,14]],"seps":[[0,1]],"hoist":0}
+{"src":"$x='a'; $v1kb\n#\"?[0]{+=@'\n]\t","comments":[[14,25]],"strings":[[3,6]],"seps":[[6,7],[13,14],[25,26]],"hoist":0}
+{"src":"$x='a'; $v1kb\n#\"?[0]{+=@'\n]\t;trap { $script:x='q'; continue }","comments":[[14,25]],"strings":[[3,6],[46,49]],"seps":[[6,7],[13,14],[25,26],[28,29],[49,50]],"hoist":1}
+{"src":"echo $in ^%\\;trap { $script:x='q'; continue }","comments":[],"strings":[[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"echo b $v??echo -a \"&&`\n#\"","comments":[],"strings":[[19,26]],"seps":[],"hoist":0}
+{"src":"echo b $v??echo -a \"&&`\n#\";trap { $script:x='q'; continue }","comments":[],"strings":[[19,26],[44,47]],"seps":[[26,27],[47,48]],"hoist":1}
+{"src":"<trap {}1trap {}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; {1}>.5","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; {1}>.5;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35]],"seps":[[6,7],[14,15],[35,36]],"hoist":1}
+{"src":"*&`\"]echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"*&`\"]echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"~+='' #>..\n1","comments":[[6,10]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"$x='a'; ?.echo (1)?[0]\r\n","comments":[],"strings":[[3,6]],"seps":[[6,7],[22,24]],"hoist":0}
+{"src":"$x='a'; ?.echo (1)?[0]\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[42,45]],"seps":[[6,7],[22,24],[24,25],[45,46]],"hoist":1}
+{"src":"$x='a'; in \t\u2018q\u2019`\"::<#k#>","comments":[],"strings":[[3,6],[12,19]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; 0x1&&&{1}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"]a2>`_#&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; [a]$?&\n#'","comments":[[15,17]],"strings":[[3,6]],"seps":[[6,7],[14,15]],"hoist":0}
+{"src":"echo b @echo .!","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo b @echo .!;trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[15,16],[36,37]],"hoist":1}
+{"src":"echo \"\"=[a]&","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"$x='a'; -a `\n#\"\n#'??&&&","comments":[[13,15],[16,23]],"strings":[[3,6]],"seps":[[6,7],[15,16]],"hoist":0}
+{"src":"$x='a'; <#k#>.?[0]","comments":[[8,13]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; *>..$?:??`echo ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"-a -f<#k#>","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-a -f<#k#>;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"echo @{}&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-f-f\u2013\"${v}@\"\ntrap { $script:x='q'; continue }[a]","comments":[],"strings":[[32,35]],"seps":[[14,15],[35,36]],"hoist":1}
+{"src":"echo -\n#\".5#>@'\n.\u2013[a]&","comments":[[7,15]],"strings":[],"seps":[[6,7],[15,16]],"hoist":0}
+{"src":"foo::@{}`\"(1)'q'=","comments":[],"strings":[[13,16]],"seps":[],"hoist":0}
+{"src":"echo <#k#>-- \n#\"","comments":[[5,10],[14,16]],"strings":[],"seps":[[13,14]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }\"\"","comments":[],"strings":[[22,25],[37,39]],"seps":[[25,26]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }\"\";trap { $script:x='q'; continue }","comments":[],"strings":[[22,25],[37,39],[57,60]],"seps":[[25,26],[39,40],[60,61]],"hoist":1}
+{"src":">'+*echo '2>\u0001","comments":[],"strings":[[1,10]],"seps":[],"hoist":0}
+{"src":"echo in \n#\"%<#k#>;trap {}","comments":[[9,25]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$x='a'; b +1kbtrap { $script:x='q'; continue }\"q\"{1}","comments":[],"strings":[[3,6],[31,34],[46,49]],"seps":[[6,7],[34,35]],"hoist":0}
+{"src":"$x='a'; `\"^=;.5","comments":[],"strings":[[3,6]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"$x='a'; `\"^=;.5;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[33,36]],"seps":[[6,7],[12,13],[15,16],[36,37]],"hoist":1}
+{"src":"echo ?[0]&/","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo ?[0]&/;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; +=-a @{},^","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo 'q'$(1)\u0001~@(1)","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"$x='a'; \"\"`\n","comments":[],"strings":[[3,6],[8,10]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; \"\"`\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[8,10],[30,33]],"seps":[[6,7],[12,13],[33,34]],"hoist":1}
+{"src":"echo 1kb\u2018q\u2019-+\u2018q\u2019; ^","comments":[],"strings":[],"seps":[[24,25]],"hoist":0}
+{"src":"echo |=if1(1):?[0]+@","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \u2013a2>>'q'b echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \u2013a2>>'q'b echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[40,43]],"seps":[[22,23],[43,44]],"hoist":1}
+{"src":"$x='a'; echo `\n\tin  ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; echo `\n\tin  ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[38,41]],"seps":[[6,7],[20,21],[41,42]],"hoist":1}
+{"src":"?%1kb--%(1)\u2018q\u2019&&=a","comments":[],"strings":[[11,18]],"seps":[],"hoist":0}
+{"src":"echo ''-f","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"echo ''-f;trap { $script:x='q'; continue }","comments":[],"strings":[[5,7],[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"echo ?[0]if|\t>","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo ?[0]if|\t>;trap { $script:x='q'; continue }","comments":[],"strings":[[32,35]],"seps":[[14,15],[35,36]],"hoist":1}
+{"src":"$x='a'; //_.5@(1)\ntrap {}","comments":[],"strings":[[3,6]],"seps":[[6,7],[17,18]],"hoist":1}
+{"src":"echo 0x1]$(1)\\`\"in <#k#>$?$v","comments":[[19,24]],"strings":[],"seps":[],"hoist":0}
+{"src":"-f~;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"\n\"@\u201c..$v&&.b::\u2018q\u2019$","comments":[],"strings":[[1,6]],"seps":[[0,1]],"hoist":0}
+{"src":"echo ??::@a,?:echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"echo 'q'@(1)..\n","comments":[],"strings":[[5,8]],"seps":[[14,15]],"hoist":0}
+{"src":"\ufefftrap { $script:x='q'; continue }_@{}_","comments":[],"strings":[[20,23]],"seps":[[23,24]],"hoist":0}
+{"src":"^echo \r\n","comments":[],"strings":[],"seps":[[6,8]],"hoist":0}
+{"src":"^echo \r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[6,8],[8,9],[29,30]],"hoist":1}
+{"src":"echo ]_trap {}.trap { $script:x='q'; continue }/+@(1)''","comments":[],"strings":[[32,35],[53,55]],"seps":[[35,36]],"hoist":0}
+{"src":"echo ]_trap {}.trap { $script:x='q'; continue }/+@(1)'';trap { $script:x='q'; continue }","comments":[],"strings":[[32,35],[53,55],[73,76]],"seps":[[35,36],[55,56],[76,77]],"hoist":1}
+{"src":"%{1}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \n\"@@\"\n/","comments":[],"strings":[[6,10]],"seps":[[5,6],[10,11]],"hoist":0}
+{"src":"$x='a'; echo $?(1)","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"in {1}--%","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"${`\"\n#\"\u2013>}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; --$?","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; --$?;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[12,13],[33,34]],"hoist":1}
+{"src":"{1}.5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; \"@\"\n","comments":[],"strings":[[3,6],[8,11]],"seps":[[6,7],[11,12]],"hoist":0}
+{"src":"b !$(1)@{}\t;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; ;>%?#>0x1${v}/","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"-$a","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-$a;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"0x11in @(1)\u2018q\u20191","comments":[],"strings":[[11,18]],"seps":[],"hoist":0}
+{"src":"0x11in @(1)\u2018q\u20191;trap { $script:x='q'; continue }","comments":[],"strings":[[11,18],[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":";echo ","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":";echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[0,1],[6,7],[27,28]],"hoist":1}
+{"src":"$?&echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$?&echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"$x='a'; <#k#>\t;trap { $script:x='q'; continue }","comments":[[8,13]],"strings":[[3,6],[32,35]],"seps":[[6,7],[14,15],[35,36]],"hoist":1}
+{"src":"-f++\n#'\u0001","comments":[[5,8]],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"\r\n\t\n#\"","comments":[[4,6]],"strings":[],"seps":[[0,2],[3,4]],"hoist":0}
+{"src":"$x='a'; \r\n@{}.${v}\n'@echo @'\nin ","comments":[],"strings":[[3,6],[19,28]],"seps":[[6,7],[8,10],[18,19],[28,29]],"hoist":0}
+{"src":"echo +=\u2013<#^@\n`\n","comments":[],"strings":[],"seps":[[14,15]],"hoist":0}
+{"src":"echo +=\u2013<#^@\n`\n;trap { $script:x='q'; continue }","comments":[],"strings":[[35,38]],"seps":[[14,15],[17,18],[38,39]],"hoist":1}
+{"src":"0x10x1{1}\u2013]echo \n#'if#","comments":[[19,24]],"strings":[],"seps":[[18,19]],"hoist":0}
+{"src":"echo :-a -`\n>\u0001+-a 1","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo b @{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ''>_\n#'\u0001-a ?[0]","comments":[[13,23]],"strings":[[3,6],[8,10]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"echo echo 2>.b\\$(1)echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"+=\t?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"+=\t?;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[4,5],[25,26]],"hoist":1}
+{"src":"echo $b `;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[30,31]],"hoist":0}
+{"src":"\n\n#'}@(1)b b @'\n","comments":[[2,15]],"strings":[],"seps":[[0,1],[1,2],[15,16]],"hoist":0}
+{"src":"echo \t++-f\u0001+\n\u2013in ","comments":[],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"$x='a'; _{1}|trap {}'q'$(1)(1)","comments":[],"strings":[[3,6],[20,23]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; ]b .b?~??echo ;:","comments":[],"strings":[[3,6]],"seps":[[6,7],[22,23]],"hoist":0}
+{"src":"$x='a'; ?.@(1)!in \u2018q\u2019+=","comments":[],"strings":[[3,6],[18,25]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; in $?","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; in $?;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[13,14],[34,35]],"hoist":1}
+{"src":"$x='a'; in |?.","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"#>?[0]?.1\u201c@\"\n];trap { $script:x='q'; continue }","comments":[[0,14]],"strings":[[34,37]],"seps":[[14,15],[16,17],[37,38]],"hoist":1}
+{"src":"&=","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"&=;trap { $script:x='q'; continue }","comments":[],"strings":[[20,23]],"seps":[[2,3],[23,24]],"hoist":1}
+{"src":"$x='a'; !@{}&0x1","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; <+=","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo a;\n#\"echo #''--","comments":[[8,20]],"strings":[],"seps":[[6,7],[7,8]],"hoist":0}
+{"src":"echo `\n\ufeff\t\"q\"","comments":[],"strings":[[11,14]],"seps":[],"hoist":0}
+{"src":"echo ~@{}..`#>&&.b\u2018q\u2019''","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; .5\r\n+\"\"#^","comments":[[15,17]],"strings":[[3,6],[13,15]],"seps":[[6,7],[10,12]],"hoist":0}
+{"src":"in >b .5;1kb/\u2018q\u2019","comments":[],"strings":[[13,20]],"seps":[[8,9]],"hoist":0}
+{"src":"in >b .5;1kb/\u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[13,20],[38,41]],"seps":[[8,9],[20,21],[41,42]],"hoist":1}
+{"src":"echo --2>{'@'\n(1)}trap { $script:x='q'; continue }--","comments":[],"strings":[[10,13],[35,38]],"seps":[[13,14],[38,39]],"hoist":0}
+{"src":"echo --2>{'@'\n(1)}trap { $script:x='q'; continue }--;trap { $script:x='q'; continue }","comments":[],"strings":[[10,13],[35,38],[70,73]],"seps":[[13,14],[38,39],[52,53],[73,74]],"hoist":1}
+{"src":"$x='a'; in echo ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; in echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"echo \"\"","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"echo ''`\"#>,\"\"","comments":[],"strings":[[5,7],[12,14]],"seps":[],"hoist":0}
+{"src":"echo >\u2018q\u2019?[0]$(1)\ufeff","comments":[],"strings":[[6,13]],"seps":[],"hoist":0}
+{"src":"\ttrap { $script:x='q'; continue }`\nfoo/","comments":[],"strings":[[18,21]],"seps":[[21,22]],"hoist":1}
+{"src":"$x='a'; \r\n=","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,10]],"hoist":0}
+{"src":"@{}&&echo `\n","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"@{}&&echo `\n;trap { $script:x='q'; continue }","comments":[],"strings":[[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"=.btrap {}\"q\"b ","comments":[],"strings":[[10,13]],"seps":[],"hoist":0}
+{"src":"=.btrap {}\"q\"b ;trap { $script:x='q'; continue }","comments":[],"strings":[[10,13],[33,36]],"seps":[[15,16],[36,37]],"hoist":1}
+{"src":"echo ]@{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"^.b\n[a]\n#'\u2013\n#\"\t","comments":[[8,13],[14,17]],"strings":[],"seps":[[3,4],[7,8],[13,14]],"hoist":0}
+{"src":"$x='a'; in \u2013trap {}\n#'1~>","comments":[[22,27]],"strings":[[3,6]],"seps":[[6,7],[21,22]],"hoist":0}
+{"src":"trap { $script:x='q'; continue }@(1)","comments":[],"strings":[[17,20]],"seps":[[20,21]],"hoist":1}
+{"src":"$x='a'; >&trap { $script:x='q'; continue }\"q\"","comments":[],"strings":[[3,6],[27,30],[42,45]],"seps":[[6,7],[30,31]],"hoist":1}
+{"src":"$x='a'; \\\t[a]|trap {}]","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -'q'\n#\"$v","comments":[[13,17]],"strings":[[3,6],[9,12]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"<#k#>1kb","comments":[[0,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>1kb;trap { $script:x='q'; continue }","comments":[[0,5]],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"trap { $script:x='q'; continue }'q'''","comments":[],"strings":[[17,20],[32,37]],"seps":[[20,21]],"hoist":1}
+{"src":"echo ??-a ''\\$(1)$(1)*1trap { $script:x='q'; continue }","comments":[],"strings":[[10,12],[40,43]],"seps":[[43,44]],"hoist":0}
+{"src":"$x='a'; \t\r\necho ?","comments":[],"strings":[[3,6]],"seps":[[6,7],[9,11]],"hoist":0}
+{"src":"echo ''-a @(1)=","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":"in \"q\"`\n?.\n#\"&\r\nin ","comments":[[11,14]],"strings":[[3,6]],"seps":[[10,11],[14,16]],"hoist":0}
+{"src":"echo \r\n2>??.","comments":[],"strings":[],"seps":[[5,7]],"hoist":0}
+{"src":"echo -fecho ;trap { $script:x='q'; continue }","comments":[],"strings":[[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"$x='a'; \n#\"-echo @{}\u2018q\u2019\r\n1kb&\u2018q\u2019","comments":[[9,27]],"strings":[[3,6],[33,40]],"seps":[[6,7],[8,9],[27,29]],"hoist":0}
+{"src":"trap {};","comments":[],"strings":[],"seps":[[7,8]],"hoist":1}
+{"src":"trap {};;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[7,8],[8,9],[29,30]],"hoist":2}
+{"src":"$x='a'; %echo $v","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; %echo $v;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"echo --{1}'q'","comments":[],"strings":[[10,13]],"seps":[],"hoist":0}
+{"src":"echo \u2018q\u20192>..-\n#\"]","comments":[[18,21]],"strings":[[5,12]],"seps":[[17,18]],"hoist":0}
+{"src":"\n<#k#>1@{}#>$[a]","comments":[[1,6],[10,16]],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"echo %\n@(1)","comments":[],"strings":[],"seps":[[6,7]],"hoist":0}
+{"src":"\n#'\n..a&&$?","comments":[[1,3]],"strings":[],"seps":[[0,1],[3,4]],"hoist":0}
+{"src":"\n#'\n..a&&$?;trap { $script:x='q'; continue }","comments":[[1,3]],"strings":[[29,32]],"seps":[[0,1],[3,4],[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; 1kb?[0] \"q\"\n?[0]<$(1)\r\n","comments":[],"strings":[[3,6],[16,19]],"seps":[[6,7],[19,20],[29,31]],"hoist":0}
+{"src":"echo 1kb &&!.b~(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"]@(1)~","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$v\r\n","comments":[],"strings":[],"seps":[[2,4]],"hoist":0}
+{"src":"$v\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[2,4],[4,5],[25,26]],"hoist":1}
+{"src":";'b ';","comments":[],"strings":[[1,5]],"seps":[[0,1],[5,6]],"hoist":0}
+{"src":";'b ';;trap { $script:x='q'; continue }","comments":[],"strings":[[1,5],[24,27]],"seps":[[0,1],[5,6],[6,7],[27,28]],"hoist":1}
+{"src":"echo $v ''--%+=","comments":[],"strings":[[8,10]],"seps":[],"hoist":0}
+{"src":"trap {}`\n\n#'@\"\n-a -a foo","comments":[[10,14]],"strings":[],"seps":[[9,10],[14,15]],"hoist":1}
+{"src":"echo \"q\"?[0]$?<#in ;trap { $script:x='q'; continue }","comments":[],"strings":[[5,8],[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"a@{}\u2018q\u2019--%('q'\\","comments":[],"strings":[[4,11]],"seps":[],"hoist":0}
+{"src":"$x='a'; ;b ","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"\nb $v'q'\u2013:","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"$x='a'; `\n&_","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; `\n&_;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[12,13],[33,34]],"hoist":1}
+{"src":"echo ^echo ]@{}1kb??","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo ]=$<#k#>,_\"q\"/<","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1kb\n#\"?..>`\n!{1}","comments":[[4,11]],"strings":[],"seps":[[3,4],[11,12]],"hoist":0}
+{"src":"$x='a'; -a <#k#>`\"\n#\" ","comments":[[11,16],[19,22]],"strings":[[3,6]],"seps":[[6,7],[18,19]],"hoist":0}
+{"src":"echo `\n(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo if$..@(1)@{}\t`!","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \u2018q\u2019\"\"_0x1","comments":[],"strings":[[5,12],[12,14]],"seps":[],"hoist":0}
+{"src":"echo \u2018q\u2019\"\"_0x1;trap { $script:x='q'; continue }","comments":[],"strings":[[5,12],[12,14],[36,39]],"seps":[[18,19],[39,40]],"hoist":1}
+{"src":"$v&&*trap {}.b&{1}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>`\n","comments":[[0,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>`\n;trap { $script:x='q'; continue }","comments":[[0,5]],"strings":[[25,28]],"seps":[[7,8],[28,29]],"hoist":1}
+{"src":"trap {}<","comments":[],"strings":[],"seps":[],"hoist":1}
+{"src":"trap {}<;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":2}
+{"src":"in \n#\"??{|#>\r\n&_","comments":[[4,12]],"strings":[],"seps":[[3,4],[12,14]],"hoist":0}
+{"src":"\ufefftrap {}-f`&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; $(1)\t","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"~|in ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"~|in ;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"$x='a'; ;\n","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,9],[9,10]],"hoist":0}
+{"src":"$x='a'; ;\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[28,31]],"seps":[[6,7],[8,9],[9,10],[10,11],[31,32]],"hoist":1}
+{"src":"echo ;@{}","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"0x1.echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"0x1.echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"in 0x1<#k#>,%#echo (1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo +&&\n,(1)","comments":[],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"-f(1)!$(1)@(1)a$v","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"?.foo--echo @{}$(1)\u2018q\u2019","comments":[],"strings":[[19,26]],"seps":[],"hoist":0}
+{"src":"echo -trap {}foo$vfoo\ufeff","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"=\n#'\"\"&_+=(1)","comments":[[2,13]],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"echo ''<#<#{\"&&<#k#>;trap { $script:x='q'; continue }","comments":[[7,20]],"strings":[[5,7],[38,41]],"seps":[[20,21],[41,42]],"hoist":1}
+{"src":"echo @(1)in <#$(1)$v&<#k#>;trap { $script:x='q'; continue }","comments":[[12,26]],"strings":[[44,47]],"seps":[[26,27],[47,48]],"hoist":1}
+{"src":"$x='a'; in b /`\n=2>\u2018q\u2019$(1)","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"-a (1)trap {}2>trap {}\n#'?&&","comments":[[23,28]],"strings":[],"seps":[[22,23]],"hoist":0}
+{"src":"$x='a'; <#k#>'q'","comments":[[8,13]],"strings":[[3,6],[13,16]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; <#k#>'q';trap { $script:x='q'; continue }","comments":[[8,13]],"strings":[[3,6],[13,16],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"::echo `\n`\"{1}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"(1)|\t\u20131kb`\nif<#k#>?.","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; foo\n'@\\\r\n1kb]\"\"\u201c\u2019","comments":[],"strings":[[3,6],[12,29]],"seps":[[6,7],[11,12]],"hoist":0}
+{"src":"$x='a'; -a {}\"\"","comments":[],"strings":[[3,6],[13,15]],"seps":[[6,7]],"hoist":0}
+{"src":",{1} ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":",{1} ;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"-f_.1::echo 0x1@{}trap {}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ''|.5_","comments":[],"strings":[[3,6],[8,10]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; \t{1}&&::.5.5","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; `\ntrap { $script:x='q'; continue }..{1}\ufeff\"\"$v@=","comments":[],"strings":[[3,6],[27,30]],"seps":[[6,7],[30,31]],"hoist":1}
+{"src":"$x='a'; :.5{1}\"q\" ?[0]\"q\"*","comments":[],"strings":[[3,6],[14,17]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; :.5{1}\"q\" ?[0]\"q\"*;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[14,17],[44,47]],"seps":[[6,7],[26,27],[47,48]],"hoist":1}
+{"src":"'q''q'&&\r\n[a]","comments":[],"strings":[[0,6]],"seps":[[8,10]],"hoist":0}
+{"src":"in &&.b~`\"","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"\r\nfootrap {}^","comments":[],"strings":[],"seps":[[0,2]],"hoist":0}
+{"src":"in -f&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; #><#k#>\u2013-f$?~\n\"@,@\"\n","comments":[[8,23]],"strings":[[3,6],[24,29]],"seps":[[6,7],[23,24],[29,30]],"hoist":0}
+{"src":"`\n?(1)1kbecho ;trap { $script:x='q'; continue }","comments":[],"strings":[[32,35]],"seps":[[14,15],[35,36]],"hoist":1}
+{"src":"$x='a'; @(1);{1}","comments":[],"strings":[[3,6]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"b \u2018q\u2019{1}!!\\","comments":[],"strings":[[2,9]],"seps":[],"hoist":0}
+{"src":"$x='a'; ${v}+=_ ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; ${v}+=_ ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"$x='a'; $v1\u2013@(1)","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"a\r\n\n#'+++&&(1)++=","comments":[[4,17]],"strings":[],"seps":[[1,3],[3,4]],"hoist":0}
+{"src":"echo {1}$(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \u0001=\"\"echo \"q\"-\"\"","comments":[],"strings":[[14,17]],"seps":[],"hoist":0}
+{"src":"+=\n{1}#>\ufeff)&&","comments":[[6,14]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":">echo in -a :","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; += ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; += ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"/.b@(1)<#k#>?@[a]@(1)","comments":[[7,12]],"strings":[],"seps":[],"hoist":0}
+{"src":"echo -f\\&&echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ;-a ~","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"$x='a'; <>-a ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo echo b ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo echo b ;trap { $script:x='q'; continue }","comments":[],"strings":[[30,33]],"seps":[[12,13],[33,34]],"hoist":1}
+{"src":"echo &;-a `$\r\n","comments":[],"strings":[],"seps":[[6,7],[12,14]],"hoist":0}
+{"src":"echo {1}$?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo {1}$?;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"$0x1+=+=+=;trap { $script:x='q'; continue }","comments":[],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"..-a $b ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"..-a $b ;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[8,9],[29,30]],"hoist":1}
+{"src":"echo ??,@{}--%#>.5echo $v`","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \"q\"..:<#?[0]-a ;trap { $script:x='q'; continue }","comments":[],"strings":[[5,8],[38,41]],"seps":[[20,21],[41,42]],"hoist":1}
+{"src":"\"q\",@{}","comments":[],"strings":[[0,3]],"seps":[],"hoist":0}
+{"src":"echo ?{1}(1)#>#>-f?\n#'","comments":[[12,19],[20,22]],"strings":[],"seps":[[19,20]],"hoist":0}
+{"src":"<#k#>echo -a \r\necho \\-a +","comments":[[0,5]],"strings":[],"seps":[[13,15]],"hoist":0}
+{"src":"$x='a'; foo<\n+=","comments":[],"strings":[[3,6]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"$x='a'; foo<\n+=;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[33,36]],"seps":[[6,7],[12,13],[15,16],[36,37]],"hoist":1}
+{"src":"$x='a'; ;=[a]\t;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35]],"seps":[[6,7],[8,9],[14,15],[35,36]],"hoist":1}
+{"src":"@(1)\r\n\n#''q'echo -fecho ","comments":[[7,24]],"strings":[],"seps":[[4,6],[6,7]],"hoist":0}
+{"src":"footrap { $script:x='q'; continue }in echo ","comments":[],"strings":[[20,23]],"seps":[[23,24]],"hoist":0}
+{"src":"$x='a'; .b \n#'~${v}$??","comments":[[12,22]],"strings":[[3,6]],"seps":[[6,7],[11,12]],"hoist":0}
+{"src":"$x='a'; !{1}.b&","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; !{1}.b&;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[33,36]],"seps":[[6,7],[15,16],[36,37]],"hoist":1}
+{"src":"echo -!trap {}(1)`\n","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo -!trap {}(1)`\n;trap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[19,20],[40,41]],"hoist":1}
+{"src":"$x='a'; &/foo-a <#k#>\n#'_foo","comments":[[16,21],[22,28]],"strings":[[3,6]],"seps":[[6,7],[21,22]],"hoist":0}
+{"src":"$x='a'; echo $-++; ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[37,40]],"seps":[[6,7],[17,18],[19,20],[40,41]],"hoist":1}
+{"src":"$x='a'; [a]`\n","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; [a]`\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[13,14],[34,35]],"hoist":1}
+{"src":"&@{}1foo","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo @(1)b echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo <#k#>`\n","comments":[[5,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; trap { $script:x='q'; continue }1","comments":[],"strings":[[3,6],[25,28]],"seps":[[6,7],[28,29]],"hoist":1}
+{"src":"echo trap { $script:x='q'; continue }trap { $script:x='q'; continue }.5","comments":[],"strings":[[22,25],[54,57]],"seps":[[25,26],[57,58]],"hoist":0}
+{"src":"echo \"\u2018q\u2019<#k#>&&\u201c&\r\n","comments":[],"strings":[[5,23]],"seps":[[24,26]],"hoist":0}
+{"src":"echo \"\u2018q\u2019<#k#>&&\u201c&\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[5,23],[44,47]],"seps":[[24,26],[26,27],[47,48]],"hoist":1}
+{"src":"<#k#>\u2018q\u2019>%$?<#k#>\t","comments":[[0,5]],"strings":[[5,12]],"seps":[],"hoist":0}
+{"src":"+,\u2018q\u2019","comments":[],"strings":[[2,9]],"seps":[],"hoist":0}
+{"src":"+,\u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[2,9],[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"$x='a'; b iftrap {}\tin +1kb1","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"<#k#>>","comments":[[0,5]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#k#>>;trap { $script:x='q'; continue }","comments":[[0,5]],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"$x='a'; <#k#>$(1)\n#\"=)\nfoo?echo ","comments":[[8,13],[18,22]],"strings":[[3,6]],"seps":[[6,7],[17,18],[22,23]],"hoist":0}
+{"src":"echo <#k#>@{}\u2013","comments":[[5,10]],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ;#>","comments":[[9,11]],"strings":[[3,6]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"$x='a'; ..echo in \n#':","comments":[[19,22]],"strings":[[3,6]],"seps":[[6,7],[18,19]],"hoist":0}
+{"src":"`\"\n\"@\n'@+=2>a-a @\"\n","comments":[],"strings":[[3,18]],"seps":[[2,3],[18,19]],"hoist":0}
+{"src":"%\t","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"%\t;trap { $script:x='q'; continue }","comments":[],"strings":[[20,23]],"seps":[[2,3],[23,24]],"hoist":1}
+{"src":"echo |??foob ;trap { $script:x='q'; continue }","comments":[],"strings":[[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":"in &&_","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"in &&_;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"<#k#> ;trap { $script:x='q'; continue }","comments":[[0,5]],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"echo -f 'q'#>#>","comments":[[11,15]],"strings":[[8,11]],"seps":[],"hoist":0}
+{"src":"echo `\n${v}.","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1@(1)a","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1@(1)a;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"$x='a'; <foo\r\n#~$va","comments":[[14,19]],"strings":[[3,6]],"seps":[[6,7],[12,14]],"hoist":0}
+{"src":".b|-f","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":".b|-f;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"$x='a'; >$>&/","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo #><#k#>;@\"\n -a ","comments":[[5,15]],"strings":[],"seps":[[15,16]],"hoist":0}
+{"src":"echo #><#k#>;@\"\n -a ;trap { $script:x='q'; continue }","comments":[[5,15]],"strings":[[38,41]],"seps":[[15,16],[20,21],[41,42]],"hoist":1}
+{"src":"echo \"q\"'q'\r\n%","comments":[],"strings":[[5,8],[8,11]],"seps":[[11,13]],"hoist":0}
+{"src":"\n]2>--%\n#'0x1","comments":[[8,13]],"strings":[],"seps":[[0,1],[7,8]],"hoist":0}
+{"src":"`\n\t","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n\t;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"-a ''trap {} ","comments":[],"strings":[[3,5]],"seps":[],"hoist":0}
+{"src":"`\n% #\n#'\n-a ","comments":[[4,5],[6,8]],"strings":[],"seps":[[5,6],[8,9]],"hoist":0}
+{"src":"echo \n-a ","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":":echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":":echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"$x='a'; >trap {}?[0]","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"'q'\n\n#'--in ]..\u201c$","comments":[[5,19]],"strings":[[0,3]],"seps":[[3,4],[4,5]],"hoist":0}
+{"src":"echo 'q'&*","comments":[],"strings":[[5,8]],"seps":[],"hoist":0}
+{"src":"echo 'q'&*;trap { $script:x='q'; continue }","comments":[],"strings":[[5,8],[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"0x1$?<2>??if&&b ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; \r\n\t","comments":[],"strings":[[3,6]],"seps":[[6,7],[8,10]],"hoist":0}
+{"src":"$x='a'; \r\n\t;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[8,10],[11,12],[32,33]],"hoist":1}
+{"src":"%=;`\"-1kb`\"","comments":[],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"echo `\n\ufeff??@(1)::foo;trap { $script:x='q'; continue }","comments":[],"strings":[[39,42]],"seps":[[21,22],[42,43]],"hoist":1}
+{"src":"$v.''","comments":[],"strings":[[3,5]],"seps":[],"hoist":0}
+{"src":"$v.'';trap { $script:x='q'; continue }","comments":[],"strings":[[3,5],[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"$x='a'; /<atrap { $script:x='q'; continue }|trap {}","comments":[],"strings":[[3,6],[28,31]],"seps":[[6,7],[31,32]],"hoist":0}
+{"src":"?[0]1&foo","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":".1kb+1kb\n#\"","comments":[[9,11]],"strings":[],"seps":[[8,9]],"hoist":0}
+{"src":"$x='a'; in ;","comments":[],"strings":[[3,6]],"seps":[[6,7],[11,12]],"hoist":0}
+{"src":"$x='a'; in ;;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[11,12],[12,13],[33,34]],"hoist":1}
+{"src":"echo -a 0x1<#trap {}${v}\t%","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo `\n0x1echo ''","comments":[],"strings":[[15,17]],"seps":[],"hoist":0}
+{"src":"echo b @(1)\\+=?\\&&\r\ntrap { $script:x='q'; continue }","comments":[],"strings":[[37,40]],"seps":[[18,20],[40,41]],"hoist":0}
+{"src":"echo -a \r\na??trap {}$+=@{}@(1)","comments":[],"strings":[],"seps":[[8,10]],"hoist":0}
+{"src":"@(1).b\n\"@aecho _\"","comments":[],"strings":[[7,17]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; @{}\n#'foo\u2019''|[a]","comments":[[12,26]],"strings":[[3,6]],"seps":[[6,7],[11,12]],"hoist":0}
+{"src":"~trap {}2>\t->","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo =(1)`\n>?\"q\" \t","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"b {1};$?","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"b {1};$?;trap { $script:x='q'; continue }","comments":[],"strings":[[26,29]],"seps":[[5,6],[8,9],[29,30]],"hoist":1}
+{"src":"echo *trap { $script:x='q'; continue }|]--","comments":[],"strings":[[23,26]],"seps":[[26,27]],"hoist":0}
+{"src":"echo *trap { $script:x='q'; continue }|]--;trap { $script:x='q'; continue }","comments":[],"strings":[[23,26],[60,63]],"seps":[[26,27],[42,43],[63,64]],"hoist":1}
+{"src":"echo %\tb ?b \n..<\u2018q\u2019","comments":[],"strings":[],"seps":[[12,13]],"hoist":0}
+{"src":"$x='a'; \n\"@-f\u201c","comments":[],"strings":[[3,6],[9,16]],"seps":[[6,7],[8,9]],"hoist":0}
+{"src":"$x='a'; ..\n#\"\\\u201c??&`\"","comments":[[11,22]],"strings":[[3,6]],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":"$x='a'; .b\n\r\n","comments":[],"strings":[[3,6]],"seps":[[6,7],[10,11],[11,13]],"hoist":0}
+{"src":"$x='a'; .b\n\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[31,34]],"seps":[[6,7],[10,11],[11,13],[13,14],[34,35]],"hoist":1}
+{"src":"==\u2018q\u2019+=|:_in ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"==\u2018q\u2019+=|:_in ;trap { $script:x='q'; continue }","comments":[],"strings":[[35,38]],"seps":[[17,18],[38,39]],"hoist":1}
+{"src":"$x='a'; ,(1)","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$?&.5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"<##>/","comments":[[0,4]],"strings":[],"seps":[],"hoist":0}
+{"src":"<##>/;trap { $script:x='q'; continue }","comments":[[0,4]],"strings":[[23,26]],"seps":[[5,6],[26,27]],"hoist":1}
+{"src":"echo trap { $script:x='q'; continue }\u2018q\u2019\n#\"\\\n<","comments":[[45,48]],"strings":[[22,25],[37,44]],"seps":[[25,26],[44,45],[48,49]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }\u2018q\u2019\n#\"\\\n<;trap { $script:x='q'; continue }","comments":[[45,48]],"strings":[[22,25],[37,44],[68,71]],"seps":[[25,26],[44,45],[48,49],[50,51],[71,72]],"hoist":1}
+{"src":"$x='a'; >;$(1)","comments":[],"strings":[[3,6]],"seps":[[6,7],[9,10]],"hoist":0}
+{"src":"$x='a'; `\n;#echo @foo`\"","comments":[[11,23]],"strings":[[3,6]],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":"$x='a'; \t%'q'@(1)\"\"$(1)=<#k#>","comments":[],"strings":[[3,6],[17,19]],"seps":[[6,7]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }trap {}\r\n]1+=@(1)1kb","comments":[],"strings":[[22,25]],"seps":[[25,26],[44,46]],"hoist":0}
+{"src":"echo trap { $script:x='q'; continue }trap {}\r\n]1+=@(1)1kb;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25],[75,78]],"seps":[[25,26],[44,46],[57,58],[78,79]],"hoist":1}
+{"src":"<echo $(1)^foo++1kb","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-a `\n\"q\"in echo ${v}\n.\u2018q\u2019","comments":[],"strings":[[5,8]],"seps":[[20,21]],"hoist":0}
+{"src":"a&=%","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; -f#@{}--% ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"\n``trap {}$${v}","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"\n``trap {}$${v};trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[0,1],[15,16],[36,37]],"hoist":1}
+{"src":".${v}1kbecho --%:a<#\n","comments":[],"strings":[],"seps":[[20,21]],"hoist":0}
+{"src":"$x='a'; -f${v}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"in \"q\"+=\n#>_;'if","comments":[[9,16]],"strings":[[3,6]],"seps":[[8,9]],"hoist":0}
+{"src":"\ntrap {}\n","comments":[],"strings":[],"seps":[[0,1],[8,9]],"hoist":1}
+{"src":"\ntrap {}\n;trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[0,1],[8,9],[9,10],[30,31]],"hoist":2}
+{"src":"echo (1){1}\"\"'';","comments":[],"strings":[[11,13],[13,15]],"seps":[[15,16]],"hoist":0}
+{"src":"echo \u2018q\u2019&","comments":[],"strings":[[5,12]],"seps":[],"hoist":0}
+{"src":"echo \u2018q\u2019&;trap { $script:x='q'; continue }","comments":[],"strings":[[5,12],[31,34]],"seps":[[13,14],[34,35]],"hoist":1}
+{"src":"echo &&\n/--@(1)","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"echo trap {}\\..&?#>&&1kb","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo trap {}\\..&?#>&&1kb;trap { $script:x='q'; continue }","comments":[],"strings":[[42,45]],"seps":[[24,25],[45,46]],"hoist":1}
+{"src":"$x='a'; ]1\r\n<#k#>","comments":[[12,17]],"strings":[[3,6]],"seps":[[6,7],[10,12]],"hoist":0}
+{"src":"$x='a'; ]1\r\n<#k#>;trap { $script:x='q'; continue }","comments":[[12,17]],"strings":[[3,6],[35,38]],"seps":[[6,7],[10,12],[17,18],[38,39]],"hoist":1}
+{"src":"`\n-f","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n-f;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[4,5],[25,26]],"hoist":1}
+{"src":"$x='a'; -a \u2018q\u2019,]`\n$v","comments":[],"strings":[[3,6],[11,18]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -a \u2018q\u2019,]`\n$v;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[11,18],[42,45]],"seps":[[6,7],[24,25],[45,46]],"hoist":1}
+{"src":"$x='a'; /\n#\"","comments":[[10,12]],"strings":[[3,6]],"seps":[[6,7],[9,10]],"hoist":0}
+{"src":"\n.b?[0]|trap { $script:x='q'; continue }","comments":[],"strings":[[25,28]],"seps":[[0,1],[28,29]],"hoist":0}
+{"src":"]'']-f]\u2018q\u2019??","comments":[],"strings":[[1,3]],"seps":[],"hoist":0}
+{"src":"echo :\n#'$v@'\n\u2013`\n@{}","comments":[[7,13]],"strings":[],"seps":[[6,7],[13,14]],"hoist":0}
+{"src":"$?,1kb \n#\"\r\n","comments":[[8,10]],"strings":[],"seps":[[7,8],[10,12]],"hoist":0}
+{"src":"$x='a'; if].-a \n\u2019`'","comments":[],"strings":[[3,6],[16,21]],"seps":[[6,7],[15,16]],"hoist":0}
+{"src":"]\n|^","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"<#$(#>`\nb ","comments":[[0,6]],"strings":[],"seps":[],"hoist":0}
+{"src":"<#$(#>`\nb ;trap { $script:x='q'; continue }","comments":[[0,6]],"strings":[[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"echo $?\u0001#/<&1kb","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; 2>+=--<#","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -f@(1)*$?$~","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -f%;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; `\n\n#\"++trap { $script:x='q'; continue }_trap {}","comments":[[11,55]],"strings":[[3,6]],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":"$x='a'; -a 1\n#'$?$\ufeff","comments":[[13,21]],"strings":[[3,6]],"seps":[[6,7],[12,13]],"hoist":0}
+{"src":"echo 2>echo #_>","comments":[[12,15]],"strings":[],"seps":[],"hoist":0}
+{"src":"echo *^{1}>]b ..","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":";\t","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":";\t;trap { $script:x='q'; continue }","comments":[],"strings":[[20,23]],"seps":[[0,1],[2,3],[23,24]],"hoist":1}
+{"src":"$x='a'; -$v%${v}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; -$v%${v};trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"iftrap {}\ufeff`\n/\r\n;\"\"","comments":[],"strings":[[18,20]],"seps":[[15,17],[17,18]],"hoist":0}
+{"src":"<`\"&&{1}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; *<#k#>\n#\"-a \n<#k#> trap {}\t","comments":[[15,20],[21,26]],"strings":[[3,6]],"seps":[[6,7],[14,15],[20,21]],"hoist":1}
+{"src":"in ;","comments":[],"strings":[],"seps":[[3,4]],"hoist":0}
+{"src":"??trap { $script:x='q'; continue }_<trap {}<#k#>@(1)::\"q\"","comments":[[43,48]],"strings":[[19,22],[54,57]],"seps":[[22,23]],"hoist":0}
+{"src":"??trap { $script:x='q'; continue }_<trap {}<#k#>@(1)::\"q\";trap { $script:x='q'; continue }","comments":[[43,48]],"strings":[[19,22],[54,57],[75,78]],"seps":[[22,23],[57,58],[78,79]],"hoist":1}
+{"src":"echo ;\t`?::<##","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"$x='a'; \ufeff\u0001\r\n_\n#\"''#>'","comments":[[16,23]],"strings":[[3,6]],"seps":[[6,7],[12,14],[15,16]],"hoist":0}
+{"src":"$x='a'; `\n]?[0]&?..5","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"\ufeff]`\\`\n&-\n\"q\"","comments":[],"strings":[[11,14]],"seps":[[10,11]],"hoist":0}
+{"src":"$x='a'; ]0x1","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; ]0x1;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[30,33]],"seps":[[6,7],[12,13],[33,34]],"hoist":1}
+{"src":"echo -a echo ]`\n","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo -a echo ]`\n;trap { $script:x='q'; continue }","comments":[],"strings":[[34,37]],"seps":[[16,17],[37,38]],"hoist":1}
+{"src":"!.5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"!.5;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"echo .<#_/<#k#>--| ..","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo .<#_/<#k#>--| ..;trap { $script:x='q'; continue }","comments":[],"strings":[[39,42]],"seps":[[21,22],[42,43]],"hoist":1}
+{"src":";\u0001&","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"$x='a'; *{1}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; <#k#>@(1)","comments":[[8,13]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo #-{1}in @'\n>","comments":[[5,15]],"strings":[],"seps":[[15,16]],"hoist":0}
+{"src":"echo #-{1}in @'\n>;trap { $script:x='q'; continue }","comments":[[5,15]],"strings":[[35,38]],"seps":[[15,16],[17,18],[38,39]],"hoist":1}
+{"src":"trap { $script:x='q'; continue }]$?","comments":[],"strings":[[17,20]],"seps":[[20,21]],"hoist":1}
+{"src":"trap { $script:x='q'; continue }]$?;trap { $script:x='q'; continue }","comments":[],"strings":[[17,20],[53,56]],"seps":[[20,21],[35,36],[56,57]],"hoist":2}
+{"src":"$x='a';  \r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[9,11],[11,12],[32,33]],"hoist":1}
+{"src":"%\n#\"&","comments":[[2,5]],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"echo `\n--%-a .b","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo foo11|:::","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; .5#>$v??- ^-f","comments":[[10,21]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"].5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo <#k#>2>trap { $script:x='q'; continue }trap { $script:x='q'; continue }\t","comments":[[5,10]],"strings":[[29,32],[61,64]],"seps":[[32,33],[64,65]],"hoist":0}
+{"src":"echo <#k#>2>trap { $script:x='q'; continue }trap { $script:x='q'; continue }\t;trap { $script:x='q'; continue }","comments":[[5,10]],"strings":[[29,32],[61,64],[95,98]],"seps":[[32,33],[64,65],[77,78],[98,99]],"hoist":1}
+{"src":";2>*","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"0x1in >--%\n#\"\\ '","comments":[[11,16]],"strings":[],"seps":[[10,11]],"hoist":0}
+{"src":"echo \n\r\n","comments":[],"strings":[],"seps":[[5,6],[6,8]],"hoist":0}
+{"src":"0x11kbtrap {}echo @(1)&","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"/\r\n","comments":[],"strings":[],"seps":[[1,3]],"hoist":0}
+{"src":"/\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[1,3],[3,4],[24,25]],"hoist":1}
+{"src":"-a \u2018q\u2019","comments":[],"strings":[[3,10]],"seps":[],"hoist":0}
+{"src":"-a \u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[3,10],[28,31]],"seps":[[10,11],[31,32]],"hoist":1}
+{"src":"~b &&if#>\"q\"??]","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo `\n&&\u20131if","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo -a if|?[0]++-fa?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; * *","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; * *;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[29,32]],"seps":[[6,7],[11,12],[32,33]],"hoist":1}
+{"src":"echo \t++\u2013++--(1)$?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \t++\u2013++--(1)$?;trap { $script:x='q'; continue }","comments":[],"strings":[[38,41]],"seps":[[20,21],[41,42]],"hoist":1}
+{"src":"in in $?>","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ${v}>?1kb#>:","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo >''.b","comments":[],"strings":[[6,8]],"seps":[],"hoist":0}
+{"src":"=];.$v\t#>''}","comments":[[7,12]],"strings":[],"seps":[[2,3]],"hoist":0}
+{"src":"echo ^.`\":-a ${v}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"];","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":"];;trap { $script:x='q'; continue }","comments":[],"strings":[[20,23]],"seps":[[1,2],[2,3],[23,24]],"hoist":1}
+{"src":"echo -<#k#>&&trap {}+/echo +\n#'","comments":[[29,31]],"strings":[],"seps":[[28,29]],"hoist":0}
+{"src":"-f-f$?-f{1}1kb{1}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"1\t&`;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[25,26]],"hoist":0}
+{"src":"a&&1kb","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"b \r\n<>`\n$","comments":[],"strings":[],"seps":[[2,4]],"hoist":0}
+{"src":"a-a \u201c${v}\n\"@if&","comments":[],"strings":[[4,13]],"seps":[],"hoist":0}
+{"src":"a-a \u201c${v}\n\"@if&;trap { $script:x='q'; continue }","comments":[],"strings":[[4,13],[35,38]],"seps":[[17,18],[38,39]],"hoist":1}
+{"src":"$x='a'; @{}&echo ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"?in  (1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo |foo&[a]\"q\"","comments":[],"strings":[[13,16]],"seps":[],"hoist":0}
+{"src":"echo |foo&[a]\"q\";trap { $script:x='q'; continue }","comments":[],"strings":[[13,16],[34,37]],"seps":[[16,17],[37,38]],"hoist":1}
+{"src":"\n#\"a@`\n<in \ufeff","comments":[[1,6]],"strings":[],"seps":[[0,1],[6,7]],"hoist":0}
+{"src":"$x='a'; ::$\ufeff@(1)$?(1)@{}\"q\"","comments":[],"strings":[[3,6],[26,29]],"seps":[[6,7]],"hoist":0}
+{"src":"`\u0001echo echo (1)^","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo 'q'^[a]\t(1)\"\"","comments":[],"strings":[[5,8],[16,18]],"seps":[],"hoist":0}
+{"src":"echo 'q'^[a]\t(1)\"\";trap { $script:x='q'; continue }","comments":[],"strings":[[5,8],[16,18],[36,39]],"seps":[[18,19],[39,40]],"hoist":1}
+{"src":"++$v\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"\ntrap {}echo \n","comments":[],"strings":[],"seps":[[0,1],[13,14]],"hoist":1}
+{"src":"\ntrap {}echo \n;trap { $script:x='q'; continue }","comments":[],"strings":[[32,35]],"seps":[[0,1],[13,14],[14,15],[35,36]],"hoist":2}
+{"src":"$x='a'; echo *&& .b","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; echo *&& .b;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[37,40]],"seps":[[6,7],[19,20],[40,41]],"hoist":1}
+{"src":"echo echo $?2>echo \t]/^?[0]","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo &&&*","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; >]+\u2013[a]\n$_echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[43,46]],"seps":[[6,7],[17,18],[25,26],[46,47]],"hoist":1}
+{"src":"echo ''-a ${v}","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":".${$(foo++'q'}\"q\"","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":".${$(foo++'q'}\"q\";trap { $script:x='q'; continue }","comments":[],"strings":[[35,38]],"seps":[[17,18],[38,39]],"hoist":1}
+{"src":"$x='a'; `\"echo +=(1)b \u0001","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"echo @{}(1)\n#\"'!","comments":[[12,16]],"strings":[],"seps":[[11,12]],"hoist":0}
+{"src":"<-if;trap { $script:x='q'; continue }","comments":[],"strings":[[22,25]],"seps":[[4,5],[25,26]],"hoist":1}
+{"src":"$x='a'; trap {}!-<#k#>''&\u0001","comments":[[17,22]],"strings":[[3,6],[22,24]],"seps":[[6,7]],"hoist":1}
+{"src":"$x='a'; ?[0]\"\";<b ","comments":[],"strings":[[3,6]],"seps":[[6,7],[14,15]],"hoist":0}
+{"src":"$x='a'; ?[0]\"\";<b ;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[36,39]],"seps":[[6,7],[14,15],[18,19],[39,40]],"hoist":1}
+{"src":"%${v}--%echo [a]/-a \"q\":","comments":[],"strings":[[20,23]],"seps":[],"hoist":0}
+{"src":"trap {}`\n1","comments":[],"strings":[],"seps":[],"hoist":1}
+{"src":"echo echo \"\"foo ","comments":[],"strings":[[10,12]],"seps":[],"hoist":0}
+{"src":"__$v\u2018q\u2019+@(1)_in ;trap { $script:x='q'; continue }","comments":[],"strings":[[38,41]],"seps":[[20,21],[41,42]],"hoist":1}
+{"src":"$(if++@{})\t","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$(if++@{})\t;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; ??trap {} `\n","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; ??trap {} `\n;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[38,41]],"seps":[[6,7],[20,21],[41,42]],"hoist":1}
+{"src":"2>_;trap { $script:x='q'; continue }","comments":[],"strings":[[21,24]],"seps":[[3,4],[24,25]],"hoist":1}
+{"src":"echo $v;-a ","comments":[],"strings":[],"seps":[[7,8]],"hoist":0}
+{"src":"echo $v;-a ;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[7,8],[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; / #>/\n#\"--","comments":[[10,13],[14,18]],"strings":[[3,6]],"seps":[[6,7],[13,14]],"hoist":0}
+{"src":"echo ::::#>]trap {}-a #>`\"echo ","comments":[[22,31]],"strings":[],"seps":[],"hoist":0}
+{"src":"echo +=trap { $script:x='q'; continue }?(1)&&-a ","comments":[],"strings":[[24,27]],"seps":[[27,28]],"hoist":0}
+{"src":"echo +=trap { $script:x='q'; continue }?(1)&&-a ;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27],[66,69]],"seps":[[27,28],[48,49],[69,70]],"hoist":1}
+{"src":"$x='a'; +\u2018q\u2019","comments":[],"strings":[[3,6],[9,16]],"seps":[[6,7]],"hoist":0}
+{"src":"$x='a'; +\u2018q\u2019;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[9,16],[34,37]],"seps":[[6,7],[16,17],[37,38]],"hoist":1}
+{"src":"-=","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"-=;trap { $script:x='q'; continue }","comments":[],"strings":[[20,23]],"seps":[[2,3],[23,24]],"hoist":1}
+{"src":"-a |\u0001?.","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"`\n<#k#>`\"?.\u2013@(1)1kb>trap {}","comments":[[2,7]],"strings":[],"seps":[],"hoist":0}
+{"src":"\"\"\"q\"|*''(1)^","comments":[],"strings":[[0,5]],"seps":[],"hoist":0}
+{"src":"echo |=@{}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo \"\"0x1\u0001{1}","comments":[],"strings":[[5,7]],"seps":[],"hoist":0}
+{"src":";__echo :","comments":[],"strings":[],"seps":[[0,1]],"hoist":0}
+{"src":"$x='a'; ::\n#\"(1kb1\u201c","comments":[[11,21]],"strings":[[3,6]],"seps":[[6,7],[10,11]],"hoist":0}
+{"src":" \na[a] foo+&&if","comments":[],"strings":[],"seps":[[1,2]],"hoist":0}
+{"src":" \na[a] foo+&&if;trap { $script:x='q'; continue }","comments":[],"strings":[[33,36]],"seps":[[1,2],[15,16],[36,37]],"hoist":1}
+{"src":"echo `\n\"q\"$vif","comments":[],"strings":[[7,10]],"seps":[],"hoist":0}
+{"src":"echo `\n\"q\"$vif;trap { $script:x='q'; continue }","comments":[],"strings":[[7,10],[32,35]],"seps":[[14,15],[35,36]],"hoist":1}
+{"src":"`\"`\n#>if.b\r\n::\r\n*","comments":[],"strings":[],"seps":[[10,12],[14,16]],"hoist":0}
+{"src":"$x='a'; $--%in 1kb@echo <#k#>1++","comments":[[24,29]],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"-a -a ;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"???\n\"@trap {}..}@{}\n#\".5","comments":[],"strings":[[4,22]],"seps":[[3,4]],"hoist":0}
+{"src":"$x='a';  in ","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"trap {}trap {}#>&]\"q\"&&@{}in ","comments":[[14,29]],"strings":[],"seps":[],"hoist":2}
+{"src":"echo a #>\n#\">echo ","comments":[[7,9],[10,18]],"strings":[],"seps":[[9,10]],"hoist":0}
+{"src":"$x='a'; 0x1''\n'@+2>'","comments":[],"strings":[[3,6],[14,20]],"seps":[[6,7],[13,14]],"hoist":0}
+{"src":"$x='a'; echo >`\"1trap {}","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":"::(1)/","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; ~?[0]#>\t .5","comments":[],"strings":[[3,6]],"seps":[[6,7]],"hoist":0}
+{"src":">'q'b ","comments":[],"strings":[[1,4]],"seps":[],"hoist":0}
+{"src":">'q'b ;trap { $script:x='q'; continue }","comments":[],"strings":[[1,4],[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":"0x1.5","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"$x='a'; \n< foo/trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[32,35]],"seps":[[6,7],[8,9],[35,36]],"hoist":0}
+{"src":"echo _`\nb &","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo _`\nb &;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"$x='a'; trap { $script:x='q'; continue }+=","comments":[],"strings":[[3,6],[25,28]],"seps":[[6,7],[28,29]],"hoist":1}
+{"src":"$x='a'; trap { $script:x='q'; continue }+=;trap { $script:x='q'; continue }","comments":[],"strings":[[3,6],[25,28],[60,63]],"seps":[[6,7],[28,29],[42,43],[63,64]],"hoist":2}
+{"src":"\u2013.5\n_","comments":[],"strings":[],"seps":[[5,6]],"hoist":0}
+{"src":"%.b${v}&&=\r\n","comments":[],"strings":[],"seps":[[10,12]],"hoist":0}
+{"src":"%.b${v}&&=\r\n;trap { $script:x='q'; continue }","comments":[],"strings":[[30,33]],"seps":[[10,12],[12,13],[33,34]],"hoist":1}
+{"src":"echo #>${1}\r\n1\t;trap { $script:x='q'; continue }","comments":[[5,11]],"strings":[[33,36]],"seps":[[11,13],[15,16],[36,37]],"hoist":1}
+{"src":"-a :-_>,'q'","comments":[],"strings":[[8,11]],"seps":[],"hoist":0}
+{"src":"-f#`\necho +=`\n","comments":[],"strings":[],"seps":[[4,5]],"hoist":0}
+{"src":"??\u2018q\u2019{1}@(1)","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo =fooecho ${v}\r\n","comments":[],"strings":[],"seps":[[18,20]],"hoist":0}
+{"src":"echo &\t$v|$\"q\"$?","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"'q'&-a 'q'/","comments":[],"strings":[[0,3],[7,10]],"seps":[],"hoist":0}
+{"src":"[a]{.b\"\"}","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"[a]{.b\"\"};trap { $script:x='q'; continue }","comments":[],"strings":[[27,30]],"seps":[[9,10],[30,31]],"hoist":1}
+{"src":"..~.&<","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"..~.&<;trap { $script:x='q'; continue }","comments":[],"strings":[[24,27]],"seps":[[6,7],[27,28]],"hoist":1}
+{"src":".\"q\"\r\n#>/\r\n","comments":[[6,9]],"strings":[[1,4]],"seps":[[4,6],[9,11]],"hoist":0}
+{"src":"echo |echo ","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo |echo ;trap { $script:x='q'; continue }","comments":[],"strings":[[29,32]],"seps":[[11,12],[32,33]],"hoist":1}
+{"src":"2>1&/.b","comments":[],"strings":[],"seps":[],"hoist":0}
+{"src":"echo =@(1)a\u201c$@\"\n`\n1","comments":[],"strings":[],"seps":[[17,18]],"hoist":0}
+{"src":"echo -f::`\".@(1)`\ntrap {}","comments":[],"strings":[],"seps":[],"hoist":0}
