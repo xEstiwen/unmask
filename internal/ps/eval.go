@@ -13,10 +13,9 @@ import (
 // Budget bounds one Env. Exceeding any limit makes the expression being
 // evaluated Unknown; nothing aborts or panics. A zero limit allows nothing.
 type Budget struct {
-	// Steps is shared by every Eval on the Env: one per node visited, plus
-	// one per 64 bytes of string or 8 array elements an operation
-	// produces or scans, plus regex work by its measured cost (see
-	// scanPerStep). Once spent, everything evaluates to Unknown.
+	// Steps is shared by every Eval on the Env and paid by the cost model
+	// below, before the work it pays for. Once spent, everything
+	// evaluates to Unknown.
 	Steps int
 	// MaxString is the longest string, in bytes, a value may hold.
 	MaxString int
@@ -56,6 +55,39 @@ func NewEnv(b Budget) *Env {
 // such a value, is Unknown.
 func (e *Env) Eval(n Node) Value { return e.eval(n) }
 
+// The cost model. Every operation charges before it does the work, so
+// whatever the input, an Env does no more work than its budget pays for.
+// A step pays for up to about 250ns of work at the rates measured below,
+// and the rates err high: across TestHostileProbes the work done is at
+// most about 0.4µs a step (2µs under the race detector), so the default
+// budget is well under a second of work.
+//   - Every node visited costs 1 step.
+//   - Every array element read, converted or produced costs 1 step
+//     (elems), and every 64 bytes of string read or produced 1 step
+//     (bytes).
+//   - Every call that scans a string (a regex search over one string, a
+//     string method) costs callSteps, so an operator over an array pays
+//     for each element.
+//   - A regex search costs, beyond that, its scan and its matches: see
+//     matches.
+const (
+	callSteps = 4
+	// Go's NFA steps every live thread over every rune: measured at 9-12ns
+	// per rune and instruction, so scanPerStep of them make a step.
+	scanPerStep = 16
+	// Each thread also copies its capture slots (two per group, plus two)
+	// at every rune: measured at 18-21ns per rune and instruction with 66
+	// slots. A search with n slots costs (capSlotUnit+n)/capSlotUnit times
+	// the plain scan.
+	capSlotUnit = 32
+	// A match costs about 250ns, and up to 650ns when Go's backtracker
+	// clears its 32 KB visited set for each one.
+	matchSteps = 4
+	// maxGroups bounds the capture groups of a -replace pattern.
+	// Obfuscators use a handful.
+	maxGroups = 32
+)
+
 // charge spends n steps, reporting whether the budget still holds. Once it
 // fails every later charge fails too.
 func (e *Env) charge(n int) bool {
@@ -70,8 +102,8 @@ func (e *Env) charge(n int) bool {
 // bytes charges for producing or scanning n bytes of string.
 func (e *Env) bytes(n int) bool { return e.charge(n / 64) }
 
-// elems charges for producing n array elements.
-func (e *Env) elems(n int) bool { return e.charge(n / 8) }
+// elems charges for reading or producing n array elements.
+func (e *Env) elems(n int) bool { return e.charge(n) }
 
 func (e *Env) strOK(n int) bool { return n >= 0 && n <= e.b.MaxString }
 func (e *Env) arrOK(n int) bool { return n >= 0 && n <= e.b.MaxArray }
@@ -95,6 +127,9 @@ func (e *Env) node(n Node) Value {
 	case *Var:
 		return e.lookupVar(n.Name)
 	case *TypeLit:
+		if !e.bytes(len(n.Name)) {
+			return unknown
+		}
 		return typeV(canonType(n.Name))
 	case *Binary, *Member, *Index:
 		return e.chain(n)
@@ -103,6 +138,9 @@ func (e *Env) node(n Node) Value {
 	case *Range:
 		return e.rangeV(n)
 	case *Cast:
+		if !e.bytes(len(n.Type)) {
+			return unknown
+		}
 		return e.cast(canonType(n.Type), e.eval(n.X))
 	case *ArrayLit:
 		if !e.arrOK(len(n.Elems)) || !e.elems(len(n.Elems)) {
@@ -235,6 +273,9 @@ func (e *Env) toStr(v Value) (string, bool) {
 // join joins scalar values with sep. A nested array would format as its
 // type name, which is not modelled.
 func (e *Env) join(a []Value, sep string) (string, bool) {
+	if !e.elems(len(a)) {
+		return "", false
+	}
 	parts := make([]string, len(a))
 	total := 0
 	for i, v := range a {
@@ -502,21 +543,37 @@ func (e *Env) unary(n *Unary) Value {
 		return strV(s)
 	case "split":
 		var out []Value
+		// emit adds one field, paying for it first.
+		emit := func(f string) bool {
+			if !e.arrOK(len(out)+1) || !e.elems(1) {
+				return false
+			}
+			out = append(out, strV(f))
+			return true
+		}
 		for _, it := range items(x) {
 			s, ok := scalarStr(it)
-			if !ok || !stableSpace(s) || !e.bytes(len(s)) {
+			if !ok || !e.charge(callSteps) || !e.bytes(len(s)) || !stableSpace(s) {
 				return unknown
 			}
-			// PowerShell trims, then splits on \s+.
-			f := strings.FieldsFunc(s, unicode.IsSpace)
-			if len(f) == 0 {
-				f = []string{""}
+			// PowerShell trims, then splits on \s+: the fields between
+			// runs of white space, or one empty field.
+			n, start := len(out), -1
+			for i, r := range s {
+				switch {
+				case !unicode.IsSpace(r):
+					if start < 0 {
+						start = i
+					}
+				case start >= 0:
+					if !emit(s[start:i]) {
+						return unknown
+					}
+					start = -1
+				}
 			}
-			if !e.arrOK(len(out)+len(f)) || !e.elems(len(f)) {
+			if start >= 0 && !emit(s[start:]) || len(out) == n && !emit("") {
 				return unknown
-			}
-			for _, p := range f {
-				out = append(out, strV(p))
 			}
 		}
 		return arrV(out)
@@ -569,7 +626,7 @@ func (e *Env) index(x, i Value) Value {
 	switch x.Kind {
 	case VStr:
 		var ok bool
-		if !e.bytes(len(x.S)) {
+		if !e.charge(callSteps) || !e.bytes(len(x.S)) {
 			return unknown
 		}
 		if cs, ok = chars(x.S); !ok {
@@ -635,11 +692,17 @@ func (e *Env) cast(t string, x Value) Value {
 		case x.Kind == VNull:
 			return unknown
 		case el == "char" && x.Kind == VStr:
-			if !e.bytes(len(x.S)) {
+			// Counted before converting, so a string too long for an
+			// array is refused without allocating its characters.
+			if !e.charge(callSteps) || !e.bytes(len(x.S)) {
+				return unknown
+			}
+			n := utf8.RuneCountInString(x.S)
+			if !e.arrOK(n) || !e.elems(n) {
 				return unknown
 			}
 			cs, ok := chars(x.S)
-			if !ok || !e.arrOK(len(cs)) || !e.elems(len(cs)) {
+			if !ok {
 				return unknown
 			}
 			out := make([]Value, len(cs))
@@ -722,6 +785,9 @@ func (e *Env) cast(t string, x Value) Value {
 // PowerShell's other numeric string forms (hex, exponents, culture
 // separators, surrounding space) are not modelled.
 func parseDecimal(s string) (int64, bool) {
+	if len(s) > 20 { // a sign and 18 digits; checked before scanning s
+		return 0, false
+	}
 	d := strings.TrimLeft(s, "+-")
 	if len(s)-len(d) > 1 || d == "" || len(d) > 18 {
 		return 0, false
@@ -746,6 +812,10 @@ func (e *Env) format(l, r Value) Value {
 		return unknown
 	}
 	args := items(r)
+	// Scanning the format string and copying its literal text.
+	if !e.charge(callSteps) || !e.bytes(len(f)) {
+		return unknown
+	}
 	var b strings.Builder
 	for i := 0; i < len(f); {
 		switch c := f[i]; c {
@@ -761,6 +831,9 @@ func (e *Env) format(l, r Value) Value {
 			}
 			item := f[i+1 : i+j]
 			i += j + 1
+			if !e.charge(1) { // each item
+				return unknown
+			}
 			idx, align, _ := strings.Cut(item, ",")
 			k, ok1 := smallUint(idx, 6)
 			w, ok2 := int64(0), true
@@ -774,19 +847,19 @@ func (e *Env) format(l, r Value) Value {
 				return unknown
 			}
 			s, ok := scalarStr(args[k])
-			if !ok {
-				return unknown
-			}
-			if !e.strOK(b.Len() + len(s)) {
+			if !ok || !e.strOK(b.Len()+len(s)) {
 				return unknown
 			}
 			pad := 0
 			if aw := int(max(w, -w)); aw > 0 {
+				if !e.bytes(len(s)) { // measuring s
+					return unknown
+				}
 				if n := utf16Len(s); aw > n {
 					pad = aw - n
 				}
 			}
-			if !e.strOK(b.Len() + len(s) + pad) {
+			if !e.strOK(b.Len()+len(s)+pad) || !e.bytes(len(s)+pad) {
 				return unknown
 			}
 			if w > 0 {
@@ -807,9 +880,6 @@ func (e *Env) format(l, r Value) Value {
 			b.WriteByte(c)
 			i++
 		}
-	}
-	if !e.bytes(b.Len()) {
-		return unknown
 	}
 	return strV(b.String())
 }
@@ -838,6 +908,9 @@ func (e *Env) member(m *Member, x Value) Value {
 	} else if v := e.eval(m.Name); v.Kind == VStr {
 		name = v.S
 	} else {
+		return unknown
+	}
+	if !e.bytes(len(name)) {
 		return unknown
 	}
 	name = strings.ToLower(name)
@@ -915,7 +988,7 @@ func (e *Env) strMember(s, name string, call bool, args []Value) Value {
 		}
 		return unknown
 	}
-	if !e.bytes(len(s)) {
+	if !e.charge(callSteps) || !e.bytes(len(s)) {
 		return unknown
 	}
 	switch name {
@@ -947,36 +1020,45 @@ func (e *Env) strMember(s, name string, call bool, args []Value) Value {
 	return unknown
 }
 
+// runeSet is a set of BMP characters.
+type runeSet [0x10000 / 64]uint64
+
+func (rs *runeSet) has(r rune) bool { return r < 0x10000 && rs[r/64]&(1<<(r%64)) != 0 }
+
 // charSet reads a .Split/.Trim separator argument: a char, a one-char
 // string, or an array of those. A longer string converts differently in
 // PowerShell 5 (to char[]) and 7 (to a string overload), so it is not
 // modelled.
-func charSet(args []Value) (map[rune]bool, bool) {
+func (e *Env) charSet(args []Value) (*runeSet, bool) {
 	if len(args) != 1 {
 		return nil, false
 	}
-	set := map[rune]bool{}
-	for _, v := range items(args[0]) {
+	vals := items(args[0])
+	if !e.elems(len(vals)) {
+		return nil, false
+	}
+	set := new(runeSet)
+	for _, v := range vals {
 		if v.Kind != VChar && v.Kind != VStr {
 			return nil, false
 		}
-		cs, ok := oneChar(v.S)
+		c, ok := oneChar(v.S)
 		if !ok {
 			return nil, false
 		}
-		set[cs] = true
+		set[c/64] |= 1 << (c % 64)
 	}
-	return set, len(set) > 0
+	return set, len(vals) > 0
 }
 
 func (e *Env) trim(s, name string, args []Value) Value {
 	in := unicode.IsSpace
 	if len(args) > 0 {
-		set, ok := charSet(args)
+		set, ok := e.charSet(args)
 		if !ok {
 			return unknown
 		}
-		in = func(r rune) bool { return set[r] }
+		in = set.has
 	} else if !stableSpace(s) {
 		return unknown
 	}
@@ -1042,8 +1124,10 @@ func (e *Env) strReplace(s string, args []Value) Value {
 	if old == "" {
 		return unknown // .NET throws
 	}
-	size := len(s) + strings.Count(s, old)*(len(repl)-len(old))
-	if !e.strOK(size) || !e.bytes(size) {
+	// Replacing searches again from each match: about 10ns a match.
+	n := strings.Count(s, old)
+	size := len(s) + n*(len(repl)-len(old))
+	if !e.strOK(size) || !e.charge(n/16) || !e.bytes(size) {
 		return unknown
 	}
 	return strV(strings.ReplaceAll(s, old, repl))
@@ -1054,29 +1138,35 @@ func (e *Env) strReplace(s string, args []Value) Value {
 func (e *Env) strSplit(s string, args []Value) Value {
 	in := unicode.IsSpace
 	if len(args) > 0 {
-		set, ok := charSet(args)
+		set, ok := e.charSet(args)
 		if !ok {
 			return unknown
 		}
-		in = func(r rune) bool { return set[r] }
+		in = set.has
 	} else if !stableSpace(s) {
 		return unknown
 	}
 	var out []Value
+	// emit adds one field, paying for it first.
+	emit := func(f string) bool {
+		if !e.arrOK(len(out)+1) || !e.elems(1) {
+			return false
+		}
+		out = append(out, strV(f))
+		return true
+	}
 	start := 0
 	for i, r := range s {
 		if in(r) {
-			out = append(out, strV(s[start:i]))
+			if !emit(s[start:i]) {
+				return unknown
+			}
 			// An invalid byte reads as U+FFFD but is one byte wide.
 			_, w := utf8.DecodeRuneInString(s[i:])
 			start = i + w
-			if !e.arrOK(len(out) + 1) {
-				return unknown
-			}
 		}
 	}
-	out = append(out, strV(s[start:]))
-	if !e.elems(len(out)) {
+	if !emit(s[start:]) {
 		return unknown
 	}
 	return arrV(out)
@@ -1111,6 +1201,10 @@ type netRegex struct {
 	parseSteps int
 	groups     int            // capture groups, numbered as Go numbers them
 	names      map[string]int // named groups by Go number
+	longest    int            // the longest group name
+	// stretch bounds, in runes, how far one search can scan past the end
+	// of the match it reports; -1 when only the input's end bounds it.
+	stretch int
 	// fold: case-insensitive in any part, by the operator or an inline
 	// (?i). Go's Unicode case folding differs from .NET's, and Go's parser
 	// folds a class range character by character, so any non-ASCII
@@ -1128,7 +1222,8 @@ type netRegex struct {
 // regex analyses pattern without compiling it, or returns nil when it is
 // not modelled.
 func (e *Env) regex(pat string, ci bool) *netRegex {
-	if len(pat) > maxPattern {
+	// The key is a copy of the pattern, and hashed to look it up.
+	if len(pat) > maxPattern || !e.bytes(len(pat)) {
 		return nil
 	}
 	key := "c" + pat
@@ -1219,14 +1314,13 @@ func (e *Env) analyze(pat string, ci bool) *netRegex {
 	}
 	rx.names = map[string]int{}
 	captures(tree, rx)
+	rx.stretch = stretch(tree)
 	return rx
 }
 
-// progSize estimates the compiled program size of r: repeats multiply
-// their body, as compiling expands them. It saturates past maxInsts. It
-// is an estimate, not a bound: usually up to 2x over the real size, it
-// can also undercount nested stars over nullable bodies by up to about
-// 2x, which the caps tolerate.
+// progSize bounds the compiled program size of r: repeats multiply their
+// body, as compiling expands them. It saturates past maxInsts. It is
+// usually up to 2x over the real size.
 func progSize(r *syntax.Regexp) int {
 	sum := func(subs []*syntax.Regexp) int {
 		n := len(subs)
@@ -1244,7 +1338,8 @@ func progSize(r *syntax.Regexp) int {
 	case syntax.OpCapture:
 		n = 2 + progSize(r.Sub[0])
 	case syntax.OpStar, syntax.OpPlus, syntax.OpQuest:
-		n = 1 + progSize(r.Sub[0])
+		// x* over a nullable x compiles as (x+)?: two more.
+		n = 2 + progSize(r.Sub[0])
 	case syntax.OpRepeat:
 		count := r.Max
 		if count < 0 {
@@ -1267,6 +1362,7 @@ func captures(r *syntax.Regexp, rx *netRegex) {
 		rx.groups = max(rx.groups, r.Cap)
 		if r.Name != "" {
 			rx.names[r.Name] = r.Cap
+			rx.longest = max(rx.longest, len(r.Name))
 		}
 	}
 	for _, s := range r.Sub {
@@ -1377,6 +1473,111 @@ func groupName(s string) bool {
 	return true
 }
 
+// maxRunes is the most runes r can match, or -1 when that is unbounded.
+func maxRunes(r *syntax.Regexp) int {
+	const most = 1 << 30
+	switch r.Op {
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText,
+		syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary, syntax.OpNoMatch:
+		return 0
+	case syntax.OpLiteral:
+		return len(r.Rune)
+	case syntax.OpCharClass, syntax.OpAnyCharNotNL, syntax.OpAnyChar:
+		return 1
+	case syntax.OpCapture, syntax.OpQuest:
+		return maxRunes(r.Sub[0])
+	case syntax.OpStar, syntax.OpPlus, syntax.OpRepeat:
+		m := maxRunes(r.Sub[0])
+		switch {
+		case m == 0:
+			return 0
+		case m < 0 || r.Op != syntax.OpRepeat || r.Max < 0:
+			return -1
+		}
+		return min(m*r.Max, most) // m is at most 1<<30 and Max 1000: no overflow
+	case syntax.OpConcat, syntax.OpAlternate:
+		n := 0
+		for _, s := range r.Sub {
+			m := maxRunes(s)
+			if m < 0 {
+				return -1
+			}
+			if r.Op == syntax.OpConcat {
+				n = min(n+m, most)
+			} else {
+				n = max(n, m)
+			}
+		}
+		return n
+	}
+	return -1
+}
+
+// stretch bounds how far one search for r can scan past the end of the
+// match it reports, in runes, or is -1 when only the input's end bounds
+// it. Go's FindAll restarts each search at the previous match's end, and
+// a search goes on while a thread that outranks the match it holds is
+// alive: 'a[^z]*z|a' over 'aaa…' scans to the end of the input for every
+// 'a', so the matches cost the square of its length.
+//
+// A thread is no older than the match, so a pattern of at most m runes
+// stops within m runes. So does a pattern ending in a loop over one
+// character, X+ or X*, after a part of at most m runes: a thread inside
+// the loop reaches the match at every rune, so it is never alive past
+// the end of the match the search reports, and a thread before the loop
+// is within m runes of its start.
+func stretch(r *syntax.Regexp) int {
+	if m := maxRunes(r); m >= 0 {
+		return m
+	}
+	oneRune := func(r *syntax.Regexp) bool {
+		switch r.Op {
+		case syntax.OpCharClass, syntax.OpAnyCharNotNL, syntax.OpAnyChar:
+			return true
+		case syntax.OpLiteral:
+			return len(r.Rune) == 1
+		}
+		return false
+	}
+	loop := func(r *syntax.Regexp) bool {
+		for r.Op == syntax.OpCapture {
+			r = r.Sub[0]
+		}
+		return (r.Op == syntax.OpStar || r.Op == syntax.OpPlus) && oneRune(r.Sub[0])
+	}
+	switch r.Op {
+	case syntax.OpCapture:
+		return stretch(r.Sub[0])
+	case syntax.OpAlternate: // each branch ends where the pattern does
+		n := 0
+		for _, s := range r.Sub {
+			m := stretch(s)
+			if m < 0 {
+				return -1
+			}
+			n = max(n, m)
+		}
+		return n
+	case syntax.OpStar, syntax.OpPlus:
+		if loop(r) {
+			return 1
+		}
+	case syntax.OpConcat:
+		if last := len(r.Sub) - 1; loop(r.Sub[last]) {
+			n := 1
+			for _, s := range r.Sub[:last] {
+				m := maxRunes(s)
+				if m < 0 {
+					return -1
+				}
+				n += m
+			}
+			return n
+		}
+	}
+	return -1
+}
+
 // nullable reports whether r can match the empty string somewhere.
 // Assertions (^ $ \b) match empty, so they count.
 func nullable(r *syntax.Regexp) bool {
@@ -1407,13 +1608,28 @@ func nullable(r *syntax.Regexp) bool {
 	return true
 }
 
-// matches finds the matches of rx in s, or reports that the input is one
-// where .NET and Go would disagree or the budget does not cover the scan.
+// matches finds at most limit (-1: all) matches of rx in s, with the
+// submatches when sub is set, or reports that the input is one where .NET
+// and Go would disagree or that the budget does not cover the search.
+//
+// The search is paid for before it runs. Go's FindAll searches again from
+// each match's end, so a search costs the runes from there to its own
+// match's end, plus up to rx.stretch runes past it (to the input's end
+// when unbounded), each times the program size and the capture factor.
+// The runes up to the match ends add up to len(s), charged at once with
+// the call; each match is charged matchSteps plus its stretch. The
+// matches the budget left can pay for are reserved before searching, and
+// those not found are refunded.
 func (e *Env) matches(rx *netRegex, re *regexp.Regexp, s string, sub bool, limit int) ([][]int, bool) {
-	// Go's NFA simulation is O(len(s) * program size): measured at 10-15ns
-	// per byte and instruction, against well under 1µs for a node visit.
-	// Charged first, as it also covers the input checks below.
-	if !e.charge(len(s)/64 + len(s)*rx.insts/scanPerStep) {
+	ncap := 2 // the match's own bounds
+	if sub {
+		ncap = 2 * (rx.groups + 1)
+	}
+	scan := func(runes int) int { // at most 4M × 16K × 98: no overflow
+		return runes * rx.insts * (capSlotUnit + ncap) / (capSlotUnit * scanPerStep)
+	}
+	// The input checks below are linear too.
+	if !e.charge(callSteps + len(s)/64 + scan(len(s))) {
 		return nil, false
 	}
 	if !bmpOnly(s) || rx.fold && !isASCII(s) ||
@@ -1421,28 +1637,32 @@ func (e *Env) matches(rx *netRegex, re *regexp.Regexp, s string, sub bool, limit
 		rx.dollar && strings.IndexByte(s, '\n') >= 0 {
 		return nil, false
 	}
-	// The budget left bounds how many matches to look for.
-	n := (e.b.Steps-e.steps)/matchSteps + 1
+	past := len(s)
+	if rx.stretch >= 0 && rx.stretch < past {
+		past = rx.stretch
+	}
+	per := matchSteps + ncap/16 + scan(past+1) // ncap/16: the match's slots
+	n := (e.b.Steps - e.steps) / per
 	if limit >= 0 && limit < n {
 		n = limit
 	}
+	if !e.charge(n * per) {
+		return nil, false
+	}
 	var m [][]int
-	if sub {
+	switch {
+	case n == 0:
+	case sub:
 		m = re.FindAllStringSubmatchIndex(s, n)
-	} else {
+	default:
 		m = re.FindAllStringIndex(s, n)
 	}
-	return m, e.charge(len(m) * matchSteps)
+	if len(m) == n && n != limit { // the budget ran out before the matches did
+		return nil, e.charge(e.b.Steps + 1)
+	}
+	e.steps -= (n - len(m)) * per
+	return m, true
 }
-
-// Regex work is charged by its measured cost: scanning one step per
-// scanPerStep byte-instructions, each match (about 250ns in Go's engine)
-// matchSteps steps. The default budget then bounds regex work to tens of
-// milliseconds.
-const (
-	scanPerStep = 16
-	matchSteps  = 4
-)
 
 // replaceArgs reads the right side of -replace: pattern or pattern,
 // replacement.
@@ -1470,15 +1690,22 @@ func (e *Env) replace(cs bool, l, r Value) Value {
 		return unknown
 	}
 	rx := e.regex(pat, !cs)
-	if rx == nil {
+	if rx == nil || rx.groups > maxGroups {
 		return unknown
 	}
-	if !e.bytes(len(repl)) {
+	// Reading the replacement, and a segment or two for each $ in it.
+	if !e.bytes(len(repl)) || !e.charge(2*strings.Count(repl, "$")+1) {
 		return unknown
 	}
 	segs, ok := parseReplacement(repl, rx)
 	if !ok {
 		return unknown
+	}
+	// Submatches cost a copy of every capture slot per thread and rune,
+	// so they are asked for only when the replacement uses a group.
+	sub := false
+	for _, sg := range segs {
+		sub = sub || sg.group > 0
 	}
 	re := e.compiled(rx) // once for every element
 	if re == nil {
@@ -1489,10 +1716,13 @@ func (e *Env) replace(cs bool, l, r Value) Value {
 		if !ok {
 			return unknown
 		}
-		return e.replaceOne(rx, re, segs, s)
+		return e.replaceOne(rx, re, segs, sub, s)
 	}
 	if l.Kind != VArray {
 		return one(l)
+	}
+	if !e.elems(len(l.A)) {
+		return unknown
 	}
 	out := make([]Value, len(l.A))
 	for i, v := range l.A {
@@ -1522,6 +1752,19 @@ type replSeg struct {
 func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
 	var segs []replSeg
 	var lit strings.Builder
+	// brace is the position of the next } at or after the last search,
+	// or len(s): each byte is searched once however many ${ there are.
+	brace := -1
+	nextBrace := func(from int) int {
+		if brace < from {
+			if k := strings.IndexByte(s[from:], '}'); k >= 0 {
+				brace = from + k
+			} else {
+				brace = len(s)
+			}
+		}
+		return brace
+	}
 	// ref adds a group reference. A numeric one means a different group
 	// in .NET than in Go when named and unnamed groups are mixed.
 	ref := func(g int, numeric bool) bool {
@@ -1603,10 +1846,11 @@ func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
 					i = j + 1
 					continue
 				}
-			} else if k := strings.IndexByte(s[i+2:], '}'); k > 0 {
-				if g, ok := rx.names[s[i+2:i+2+k]]; ok {
+			} else if b := nextBrace(i + 2); b < len(s) && b > i+2 && b-(i+2) <= rx.longest {
+				// No longer than a name: hashing it is bounded too.
+				if g, ok := rx.names[s[i+2:b]]; ok {
 					ref(g, false)
-					i += 3 + k
+					i = b + 1
 					continue
 				}
 			}
@@ -1620,8 +1864,8 @@ func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
 	return segs, true
 }
 
-func (e *Env) replaceOne(rx *netRegex, re *regexp.Regexp, segs []replSeg, s string) Value {
-	ms, ok := e.matches(rx, re, s, true, -1)
+func (e *Env) replaceOne(rx *netRegex, re *regexp.Regexp, segs []replSeg, sub bool, s string) Value {
+	ms, ok := e.matches(rx, re, s, sub, -1)
 	if !ok {
 		return unknown
 	}

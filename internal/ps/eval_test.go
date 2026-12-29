@@ -2,6 +2,7 @@ package ps
 
 import (
 	"fmt"
+	"regexp/syntax"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -681,5 +682,321 @@ func TestEvalNeverPanics(t *testing.T) {
 				e.Eval(st)
 			}
 		}()
+	}
+}
+
+// raceScale is how much slower the race detector makes this package's
+// work; time limits are scaled by it.
+func raceScale() time.Duration {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key == "-race" && s.Value == "true" {
+				return 10
+			}
+		}
+	}
+	return 1
+}
+
+type hostileProbe struct {
+	name string
+	src  string      // one or more statements, evaluated in order on one Env
+	env  func() *Env // nil: a fresh Env with the default budget
+}
+
+// hostileProbes are the inputs reviewers built to make one Env do more
+// work than its budget pays for, and their siblings.
+func hostileProbes() []hostileProbe {
+	R := strings.Repeat
+	arr := `((,'a')*65536)`
+	var ps []hostileProbe
+	add := func(name, src string) { ps = append(ps, hostileProbe{name: name, src: src}) }
+
+	// Capture-heavy submatch scans: Go's NFA copies every capture slot
+	// per thread per byte.
+	for _, c := range [][2]int{{3000, 100}, {3000, 170}, {3000, 200}, {2000, 150}, {1000, 550}, {400, 1500}, {200, 3000}, {32, 20000}} {
+		add(fmt.Sprintf("captures %d groups, %d bytes", c[0], c[1]),
+			fmt.Sprintf(`('b'*%d) -creplace ('(a)?'*%d+'b'),'x'`, c[1], c[0]))
+	}
+	add("32 groups and 3000 optional chars", `('b'*2000) -creplace ('(a)?'*32+'a?'*3000+'b'),'$1'`)
+	add("8 groups, many matches", `('abcdefgh'*10000) -creplace '(a)(b)(c)(d)(e)(f)(g)(h)','$8$7$6$5$4$3$2$1'`)
+	add("29 optional groups", `('a'*20000) -creplace ('`+R("(a?)", 29)+`a'),'$1'`)
+	add("200 optional groups", `('a'*5000) -creplace ('`+R("(a?)", 200)+`a'),'$1'`)
+	add("500 optional groups", `('a'*1000) -creplace ('`+R("(a?)", 500)+`a'),'$1'`)
+	add("groups unused by the replacement", `('b'*20000) -creplace ('(a)?'*30+'b'),'x'`)
+
+	// Per-element regex calls over a 65,536-element array, chained.
+	for _, n := range []int{1, 10, 100, 1000} {
+		add(fmt.Sprintf("array -replace x%d", n), arr+R(` -replace 'x','y'`, n))
+	}
+	add("array -split ','", arr+` -split ','`)
+	add("array -split x20", arr+R(` -split 'x'`, 20))
+	add("array -split x100", arr+R(` -split 'x'`, 100))
+	add("array -csplit x20", arr+R(` -csplit 'x'`, 20))
+	add("100 nested unary -split", R(`-split `, 100)+arr)
+	add("array -join ','", arr+` -join ','`)
+	add("array -join '' x20", arr+R(` -join ''`, 20))
+	add("array of empty strings -join", `((,'')*65536) -join ''`)
+	add("unary -join of empty strings", `-join ((,'')*65536)`)
+	add("[string[]] array", `[string[]]`+arr)
+	add("[string[]] x20", R(`[string[]]`, 20)+arr)
+	add("[char[]] of 65536 ints", `[char[]](1..65536)`)
+	add("array + array", arr+`+`+arr)
+	add("@( ) x20", R(`@(`, 20)+arr+R(`)`, 20))
+	add("array -replace with groups", arr+` -replace '(a)','$1$1'`)
+	add("array in a string", `"$(`+arr+`)"`)
+	add("[string]::Join over an array", `[string]::Join(',', `+arr+`)`)
+	add("[string]::Concat of empty strings", `[string]::Concat(((,'')*65536))`)
+
+	// FindAll restarts each search where the last match ended; a thread
+	// that outranks the match can scan to the end of the input each time.
+	add("overrun, backtracker", `('a'*20000) -creplace 'a[^z]*z|a','x'`)
+	add("overrun, NFA", `('a'*200000) -creplace 'a[^z]*z|a','x'`)
+	add("overrun -csplit, backtracker", `('a'*20000) -csplit 'a[^z]*z|a'`)
+	add("overrun -csplit, NFA", `('a'*200000) -csplit 'a[^z]*z|a'`)
+	add("overrun with .*", `('a'*100000) -creplace 'a.*z|a','x'`)
+	add("nested plus", `('a'*20000) -creplace '(?:a+)+b','x'`)
+	add("100 stars", `('a'*20000) -creplace ('`+R(`a*`, 100)+`b'),'x'`)
+	add("3000 optional, -csplit on 2000", `('a'*2000) -csplit ('`+R(`a?`, 3000)+`c')`)
+	add("3000 optional classes, -csplit", `('a'*20000) -csplit ('`+R(`[ab]?`, 3000)+`c')`)
+	add("100,000 one-byte matches", `('a'*100000) -creplace 'a','xyz'`)
+	add("4,000,000 one-byte matches", `('a'*4000000) -creplace 'a','xyz'`)
+	add("100,000-way -csplit", `('a,'*100000) -csplit ','`)
+	add("2,000,000-way -csplit", `('a,'*2000000) -csplit ','`)
+	add("\\s+ over 4 MB", `('a '*2000000) -split '\s+'`)
+
+	// Replacement strings scanned more than once.
+	add("${ with no }", `'a' -replace 'a',('${'*2000000)`)
+	add("${ with one } at the end", `'a' -replace '(?<n>a)',(('${'*1000000)+'}')`)
+	add("many $& segments", `('a'*1000) -replace 'a',('$&'*1000000)`)
+
+	// Compile and parse bombs.
+	add("compile bomb", `'a' -replace ('[a-z]{1000}'*3000),'x'`)
+	add("8 compile bombs with $_", R(`'a' -replace (('[a-z]{1000}'*3000)+'N'),'$_'`+"\n", 8))
+	var distinct []string
+	for i := 0; i < 100; i++ {
+		distinct = append(distinct, fmt.Sprintf(`'a' -replace (('[a-z]{1000}'*7)+'N%d'),'x'`, i))
+	}
+	add("100 distinct large patterns", strings.Join(distinct, "\n"))
+	add("fold bomb -creplace", "'a' -creplace ('(?i)[A-￮]'*5000),'x'")
+	add("fold bomb -csplit", "'a' -csplit ('(?i)[A-￮]'*5000)")
+	add("fold bomb 1000", "'a' -creplace ('(?i)[A-￮]'*1000),'x'")
+	fill := ""
+	for i := 0; i < maxCached; i++ {
+		fill += fmt.Sprintf("'a' -replace 'b%d','x'\n", i)
+	}
+	for _, reps := range []int{7200, 1400, 1000, 800, 400} {
+		p := fmt.Sprintf(`((,'a')*100) -creplace ('(?i)['+('\x00-\xff'*%d)+']'),'x'`, reps)
+		ps = append(ps,
+			hostileProbe{name: fmt.Sprintf("full cache, %d ranges", reps), src: fill + p},
+			hostileProbe{name: fmt.Sprintf("full insts, %d ranges", reps), src: p, env: func() *Env {
+				e := NewEnv(DefaultBudget())
+				e.rxInsts = maxCachedInsts
+				return e
+			}})
+		add(fmt.Sprintf("-replace, %d ranges", reps), fmt.Sprintf(`((,'a')*100) -replace ('['+('\x00-\xff'*%d)+']'),'x'`, reps))
+		add(fmt.Sprintf("full cache -split, %d ranges", reps), fill+fmt.Sprintf(`((,'a')*100) -split ('['+('\x00-\xff'*%d)+']')`, reps))
+	}
+	// Pattern families: analysing, compiling and scanning each.
+	alt := func(n int, f func(int) string) string {
+		var p []string
+		for i := 0; i < n; i++ {
+			p = append(p, f(i))
+		}
+		return strings.Join(p, "|")
+	}
+	nestAlt := "a"
+	for i := 0; i < 900; i++ {
+		nestAlt = "(?:" + nestAlt + "|b)"
+	}
+	for _, f := range []struct {
+		name, pat string
+		ci        bool
+	}{
+		{"fold one class of 1000 ranges", "[" + R(`\x00-\xff`, 1000) + "]", true},
+		{"fold 2000 classes", R(`[\x41-\xff]`, 2000), true},
+		{"fold negated class", "[^" + R(`\x41-\xff`, 3000) + "]", true},
+		{"fold 5000 [a-z]", R(`[a-z]`, 5000), true},
+		{"7000 ranges", "[" + R(`\x00-\xff`, 7000) + "]", false},
+		{"a{1000} x16", R(`a{1000}`, 16), false},
+		{"[a-z]{1000} x16", R(`[a-z]{1000}`, 16), false},
+		{"(?:a?){1000}b", `(?:a?){1000}b`, false},
+		{"nested repeats", R(`(((a{10}){10}){10})`, 10), false},
+		{"900 nested groups", R(`(?:`, 900) + "a" + R(`)`, 900), false},
+		{"900 nested stars", R(`(?:`, 900) + "a" + R(`)*`, 900) + "b", false},
+		{"alternation a|aa|…", alt(349, func(i int) string { return R("a", i+1) }), false},
+		{"alternation of 4000", alt(4000, func(i int) string { return fmt.Sprintf("%c%c", 'a'+i%26, 'a'+(i/26)%26) }), false},
+		{"900 nested alternations", nestAlt, false},
+		{"class soup", R(`[\w\d\s.-]`, 5000), false},
+		{"5000 groups", R("(a)", 5000), false},
+		{"5000 lazy stars", R(".*?a", 5000), false},
+		{"anchored onepass", "^" + R("(?:a|b)", 3000), false},
+		{"onepass classes", "^" + R("(?:[a-c]x|[d-f]y)", 2000), false},
+		{"3000 lazy pluses", R("[a-z]+?", 3000) + "b", false},
+		{"30000 dots", R(".", 30000), false},
+		{"20000 anchors", R("^a", 20000), false},
+		{"20000 \\b", R(`\ba`, 20000), false},
+	} {
+		op := "-creplace"
+		if f.ci {
+			op = "-replace"
+		}
+		add("pattern: "+f.name, fmt.Sprintf(`('ab'*20000) %s '%s','x'`, op, f.pat))
+	}
+
+	// Work the reviewers measured as fitting, kept so it stays that way.
+	add("-f with 65,536 arguments", `('{0}'*65536) -f `+arr)
+	add("-f indexing 65,536 arguments", `'{65535}{0}' -f (1..65536)`)
+	add("-f of 1,300,000 empty items", `('{0}'*1300000) -f ''`)
+	add("-f aligning a 4 MB argument", `('{0,1}'*1000) -f ('x'*4000000)`)
+	add(".Replace over 4 MB", `('a'*4000000).Replace('a','b')`)
+	add(".Replace removing 2,000,000", `('ab'*2000000).Replace('a','')`)
+	add(".Replace halving", `('a'*4000000).Replace('aa','a')`)
+	add(".Split with a 65,536-element set", `('a,'*2000000).Split((,',')*65536)`)
+	add(".Trim with a 65,536-element set", `('a,'*2000000).Trim((,',')*65536)`)
+	add(".Split() over 4 MB", `('a '*2000000).Split()`)
+	add("4 MB indexed by 65,536 positions", `('a'*4000000)[0..65535]`)
+	add("4 MB indexed by 65,536 copies", `('a'*4000000)[(,-1)*65536]`)
+	add("non-ASCII 4 MB indexed", `('é'*2000000)[0..65535]`)
+	add("[char[]] of 4 MB", `[char[]]('a'*4000000)`)
+	add("[char[]] of 60,000", `[char[]]('a'*60000)`)
+	add("unary -split of 4 MB", `-split ('a '*2000000)`)
+	add(".Substring of 4 MB", `('é'*2000000).Substring(1)`)
+	add(".Insert into 4 MB", `('é'*2000000).Insert(1,'x')`)
+	add(".ToCharArray of 4 MB", `('a'*4000000).ToCharArray()`)
+	add(".ToUpper of 4 MB", `('a'*4000000).ToUpper()`)
+	add(".Trim() of 4 MB", `(' '*4000000).Trim()`)
+	add("[int] of 4 MB of signs", `[int]('+'*4000000)`)
+	add("a 4 MB member name", `'a'.('x'*4000000)()`)
+	return ps
+}
+
+// TestHostileProbes evaluates every hostile probe within a second (times
+// the race detector's slowdown), and a thousand of them on one Env within
+// two. It logs the worst ratio of time to steps.
+func TestHostileProbes(t *testing.T) {
+	old := debug.SetMaxStack(8 << 20)
+	defer debug.SetMaxStack(old)
+	scale := raceScale()
+	probes := hostileProbes()
+	worst, worstName := 0.0, ""
+	var total time.Duration
+	for _, p := range probes {
+		stmts := Parse(p.src).Stmts
+		e := NewEnv(DefaultBudget())
+		if p.env != nil {
+			e = p.env()
+		}
+		start := time.Now()
+		for _, s := range stmts {
+			e.Eval(s)
+		}
+		d := time.Since(start)
+		total += d
+		if d > scale*time.Second {
+			t.Errorf("%s: took %v, want under %v", p.name, d, scale*time.Second)
+		}
+		// Below a millisecond the ratio is noise, and harmless.
+		if r := float64(d.Microseconds()) / float64(max(e.steps, 1)); d > time.Millisecond && r > worst {
+			worst, worstName = r, p.name
+		}
+	}
+	t.Logf("%d probes in %v; worst %.3f µs/step (%s)", len(probes), total, worst, worstName)
+
+	// The worst shapes, a thousand statements on one Env.
+	var src []string
+	for i := 0; len(src) < 1000; i++ {
+		for _, line := range strings.Split(probes[i%len(probes)].src, "\n") {
+			if line != "" {
+				src = append(src, line)
+			}
+		}
+	}
+	stmts := Parse(strings.Join(src[:1000], "\n")).Stmts
+	e := NewEnv(DefaultBudget())
+	start := time.Now()
+	for _, s := range stmts {
+		e.Eval(s)
+	}
+	if d := time.Since(start); d > 2*scale*time.Second {
+		t.Errorf("%d statements on one Env took %v, want under %v", len(stmts), d, 2*scale*time.Second)
+	} else {
+		t.Logf("%d statements on one Env in %v", len(stmts), d)
+	}
+}
+
+// TestCommonShapes checks that the cost model leaves room for the work
+// real obfuscation does: operators over arrays of a few hundred elements
+// and over strings of tens of kilobytes.
+func TestCommonShapes(t *testing.T) {
+	R := strings.Repeat
+	// each checks that src gives n elements that join to want, 300 times.
+	each := func(src string, n int, want string) {
+		t.Helper()
+		got := strElems(t, src, evalSrc(t, src))
+		if len(got) != n || strings.Join(got, "") != R(want, 300) {
+			t.Errorf("Eval(%.50q…) = %d elements, want %d joining to 300 %q", src, len(got), n, want)
+		}
+	}
+	each(`((,'axbx')*300) -replace 'x','y'`, 300, "ayby")
+	each(`((,'aXbXc')*300) -creplace 'X','-'`, 300, "a-b-c")
+	each(`((,'a1b2')*300) -replace '([^a-z])',''`, 300, "ab")
+	each(`((,'ab')*300) -replace '(a)(b)','$2$1'`, 300, "ba")
+	each(`((,'ab cd,ef')*300) -split '\W+'`, 900, "abcdef")
+	checkStrs(t, []strCase{
+		{`((,'ab')*300) -join ''`, R("ab", 300)},
+		{`-join ((,'ab')*300)`, R("ab", 300)},
+		{`-join ('abcdefghij'*30)[-1..-300]`, R("jihgfedcba", 30)},
+		{`('{0}{1}{2}'*100) -f 'x','y','z'`, R("xyz", 100)},
+		{`'{299}{0}' -f (1..300)`, "3001"},
+		{`('a1b2'*5000) -replace '[^a-z]',''`, R("ab", 5000)},
+		{`('a  b'*5000) -replace '\s+',' '`, R("a b", 5000)},
+	})
+	if v := evalSrc(t, `('ab  '*5000) -split '\s+'`); v.Kind != VArray || len(v.A) != 5001 {
+		t.Errorf("5000-way -split '\\s+' = %v with %d elements, want 5001", v.Kind, len(v.A))
+	}
+	if v := evalSrc(t, `('ab,cd;'*2000) -split '[,;]'`); v.Kind != VArray || len(v.A) != 4001 {
+		t.Errorf("4000-way -split '[,;]' = %v with %d elements, want 4001", v.Kind, len(v.A))
+	}
+}
+
+// TestRegexCostBounds checks the two estimates the scan charges rest on:
+// progSize is at least the real program size, and stretch is what the
+// patterns' structure allows.
+func TestRegexCostBounds(t *testing.T) {
+	for _, p := range []string{
+		"a", "abc", "(a)?", "(?:(?:a?)*)*b", "(?:a*)*b", "(?:a|b)*c", "((a*)*)+b",
+		"(?:a?){1000}b", `\s+`, "[a-z]{1000}", "(?:(?:a*b*)*c*)*d", "x*y*z+",
+		"(?:(?:(?:(?:a?)*)*)*)*b", "(a{2,}){3,5}", "(?i)abc|d+e", `^\b(a|b)$`,
+		"a{0,3}?b", "(?:x?){500}y", "(?:(?:a|)|b)+c",
+	} {
+		tree, err := syntax.Parse(p, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prog, err := syntax.Compile(tree.Simplify())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if est := progSize(tree) + 2; est < len(prog.Inst) {
+			t.Errorf("progSize(%q) = %d, under the real %d", p, est, len(prog.Inst))
+		}
+	}
+	for _, c := range []struct {
+		pat  string
+		want int
+	}{
+		{"a", 1}, {"abc", 3}, {`\s+`, 1}, {`[^a-z]+`, 1}, {`(\w+)`, 1}, {`a\s*`, 2},
+		{`x{2,5}`, 5}, {"a|bc", 2}, {`\b\w+`, 1}, {`[a-z]+?`, 1}, {`a+|b*`, 1},
+		{"a[^z]*z|a", -1}, {"a.*b", -1}, {`\s*,\s*`, -1}, {"x+y", -1}, {"(?:ab)+", -1},
+		{`\s+$`, -1}, {"(a+)+", -1},
+	} {
+		tree, err := syntax.Parse(c.pat, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := stretch(tree); got != c.want {
+			t.Errorf("stretch(%q) = %d, want %d", c.pat, got, c.want)
+		}
 	}
 }
