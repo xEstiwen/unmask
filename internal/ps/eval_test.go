@@ -483,6 +483,11 @@ func TestBudgetGrowth(t *testing.T) {
 		"'a' -creplace ('(?i)[A-\uffee]'*5000),'x'",
 		"'a' -csplit ('(?i)[A-\uffee]'*5000)",
 		"'a' -creplace ('(?i)[A-\uffee]'*1000),'x'",
+		// Work on a big argument that is refused cheaply.
+		`'a,b'.Split(('x'*4000000))`,
+		`[char]('x'*4000000)`,
+		`"{0,1}{0,1}{0,1}" -f ('x'*4000000)`,
+		`'a' -replace ('x'*4000000),'y'`,
 		`('ab'*60000) -split 'b'`,
 		`('a'*1000000).Replace('a','aaaaaaaa')`,
 		`"{0,100000000}" -f 'a'`,
@@ -545,6 +550,50 @@ func TestBudgetGrowth(t *testing.T) {
 	}
 	if v := e.Eval(Parse(`'a'`).Stmts[0]); v.Kind != VUnknown {
 		t.Errorf("after 100 large compiles the budget should be spent, got %v", v.Kind)
+	}
+	// A program the cache cannot keep is still compiled once per operator,
+	// not once per array element, and each parse of the pattern (to
+	// analyse it, and again inside regexp.Compile) is paid for. P is ASCII
+	// but case-insensitive, so Go folds every \x00-\xff range while
+	// parsing: about 55ms a parse at 64 KB.
+	pat := func(reps int) string {
+		return fmt.Sprintf(`((,'a')*100) -creplace ('(?i)['+('\x00-\xff'*%d)+']'),'x'`, reps)
+	}
+	fullCache := func() *Env { // the 256-entry pattern cache is full
+		e := NewEnv(DefaultBudget())
+		for i := 0; i < maxCached; i++ {
+			e.Eval(Parse(fmt.Sprintf(`'a' -replace 'b%d','x'`, i)).Stmts[0])
+		}
+		if len(e.rx) != maxCached {
+			t.Fatalf("cache holds %d patterns, want %d", len(e.rx), maxCached)
+		}
+		return e
+	}
+	fullInsts := func() *Env { // the compiled programs fill maxCachedInsts
+		e := NewEnv(DefaultBudget())
+		e.rxInsts = maxCachedInsts
+		return e
+	}
+	for name, env := range map[string]func() *Env{"full cache": fullCache, "full insts": fullInsts} {
+		for _, c := range []struct {
+			reps int
+			want bool // a result is expected, not Unknown
+		}{{7200, false}, {800, true}} {
+			e := env()
+			start := time.Now()
+			v := e.Eval(Parse(pat(c.reps)).Stmts[0])
+			if d := time.Since(start); d > time.Second {
+				t.Errorf("%s, %d ranges: took %v, want under 1s", name, c.reps, d)
+			}
+			switch {
+			case !c.want && v.Kind != VUnknown:
+				t.Errorf("%s, %d ranges: %v, want Unknown", name, c.reps, v.Kind)
+			case c.want:
+				if got := strElems(t, pat(c.reps), v); len(got) != 100 || strings.Join(got, "") != strings.Repeat("x", 100) {
+					t.Errorf("%s, %d ranges: %q, want 100 x", name, c.reps, got)
+				}
+			}
+		}
 	}
 	// A small budget is respected too.
 	b := DefaultBudget()

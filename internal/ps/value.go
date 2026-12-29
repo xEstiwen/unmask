@@ -121,6 +121,19 @@ func chars(s string) ([]rune, bool) {
 	return r, true
 }
 
+// oneChar reports s as a single UTF-16 code unit, looking at no more than
+// one character's bytes.
+func oneChar(s string) (rune, bool) {
+	if len(s) == 0 || len(s) > utf8.UTFMax {
+		return 0, false
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	if n != len(s) || r == utf8.RuneError && n == 1 || r > 0xFFFF { // n == 1: an invalid byte
+		return 0, false
+	}
+	return r, true
+}
+
 // utf16Len is .NET's String.Length.
 func utf16Len(s string) int {
 	n := 0
