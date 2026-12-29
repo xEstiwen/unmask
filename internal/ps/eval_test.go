@@ -166,21 +166,28 @@ func TestReplace(t *testing.T) {
 		{`'a,b' -replace '[,]','+'`, "a+b"},
 		{`'axb' -replace '(?i)X','-'`, "a-b"},
 		{`'axb' -creplace '(?i)X','-'`, "a-b"},
+		{`'K' -creplace '(?i)k','x'`, "x"},
+		{`'éa' -creplace '(?-i)a','x'`, "éx"},      // case-sensitive again
 		{`'ab' -replace '(?<x>a)(b)','${x}'`, "a"}, // named refs stay exact with mixed groups
 		{`'a-1' -replace '[\d-]','x'`, "axx"},
 	})
 	checkArray(t, `('ax','bx') -replace 'x','y'`, "ay", "by")
 	checkUnknown(t,
-		`'ab' -replace 'a','b','c'`,            // three operands
-		`'ab' -replace 'a',{ 'x' }`,            // script-block replacement
-		"'ab' -replace 'a','$`'",               // $` not modelled
-		`'ab' -replace 'a','$'''`,              // $' not modelled
-		`'ab' -replace 'a','$+'`,               // $+ not modelled
-		`'ab' -replace 'a','$_'`,               // $_ not modelled
-		`'ab' -replace '(a)','$99999999999'`,   // group number overflows int32
-		`'ab' -replace '(a)','${99999999999}'`, // likewise
-		`'ab' -replace '(?<n>a)(b)','$1'`,      // .NET numbers named groups last
-		`'aXb'.Replace('','-')`,                // .NET throws on an empty old value
+		`'ab' -replace 'a','b','c'`,             // three operands
+		`'ab' -replace 'a',{ 'x' }`,             // script-block replacement
+		"'ab' -replace 'a','$`'",                // $` not modelled
+		`'ab' -replace 'a','$'''`,               // $' not modelled
+		`'ab' -replace 'a','$+'`,                // $+ not modelled
+		`'ab' -replace 'a','$_'`,                // $_ not modelled
+		`'ab' -replace '(a)','$99999999999'`,    // group number overflows int32
+		`'ab' -replace '(a)','${99999999999}'`,  // likewise
+		`'ab' -replace '(a)','${99999999999x}'`, // .NET throws before looking for }
+		`'éa' -creplace '(?i)a','x'`,            // inline (?i) over non-ASCII input
+		`'éa' -creplace '(?i:a)','x'`,
+		`'éa' -creplace '(?mi)a','x'`,
+		`'a' -creplace '(?i)[A-é]','x'`,   // inline (?i) with a non-ASCII pattern
+		`'ab' -replace '(?<n>a)(b)','$1'`, // .NET numbers named groups last
+		`'aXb'.Replace('','-')`,           // .NET throws on an empty old value
 		`$x -replace 'a','b'`,
 	)
 }
@@ -471,6 +478,11 @@ func TestBudgetGrowth(t *testing.T) {
 		chained,
 		`'a'*4000000 -replace 'a','aa'`,
 		`('b'*4000000) -replace 'a','x'`, // a full scan that finds nothing
+		// Go folds a (?i) class range character by character while parsing;
+		// a non-ASCII upper bound makes that ~65k iterations per class.
+		"'a' -creplace ('(?i)[A-\uffee]'*5000),'x'",
+		"'a' -csplit ('(?i)[A-\uffee]'*5000)",
+		"'a' -creplace ('(?i)[A-\uffee]'*1000),'x'",
 		`('ab'*60000) -split 'b'`,
 		`('a'*1000000).Replace('a','aaaaaaaa')`,
 		`"{0,100000000}" -f 'a'`,

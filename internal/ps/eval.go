@@ -1097,8 +1097,12 @@ type netRegex struct {
 	insts  int            // estimated program size
 	groups int            // capture groups, numbered as Go numbers them
 	names  map[string]int // named groups by Go number
-	ci     bool           // case-insensitive
-	perl   bool           // \d \w \s \b and negations: Unicode in .NET, ASCII in Go
+	// fold: case-insensitive in any part, by the operator or an inline
+	// (?i). Go's Unicode case folding differs from .NET's, and Go's parser
+	// folds a class range character by character, so any non-ASCII
+	// pattern or input is not modelled when it is set.
+	fold bool
+	perl bool // \d \w \s \b and negations: Unicode in .NET, ASCII in Go
 	// dollar: $ also matches before a final \n in .NET, only at the end
 	// in Go.
 	dollar bool
@@ -1120,8 +1124,10 @@ func (e *Env) regex(pat string, ci bool) *netRegex {
 		}
 		return rx
 	}
-	// Prescanning and parsing cost about 40ns a byte.
-	if !e.charge(len(pat)/4 + 1) {
+	// Prescanning and parsing measured about 40ns a byte, but parse time
+	// need not be linear in the pattern; one step a byte bounds the bytes
+	// parsed per Env by the budget.
+	if !e.charge(len(pat) + 1) {
 		return nil
 	}
 	rx := analyze(pat, ci)
@@ -1158,12 +1164,13 @@ func (e *Env) compiled(rx *netRegex) *regexp.Regexp {
 // analyze checks pat for constructs .NET and Go read differently, parses
 // it and estimates its program size. It compiles nothing.
 func analyze(pat string, ci bool) *netRegex {
-	if len(pat) > maxPattern || !bmpOnly(pat) || ci && !isASCII(pat) {
+	if len(pat) > maxPattern || !bmpOnly(pat) {
 		return nil
 	}
-	rx := &netRegex{ci: ci}
+	rx := &netRegex{fold: ci}
 	named, unnamed, ok := rx.prescan(pat)
-	if !ok {
+	// Checked before parsing: see fold.
+	if !ok || rx.fold && !isASCII(pat) {
 		return nil
 	}
 	rx.mixed = named > 0 && unnamed > 0
@@ -1191,7 +1198,10 @@ func analyze(pat string, ci bool) *netRegex {
 }
 
 // progSize estimates the compiled program size of r: repeats multiply
-// their body, as compiling expands them. It saturates past maxInsts.
+// their body, as compiling expands them. It saturates past maxInsts. It
+// is an estimate, not a bound: usually up to 2x over the real size, it
+// can undercount a star over a nullable body by up to 1.33x, which the
+// caps tolerate.
 func progSize(r *syntax.Regexp) int {
 	sum := func(subs []*syntax.Regexp) int {
 		n := len(subs)
@@ -1318,6 +1328,9 @@ func (rx *netRegex) prescan(pat string) (named, unnamed int, ok bool) {
 				if end < 1 || strings.Trim(rest[:end], "ims-") != "" {
 					return 0, 0, false
 				}
+				if on, _, _ := strings.Cut(rest[:end], "-"); strings.Contains(on, "i") {
+					rx.fold = true
+				}
 			}
 		}
 	}
@@ -1372,7 +1385,7 @@ func nullable(r *syntax.Regexp) bool {
 // matches finds the matches of rx in s, or reports that the input is one
 // where .NET and Go would disagree or the budget does not cover the scan.
 func (e *Env) matches(rx *netRegex, s string, sub bool, limit int) ([][]int, bool) {
-	if !bmpOnly(s) || rx.ci && !isASCII(s) ||
+	if !bmpOnly(s) || rx.fold && !isASCII(s) ||
 		rx.perl && (!isASCII(s) || strings.IndexByte(s, '\v') >= 0) ||
 		rx.dollar && strings.IndexByte(s, '\n') >= 0 {
 		return nil, false
@@ -1543,21 +1556,27 @@ func parseReplacement(s string, rx *netRegex) ([]replSeg, bool) {
 			i = j
 			continue
 		case d == '{':
-			if k := strings.IndexByte(s[i+2:], '}'); k > 0 {
-				name := s[i+2 : i+2+k]
-				g, numeric := -1, strings.Trim(name, "0123456789") == ""
-				if numeric {
-					var ok bool
-					if g, ok = number(name); !ok {
-						return nil, false
-					}
-				} else if n, ok := rx.names[name]; ok {
-					g = n
+			// After ${ a digit starts a number, read (and overflow-checked,
+			// as .NET throws) before looking for the closing }.
+			j := i + 2
+			for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+				j++
+			}
+			if j > i+2 {
+				g, ok := number(s[i+2 : j])
+				if !ok {
+					return nil, false
 				}
-				if g >= 0 {
-					if !ref(g, numeric) {
+				if g >= 0 && j < len(s) && s[j] == '}' {
+					if !ref(g, true) {
 						return nil, false
 					}
+					i = j + 1
+					continue
+				}
+			} else if k := strings.IndexByte(s[i+2:], '}'); k > 0 {
+				if g, ok := rx.names[s[i+2:i+2+k]]; ok {
+					ref(g, false)
 					i += 3 + k
 					continue
 				}
