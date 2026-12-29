@@ -648,20 +648,29 @@ func (p *parser) arg() Node {
 // text (a$b, 'a'.Length) is one argument PowerShell builds from both, and
 // becomes Opaque.
 func (p *parser) argElem() Node {
+	if t := p.toks[p.i]; t.Kind == Number && p.i+1 < p.lim && isRedirect(p.toks[p.i+1]) && p.toks[p.i+1].Pos == t.End {
+		start := p.i
+		p.i++
+		return p.redirect(start) // 2>&1, 2>$null
+	}
+	return p.argValue()
+}
+
+// argValue is argElem without the numbered redirection, so that a
+// redirection's target never starts another redirection: in 2>2>x the
+// second 2> is the next argument, not part of the first.
+func (p *parser) argValue() Node {
 	start := p.i
 	t := p.toks[p.i]
 	var n Node
-	switch {
-	case t.Kind == Word:
+	switch t.Kind {
+	case Word:
 		p.i++
 		n = &Str{Extent: Extent{t.Pos, t.End}, Value: t.Value}
-	case t.Kind == Type:
+	case Type:
 		// In argument mode [int] is text, not a type.
 		p.i++
 		n = &Str{Extent: Extent{t.Pos, t.End}, Value: t.Text}
-	case t.Kind == Number && p.i+1 < p.lim && isRedirect(p.toks[p.i+1]) && p.toks[p.i+1].Pos == t.End:
-		p.i++
-		return p.redirect(start) // 2>&1, 2>$null
 	default:
 		n = p.postfix(true)
 	}
@@ -702,7 +711,7 @@ func (p *parser) redirect(start int) Node {
 	t := p.toks[p.i]
 	p.i++
 	if t.Text != ">&1" && t.Text != ">&2" && !p.atArgsEnd() && !isRedirect(p.toks[p.i]) && p.toks[p.i].Kind != Param {
-		if p.argElem() == nil {
+		if p.argValue() == nil {
 			return nil
 		}
 	}

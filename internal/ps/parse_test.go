@@ -2,6 +2,7 @@ package ps
 
 import (
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -445,6 +446,8 @@ func TestParseCommandArgs(t *testing.T) {
 		{`Write-Host $x.Length $y[0] (1).X`, `Command(Str"Write-Host", Member(Var(x), Str"Length"), Index(Var(y), Num(0)), Member(Paren(Num(1)), Str"X"))`},
 		{`Write-Host (1) 2>&1`, `Command(Str"Write-Host", Paren(Num(1)), Opaque"2>&1")`},
 		{`Write-Host x > out.txt`, `Command(Str"Write-Host", Str"x", Opaque"> out.txt")`},
+		{`foo 2>2>x`, `Command(Str"foo", Opaque"2>2", Opaque">x")`},
+		{`foo > 2>$null`, `Command(Str"foo", Opaque"> 2", Opaque">$null")`},
 		{"I`nv`oke-Ex`pression $x", `Command(Str"Invoke-Expression", Var(x))`},
 		{`gv x -ValueOnly`, `Command(Str"gv", Str"x", Param(valueonly))`},
 		{`powershell -NoP -Enc:abc`, `Command(Str"powershell", Param(nop), Param(enc), Str"abc")`},
@@ -551,13 +554,21 @@ func TestParseDepthCap(t *testing.T) {
 		strings.Repeat("[t]::M(", 10000) + "1" + strings.Repeat(")", 10000),
 		strings.Repeat("'x'.M(", 10000),
 		strings.Repeat("$a.(", 10000) + "'b'" + strings.Repeat(")", 10000),
+		"foo > " + strings.Repeat("2>", 10000) + "x",
+		"foo " + strings.Repeat("2>", 10000) + "x",
+		"foo > " + strings.Repeat("2>", 200000) + "x",
+		"foo " + strings.Repeat("2>", 200000) + "x",
 	}
 	for _, src := range deep {
 		start := time.Now()
-		s := parse(t, src)
+		s := parseSmallStack(src)
 		if d := time.Since(start); d > 2*time.Second {
 			t.Errorf("Parse(%.20q…) took %v", src, d)
 		}
+		if s.Src != src {
+			t.Errorf("Parse(%.20q…).Src differs", src)
+		}
+		checkSpans(t, s)
 		if len(s.Stmts) == 0 {
 			t.Errorf("Parse(%.20q…) returned no statements", src)
 		}
@@ -602,6 +613,16 @@ func TestParseDepthCap(t *testing.T) {
 			t.Errorf("%s nested 100 deep: unexpected Opaque", path.name)
 		}
 	}
+}
+
+// parseSmallStack parses src with the goroutine stack limited to 8 MB, so
+// recursion that the depth cap does not bound crashes the test instead of
+// passing on the default 1 GB stack. (The result is checked outside: the
+// test helpers recurse over trees that loops, not recursion, made deep.)
+func parseSmallStack(src string) *Script {
+	old := debug.SetMaxStack(8 << 20)
+	defer debug.SetMaxStack(old)
+	return Parse(src)
 }
 
 // robustInputs are every input from token_test.go plus unbalanced groups.
