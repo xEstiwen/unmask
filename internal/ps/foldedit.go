@@ -171,7 +171,7 @@ func gluesLeft(before string, at place) bool {
 		for i > 0 && (wordByte(before[i-1]) || before[i-1] == '-') {
 			i--
 		}
-		return before[i] != '-' || i > 0 && !strings.Contains(" \t\r\n`(", before[i-1:i])
+		return before[i] != '-' || !isASCIILetter(before[i+1]) && before[i+1] != '_' || i > 0 && !strings.Contains(" \t\r\n`(", before[i-1:i])
 	}
 	return !strings.Contains(" \t\r\n(,{;|&", string(c))
 }

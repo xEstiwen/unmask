@@ -192,6 +192,7 @@ func TestFoldGlue(t *testing.T) {
 		{`&('fo'+'o') -x`, `foo -x`},
 		{`1|&('fo'+'o');&('ba'+'r')`, `1|foo;bar`},
 		{`foo -p:('a'+'b') -q`, `foo -p:'ab' -q`},
+		{`foo -1:('a'+'b') -:('a'+'b')`, `foo -1: 'ab' -: 'ab'`}, // not parameters
 		{`if (1) { return('a'+'b') }`, `if (1) { return 'ab' }`},
 		{`& ('C:\a b'+'.exe') 1`, `& 'C:\a b.exe' 1`},
 		{`$x.('a '+'b')`, `$x.'a b'`},
