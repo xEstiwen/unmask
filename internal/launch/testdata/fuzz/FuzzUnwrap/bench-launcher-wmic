@@ -1,0 +1,2 @@
+go test fuzz v1
+string("wmIc  'prOcESS'  'CAll'   'crEATe' \"PoWErshELL -NOP -Ex  BypAss -wI  HiDD  -cO   Write-Host \"\\\"Hello from example.com\"\\\" -ForegroundColor Green\"")
