@@ -2,6 +2,7 @@
 package ioc
 
 import (
+	"iter"
 	"net/netip"
 	"regexp"
 	"strings"
@@ -43,7 +44,7 @@ func Find(texts []string, found func(kind, value string)) {
 		}
 		// Most of a script is no name with a dot, and a look at the bytes is
 		// much cheaper than the regular expressions.
-		for name := range strings.FieldsFuncSeq(t, notInName) {
+		for name := range Names(t) {
 			if !strings.Contains(name, ".") || names[name] {
 				continue
 			}
@@ -63,6 +64,12 @@ func Find(texts []string, found func(kind, value string)) {
 			}
 		}
 	}
+}
+
+// Names yields the longest runs of text that a domain or an IPv4 address can
+// be in.
+func Names(text string) iter.Seq[string] {
+	return strings.FieldsFuncSeq(text, notInName)
 }
 
 // Shows reports that text has value in it, in whatever case and with nothing
