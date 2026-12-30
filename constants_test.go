@@ -84,7 +84,7 @@ func TestBase64VariableDeclines(t *testing.T) {
 		"$a, $b = 'x', 'y'", "$b, $a = 'x', 'y'", "($b) = 'x'", "Set-Variable b x", "sv ('b') x", "nv -Name $n -Value x", "'x' | Set-Variable $n",
 		"& 'Set-Variable' b x", "Utility\\Set-Variable $n x", "Clear-Variable *", "rv $n", "si variable:$n x", "$variable:b = 'x'",
 		"$ExecutionContext.SessionState.PSVariable.Set($n, 'x')", "foo ([ref]$b)", "foo ([ref] ($b))", "foreach($b in $c){}", "foreach ($b\nin $c){}",
-		"function e($b){}", "filter e($b){}", "[Convert]::FromBase64String($b){}; $b += 'x'", "function e{param([int]$b) 1}", "foo {param($a, $b)}", "foo -OutVariable b", `foo -OutVariable "b"`, `tee -Variable "b"`, `foo -ov:"b"`, `foo -ov "+b"`, `(gv "b").Value = 'x'`, "foo -ov:b", "foo -ov +b", "tee -Variable 'b'",
+		"function e($b){}", "filter e($b){}", "[Convert]::FromBase64String($b){}; $b += 'x'", "function e{param([int]$b) 1}", "foo {param($a, $b)}", "foo -OutVariable b", "foo '.' b", "foo '::' b", `foo -OutVariable "b"`, `tee -Variable "b"`, `foo -ov:"b"`, `foo -ov "+b"`, `(gv "b").Value = 'x'`, "foo -ov:b", "foo -ov +b", "tee -Variable 'b'",
 		"(gv b).Value = 'x'", `foo '$b = "x"; bar $q'`, "foo \"`$b = 1\"", `foo "$($b = 'x')"`, "foo 'sv q 1'", "class a { $b }", "data b { 'x' }",
 	} {
 		scripts = append(scripts, strings.Replace(inTry, "MORE", more, 1))

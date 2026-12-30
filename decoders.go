@@ -334,11 +334,12 @@ func utf16LE(b []byte) string {
 // byteArray decodes the longest list of small numbers that is text.
 //
 // What is done with a list stands in its pipeline or right in front of it, else
-// in the statements that name the variable it is assigned to: a -bxor with a
-// number is the key, and a conversion to characters means no key if no other
-// code calculates. In any other case, and when the script is cut off, the list is
-// decoded, plain or with the one key found elsewhere, only if that reads like a
-// script. A list xored with anything but one number is left alone.
+// in the statements and blocks that go through the variable it is assigned to: a
+// -bxor with a number is the key, and a conversion of its elements to characters
+// means no key if no other code changes any. In any other case, when something is
+// turned round, and when the script is cut off, the list is decoded, plain or with
+// the one key found elsewhere, only if that reads like a script. A list xored with
+// anything but one number is left alone.
 func byteArray(text string) (string, string, bool) {
 	lists, rest := numberLists(text)
 	slices.SortStableFunc(lists, func(a, b numberList) int { return len(b.numbers) - len(a.numbers) })

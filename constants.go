@@ -29,103 +29,143 @@ func base64Variable(text string) (string, string, bool) {
 	if !strings.Contains(strings.ToLower(text), "frombase64string") {
 		return "", "", false
 	}
-	names, values := constants(text)
-	var literals []string
-	for _, name := range names {
-		if s, ok := values[name]; ok {
-			literals = append(literals, s)
-			delete(values, name)
-		}
-	}
+	literals := constants(text)
 	from := elements{}
 	from.follow(text)
 	mixed := xorRe.MatchString(text) || changes(text, from)
 	return firstText(text, literals, func(s string) bool { return !mixed || likeScript(s) })
 }
 
-// constants returns the variables that script hands to FromBase64String, in
-// order, and the values of those that can have only one.
+// constants returns the values of the variables that script hands to
+// FromBase64String, in order, if they can have only one.
 //
 // Such a variable is written once: by a statement $name = 'text', or as the only
 // parameter of a function that is called once, by f 'text'. Wherever else it is
 // named it is only read: see read. Anything more may write it, and so may a
 // command that is given its name.
-func constants(script string) (names []string, values map[string]string) {
+func constants(script string) (values []string) {
 	toks := tokens(slices.DeleteFunc(ps.Tokenize(script), func(t ps.Token) bool { return t.Kind == ps.Space || t.Kind == ps.Comment }))
-	values = map[string]string{}
-	open := []string{"{"}        // the brackets around a token
-	left := map[string]int{}     // how often a variable is named otherwise
-	written := map[string]int{}  // how often it is written in one of the two ways
-	words := map[string][]int{}  // where a word or a string stands
-	param := map[string]string{} // the function that a variable is the parameter of
-	for i, t := range toks {
-		switch t.Kind {
-		case ps.Word, ps.StringLit, ps.ExpandString, ps.Variable, ps.Opaque:
-			if setsRe.MatchString(t.Value) {
-				return nil, nil
+	if toks.hides() {
+		return nil
+	}
+	mentions := toks.mentions()
+	done := map[string]bool{"": true}
+	for i := range toks {
+		if name := toks.decoded(i); !done[name] {
+			done[name] = true
+			if value, ok := toks.value(name, mentions); ok {
+				values = append(values, value)
 			}
 		}
+	}
+	return values
+}
+
+// mention is how a script names something.
+type mention struct {
+	words    []int  // where a word or a string is the name
+	given    bool   // one of them is no member, so a command may be given the name
+	written  int    // how often a variable of that name is given a value that shows
+	value    int    // where the value is, or
+	function string // the function that it is the parameter of
+	other    int    // how often the variable is named in a way that may write it
+}
+
+// mentions collects everything that is named, in lower case.
+func (toks tokens) mentions() map[string]*mention {
+	all := map[string]*mention{}
+	of := func(name string) *mention {
+		if all[name] == nil {
+			all[name] = &mention{}
+		}
+		return all[name]
+	}
+	inText := func(text string) { // a string may be run
+		for _, name := range nameRe.FindAllString(text, -1) {
+			of(variableName(name)).other++
+		}
+	}
+	blocks := toks.blocks()
+	for i, t := range toks {
+		if toks.names(i) {
+			m := of(strings.ToLower(strings.TrimPrefix(t.Value, "+"))) // -OutVariable +name
+			m.words = append(m.words, i)
+			m.given = m.given || !toks.is(i-1, ".") && !toks.is(i-1, "::")
+		}
 		switch t.Kind {
-		case ps.Punct:
-			if strings.HasSuffix(t.Value, "(") || strings.HasSuffix(t.Value, "{") || t.Value == "[" {
-				open = append(open, t.Value)
-			} else if t.Value == ")" || t.Value == "}" || t.Value == "]" {
-				open = open[:max(len(open)-1, 1)]
-			}
-		case ps.Word, ps.StringLit, ps.Opaque:
-			word := strings.ToLower(strings.TrimPrefix(t.Value, "+")) // -OutVariable +name
-			words[word] = append(words[word], i)
-			if t.Kind != ps.Word {
-				for _, name := range nameRe.FindAllString(t.Text, -1) {
-					left[variableName(name)]++
-				}
-			}
-			if arg := strings.Trim(toks.at(i+2).Text, `"`); word == "frombase64string" && toks.at(i+1).Value == "(" && toks.at(i+3).Value == ")" && nameRe.FindString(arg) == arg {
-				names = append(names, variableName(arg))
-			}
+		case ps.StringLit, ps.Opaque:
+			inText(t.Text)
 		case ps.ExpandString:
-			if toks.plain(i) {
-				word := strings.ToLower(strings.TrimPrefix(t.Value, "+"))
-				words[word] = append(words[word], i)
-			}
 			for _, p := range t.Parts {
-				for _, name := range nameRe.FindAllString(p.Lit, -1) {
-					if !p.Expr || name != p.Lit {
-						left[variableName(name)]++
-					}
+				if !p.Expr || !isName(p.Lit) {
+					inText(p.Lit)
 				}
 			}
 		case ps.Variable:
-			name, last := variableName(t.Text), i-1
-			if toks.at(last).Kind == ps.Type && stringRe.MatchString(toks.at(last).Value) {
-				last--
-			}
-			if function := toks.function(last); function != "" && toks.at(i+1).Value == ")" {
-				param[name] = function
-				written[name]++
-			} else if top := open[len(open)-1]; toks.at(i+1).Value == "=" && (top == "{" || top == "$(") && toks.ends(last) && toks.plain(i+2) && toks.ends(i+3) {
-				values[name] = toks.at(i + 2).Value
-				written[name]++
+			m := of(variableName(t.Text))
+			if function := toks.parameter(i); function != "" {
+				m.function = function
+				m.written++
+			} else if blocks[i] && toks.assigned(i) {
+				m.value = i + 2
+				m.written++
 			} else if !toks.read(i) {
-				left[name]++
+				m.other++
 			}
 		}
 	}
-	for name, function := range param {
-		if calls := words[function]; len(calls) == 2 { // one is the definition
-			if s, ok := toks.argument(calls[1]); ok {
-				values[name] = s
-			}
-		}
-	}
-	for name := range values {
-		bare := slices.ContainsFunc(words[name], func(i int) bool { return toks.at(i-1).Value != "." && toks.at(i-1).Value != "::" })
-		if written[name] != 1 || left[name] != 0 || bare || autoRe.MatchString(name) {
-			delete(values, name)
-		}
-	}
-	return names, values
+	return all
 }
+
+// value is the only value that the variable name can have, if that is known.
+func (toks tokens) value(name string, mentions map[string]*mention) (string, bool) {
+	m := mentions[name]
+	if m == nil || m.written != 1 || m.other != 0 || m.given || autoRe.MatchString(name) {
+		return "", false
+	}
+	if m.function == "" {
+		return toks.at(m.value).Value, true
+	}
+	f := mentions[m.function]
+	if f == nil || len(f.words) != 2 { // one is the definition
+		return "", false
+	}
+	return toks.argument(f.words[1])
+}
+
+// hides reports that a variable may be written whose name does not show.
+func (toks tokens) hides() bool {
+	return slices.ContainsFunc(toks, func(t ps.Token) bool {
+		switch t.Kind {
+		case ps.Word, ps.StringLit, ps.ExpandString, ps.Variable, ps.Opaque:
+			return setsRe.MatchString(t.Value)
+		}
+		return false
+	})
+}
+
+// blocks tells of each token whether it stands right in a block of statements,
+// not in other brackets.
+func (toks tokens) blocks() []bool {
+	in := make([]bool, len(toks))
+	open := []bool{true}
+	for i, t := range toks {
+		in[i] = open[len(open)-1]
+		if t.Kind != ps.Punct {
+			continue
+		}
+		switch {
+		case strings.HasSuffix(t.Value, "{"), strings.HasSuffix(t.Value, "("), t.Value == "[":
+			open = append(open, t.Value == "{" || t.Value == "$(")
+		case t.Value == "}", t.Value == ")", t.Value == "]":
+			open = open[:max(len(open)-1, 1)]
+		}
+	}
+	return in
+}
+
+// isName reports that s is a variable and nothing more.
+func isName(s string) bool { return s != "" && nameRe.FindString(s) == s }
 
 // variableName is the name of a variable as it is written, without its scope.
 func variableName(s string) string {
@@ -142,33 +182,82 @@ func (toks tokens) at(i int) ps.Token {
 	return toks[i]
 }
 
+// is reports that the sign at i is value. A string may hold the same.
+func (toks tokens) is(i int, value string) bool {
+	t := toks.at(i)
+	return (t.Kind == ps.Punct || t.Kind == ps.Operator) && t.Value == value
+}
+
 // plain reports that a string without variables is at i.
 func (toks tokens) plain(i int) bool {
 	t := toks.at(i)
 	return t.Kind == ps.StringLit || t.Kind == ps.ExpandString && !slices.ContainsFunc(t.Parts, func(p ps.Part) bool { return p.Expr })
 }
 
+// names reports that a word or a string is at i, which may name something.
+func (toks tokens) names(i int) bool {
+	kind := toks.at(i).Kind
+	return kind == ps.Word || kind == ps.Opaque || toks.plain(i)
+}
+
 // ends reports that no statement goes on over i.
 func (toks tokens) ends(i int) bool {
 	t := toks.at(i)
-	return t.Kind == ps.Newline && !t.Joined || t.Kind == ps.Punct && (t.Value == ";" || t.Value == "{" || t.Value == "}")
+	return t.Kind == ps.Newline && !t.Joined || toks.is(i, ";") || toks.is(i, "{") || toks.is(i, "}")
+}
+
+// decoded is the variable that FromBase64String at i is called with, or "".
+func (toks tokens) decoded(i int) string {
+	if !toks.names(i) || !strings.EqualFold(toks.at(i).Value, "FromBase64String") || !toks.is(i+1, "(") || !toks.is(i+3, ")") {
+		return ""
+	}
+	arg := strings.Trim(toks.at(i+2).Text, `"`)
+	if !isName(arg) {
+		return ""
+	}
+	return variableName(arg)
+}
+
+// typed is the index of what stands in front of the variable at i and its type,
+// which may be [string].
+func (toks tokens) typed(i int) int {
+	if t := toks.at(i - 1); t.Kind == ps.Type && stringRe.MatchString(t.Value) {
+		return i - 2
+	}
+	return i - 1
+}
+
+// parameter is the function that the variable at i is the only parameter of,
+// or "".
+func (toks tokens) parameter(i int) string {
+	if !toks.is(i+1, ")") {
+		return ""
+	}
+	return toks.function(toks.typed(i))
+}
+
+// assigned reports that the variable at i is given a string, and that this is
+// all the statement does.
+func (toks tokens) assigned(i int) bool {
+	return toks.ends(toks.typed(i)) && toks.is(i+1, "=") && toks.plain(i+2) && toks.ends(i+3)
 }
 
 // read reports that the variable at i is plainly not written there: it is handed
 // to FromBase64String, stands in front of a member, or is an argument, a
 // condition or all of a value.
 func (toks tokens) read(i int) bool {
-	last, next := toks.at(i-1), toks.at(i+1)
-	word := func(t ps.Token) bool { return t.Kind == ps.Word || t.Kind == ps.Param }
-	return next.Value == "." && last.Value != "." ||
-		word(last) && (word(next) || toks.ends(i+1) || next.Value == ")" || next.Value == "|") ||
-		last.Value == "=" && toks.ends(i+1) || last.Value == "(" && next.Value == ")" && readsRe.MatchString(toks.at(i-2).Value)
+	word := func(i int) bool { return toks.at(i).Kind == ps.Word || toks.at(i).Kind == ps.Param }
+	hasMember := toks.is(i+1, ".") && !toks.is(i-1, ".")
+	isArgument := word(i-1) && (word(i+1) || toks.ends(i+1) || toks.is(i+1, ")") || toks.is(i+1, "|"))
+	isValue := toks.is(i-1, "=") && toks.ends(i+1)
+	isTested := toks.is(i-1, "(") && toks.is(i+1, ")") && readsRe.MatchString(toks.at(i-2).Value)
+	return hasMember || isArgument || isValue || isTested
 }
 
 // function is the name of the function whose parameters begin at i, as in
 // function f( or function f { param(, or "".
 func (toks tokens) function(i int) string {
-	if toks.at(i).Value != "(" {
+	if !toks.is(i, "(") {
 		return ""
 	}
 	back := func() { // over a line end
@@ -177,7 +266,7 @@ func (toks tokens) function(i int) string {
 		}
 	}
 	if back(); strings.EqualFold(toks.at(i).Value, "param") {
-		if back(); toks.at(i).Value != "{" {
+		if back(); !toks.is(i, "{") {
 			return ""
 		}
 		back()
@@ -192,9 +281,10 @@ func (toks tokens) function(i int) string {
 // nothing else on its line.
 func (toks tokens) argument(i int) (string, bool) {
 	arg, end := i+1, i+2
-	if toks.at(arg).Value == "(" && toks.at(arg+2).Value == ")" {
+	if toks.is(arg, "(") && toks.is(arg+2, ")") {
 		arg, end = arg+1, end+2
 	}
-	begins := toks.ends(i-1) || slices.Contains([]string{"(", "$(", "@(", "=", "&"}, toks.at(i-1).Value)
-	return toks.at(arg).Value, begins && toks.plain(arg) && (toks.ends(end) || toks.at(end).Value == ")" || toks.at(end).Value == "|")
+	begins := toks.ends(i-1) || slices.ContainsFunc([]string{"(", "$(", "@(", "=", "&"}, func(sign string) bool { return toks.is(i-1, sign) })
+	ends := toks.ends(end) || toks.is(end, ")") || toks.is(end, "|")
+	return toks.at(arg).Value, begins && toks.plain(arg) && ends
 }
