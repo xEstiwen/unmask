@@ -62,19 +62,31 @@ type Env struct {
 	gen     uint64          // the current execution instance
 	gens    uint64          // instances handed out
 	pure    map[Node]bool   // scanned nodes with no side effects
-	trapSrc string          // the source last checked for trap statements
+
+	// Streams (stream.go).
+	streams int64          // how many there are, which is the number of the last
+	used    map[int64]bool // those that have been read, or may have been
+	usedLog []int64        // what Eval has put there
+	readOld bool           // the last Eval read a stream made before it
+	last    inflated
+	trapSrc string // the source last checked for trap statements
 }
 
 // NewEnv returns an Env with budget b and no variables.
 func NewEnv(b Budget) *Env {
 	return &Env{b: b, vars: map[string]Value{}, rx: map[string]*netRegex{},
 		gone: map[string]bool{},
-		done: map[Node]uint64{}, pure: map[Node]bool{}}
+		done: map[Node]uint64{}, pure: map[Node]bool{}, used: map[int64]bool{}}
 }
 
 // Eval evaluates n. Anything it does not model exactly, or that touches
 // such a value, is Unknown.
-func (e *Env) Eval(n Node) Value { return e.eval(n) }
+func (e *Env) Eval(n Node) Value {
+	logged, made := len(e.usedLog), e.streams
+	v := e.eval(n)
+	e.readOld = e.restore(logged, made)
+	return v
+}
 
 // The cost model. Every operation charges before it does the work, so
 // whatever the input, an Env does no more work than its budget pays for.
@@ -952,6 +964,12 @@ func (e *Env) cast(t string, x Value) Value {
 	if isUnknown(x) {
 		return unknown
 	}
+	if t == "io.memorystream" && x.Kind == VBytes {
+		return e.open(t, []Value{x})
+	}
+	if t != "object" && t != "string" {
+		e.giveAway(x) // to the constructor of t
+	}
 	if el, ok := strings.CutSuffix(t, "[]"); ok {
 		switch el {
 		case "char", "string", "int", "long", "byte", "object":
@@ -1317,6 +1335,10 @@ func (e *Env) member(m *Member, x Value) Value {
 		if !m.Call && (name == "length" || name == "count") {
 			return intV(int64(len(x.S)))
 		}
+	case VStream, VReader:
+		if m.Call {
+			return e.streamMember(m, x, name, args)
+		}
 	case VEncoding:
 		if m.Call {
 			return e.encodingMember(x.S, name, args)
@@ -1365,6 +1387,9 @@ func (e *Env) static(t, name string, call bool, args []Value) Value {
 		if name == "getencoding" {
 			return getEncoding(args)
 		}
+	}
+	if t == "io.compression.compressionmode" && !call && (name == "decompress" || name == "compress") {
+		return Value{Kind: VEnum, S: name}
 	}
 	if call && name == "new" {
 		return e.construct(t, args)

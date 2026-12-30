@@ -106,6 +106,9 @@ func getEncoding(args []Value) Value {
 
 // construct is New-Object t args, or [t]::new(args).
 func (e *Env) construct(t string, args []Value) Value {
+	if streamTypes[t] {
+		return e.open(t, args)
+	}
 	enc := encodingTypes[t]
 	if enc == "" || len(args) > 2 || len(args) > 0 && enc != "utf-8" {
 		return unknown // the arguments of the others choose the byte order
@@ -134,7 +137,8 @@ func (e *Env) typeArg(args []Node, value func(i int) Value) string {
 // makes reports that New-Object with args makes an object of a type that
 // construct knows.
 func (e *Env) makes(args []Node) bool {
-	return encodingTypes[e.typeArg(args, func(i int) Value { return e.eval(args[i]) })] != ""
+	t := e.typeArg(args, func(i int) Value { return e.eval(args[i]) })
+	return streamTypes[t] || encodingTypes[t] != ""
 }
 
 // newObject is New-Object with args, whose values are vals.

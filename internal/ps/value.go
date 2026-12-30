@@ -25,9 +25,12 @@ const (
 	VMatches  // A holds VMatch values: a MatchCollection, which is enumerated like an array but is none
 	VBytes    // S: a byte array, one byte of S an element. See bytes.go
 	VEncoding // S: a text encoding, by the name it has here
+	VEnum     // S: a value of an enumeration, by its name in lower case
+	VStream   // S: the bytes that reading it gives, I: which stream it is, or reads from
+	VReader   // S: the text that a StreamReader has to give, I: the stream it reads from
 )
 
-var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName", "Match", "Matches", "Bytes", "Encoding"}
+var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName", "Match", "Matches", "Bytes", "Encoding", "Enum", "Stream", "Reader"}
 
 func (k VKind) String() string {
 	if k >= 0 && int(k) < len(vkindNames) {
@@ -90,6 +93,11 @@ var systemTypes = map[string]string{
 	"system.text.asciiencoding":                "text.asciiencoding",
 	"system.text.unicodeencoding":              "text.unicodeencoding",
 	"system.text.utf32encoding":                "text.utf32encoding",
+	"system.io.memorystream":                   "io.memorystream",
+	"system.io.streamreader":                   "io.streamreader",
+	"system.io.compression.gzipstream":         "io.compression.gzipstream",
+	"system.io.compression.deflatestream":      "io.compression.deflatestream",
+	"system.io.compression.compressionmode":    "io.compression.compressionmode",
 	"system.management.automation.scriptblock": "scriptblock",
 	"system.text.regularexpressions.regex":     "regex",
 }

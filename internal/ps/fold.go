@@ -130,6 +130,7 @@ type folder struct {
 	first   Node              // what runs before the next command's name is read, if that may change a variable
 	ran     Node              // the last node that does nothing but run sinks
 	made    Node              // the last node that makes a script block of one, to be run
+	read    bool              // the last eval read a stream that a variable holds
 	valueOf *Command          // the X of the last X.Value: only that is read of what it returns
 	funcs   map[string]bool   // functions the script defines, once needed
 	named   map[string]int    // how often it defines an alias of a name, once needed
@@ -153,13 +154,11 @@ const (
 // eval is n's value now, with no variable but the constant ones when the
 // rest cannot be trusted.
 func (w *folder) eval(n Node) Value {
-	if w.clean {
-		return w.e.Eval(n)
-	}
 	dead := w.e.dead
-	w.e.dead = true
+	w.e.dead = dead || !w.clean
 	v := w.e.Eval(n)
 	w.e.dead = dead
+	w.read = w.e.readOld
 	return v
 }
 
@@ -228,8 +227,12 @@ func plain(n Node) bool {
 	return false
 }
 
-// constant replaces n by v if v can be written there.
+// constant replaces n by its value v, just worked out, if v can be written
+// there.
 func (w *folder) constant(n Node, v Value, at place) bool {
+	if w.read {
+		return false // the text would not say that the stream has been read
+	}
 	var text string
 	switch {
 	case v.Kind == VStr:

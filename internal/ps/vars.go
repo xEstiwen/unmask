@@ -723,7 +723,8 @@ func (e *Env) reverse(m *Member, a Value) {
 		return // not this variable's array
 	}
 	for n, v := range e.vars {
-		if v.Kind == VArray || v.Kind == VBytes {
+		switch v.Kind {
+		case VArray, VBytes, VStream, VReader:
 			e.vars[n] = unknown
 		}
 	}
@@ -1383,9 +1384,14 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 		defer e.markDone(c)
 	}
 	if name == "new-object" {
-		return e.newObject(c.Args, vals), false, false
+		if v := e.newObject(c.Args, vals); !isUnknown(v) {
+			return v, false, false
+		}
 	}
 	if cls == clInert {
+		for _, v := range vals {
+			e.giveAway(v)
+		}
 		return unknown, false, false
 	}
 	bound, st := bind(specs[cls], c.Args, vals)
@@ -1758,11 +1764,12 @@ func (e *Env) objectMember(base Node, m *Member) (v Value, ok bool) {
 
 // evalAfter is the value n has once first has run. The Env is unchanged.
 func (e *Env) evalAfter(first, n Node) Value {
-	if e.dead || !e.elems(len(e.vars)+len(e.gone)) {
+	if e.dead || !e.elems(len(e.vars)+len(e.gone)+len(e.used)) {
 		return unknown
 	}
 	c := *e
 	c.vars, c.gone, c.done = maps.Clone(e.vars), maps.Clone(e.gone), map[Node]uint64{}
+	c.used, c.usedLog = maps.Clone(e.used), nil
 	c.ExecValue(first)
 	v := unknown
 	if !c.dead {

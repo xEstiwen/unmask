@@ -924,6 +924,16 @@ func hostileProbes() []hostileProbe {
 	} {
 		ex("hex, "+name, h+R(op+"\n", 20000))
 	}
+	const unzip = `[IO.StreamReader]::new([IO.Compression.DeflateStream]::new([IO.MemoryStream]::new($%s),'Decompress')).ReadToEnd()`
+	bombs := ""
+	for i, c := range []string{"a", "b"} {
+		bombs += fmt.Sprintf("$z%d=[Convert]::FromBase64String('%s')\n", i, deflated(R(c, 8<<20)))
+	}
+	add("a bomb", strings.ReplaceAll(fmt.Sprintf(unzip, "z"), "$z", "[Convert]::FromBase64String('"+deflated(R("a", 64<<20))+"')"))
+	ex("two bombs in turn", bombs+R(fmt.Sprintf(unzip+"\n"+unzip+"\n", "z0", "z1"), 10000))
+	small := "$z=[Convert]::FromBase64String('" + deflated("a") + "')\n$y=[Convert]::FromBase64String('" + deflated("b") + "')\n"
+	ex("many small streams", small+R(fmt.Sprintf(unzip+"\n"+unzip+"\n", "z", "y"), 20000))
+	ex("streams over 1 MB", b64+"$z="+from+"\n"+R("$m=[IO.MemoryStream]::new($z);$r=[IO.StreamReader]::new($m);$t=$r.ReadToEnd();$r.Close()\n", 20000))
 	ex("base64 with blanks", `$s='`+R("Y W F h ", 1<<17)+"'\n"+R(from+"\n", 1000))
 	ex("65,536 elements through 10 stages", arr+R(` | % { $_ }`, 10))
 	return ps
