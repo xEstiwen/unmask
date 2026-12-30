@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 var (
@@ -30,23 +31,35 @@ func toSet(s string) map[string]bool {
 
 func extractIOCs(texts []string) []IOC {
 	seen := map[IOC]bool{}
+	names := map[string]bool{} // looked at; the layers have most in common
 	add := func(kind, v string) { seen[IOC{kind, v}] = true }
 
 	for _, t := range texts {
-		rest := t
-		for _, u := range urlRe.FindAllString(t, -1) {
-			add("url", strings.TrimRight(u, ".,;"))
-			rest = strings.ReplaceAll(rest, u, " ")
+		if strings.Contains(t, "://") {
+			t = urlRe.ReplaceAllStringFunc(t, func(u string) string {
+				add("url", strings.TrimRight(u, ".,;"))
+				return " "
+			})
 		}
-		for _, ip := range ipRe.FindAllString(rest, -1) {
-			if a, err := netip.ParseAddr(ip); err == nil {
-				add("ipv4", a.String())
-				rest = strings.ReplaceAll(rest, ip, " ")
+		// Most of a script is no name with a dot, and a look at the bytes is
+		// much cheaper than the regular expressions.
+		for name := range strings.FieldsFuncSeq(t, notInName) {
+			if !strings.Contains(name, ".") || names[name] {
+				continue
 			}
-		}
-		for _, d := range domainRe.FindAllString(rest, -1) {
-			if isDomain(d) {
-				add("domain", strings.ToLower(d))
+			names[name] = true
+			name = ipRe.ReplaceAllStringFunc(name, func(ip string) string {
+				a, err := netip.ParseAddr(ip)
+				if err != nil {
+					return ip
+				}
+				add("ipv4", a.String())
+				return " "
+			})
+			for _, d := range domainRe.FindAllString(name, -1) {
+				if isDomain(d) {
+					add("domain", strings.ToLower(d))
+				}
 			}
 		}
 	}
@@ -62,6 +75,13 @@ func extractIOCs(texts []string) []IOC {
 		return out[a].Value < out[b].Value
 	})
 	return out
+}
+
+// notInName reports a character that no match of ipRe or domainRe has in it
+// or next to a \b that fails.
+func notInName(r rune) bool {
+	return r < utf8.RuneSelf && r != '.' && r != '-' && r != '_' &&
+		(r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z')
 }
 
 func isDomain(d string) bool {
