@@ -161,3 +161,19 @@ func TestTextWithMarks(t *testing.T) {
 		}
 	}
 }
+
+func TestEncodedCommandInAnyScript(t *testing.T) {
+	for _, text := range []string{
+		"Write-Host 'Привет, это довольно длинное сообщение для вас'", "echo 你好世界这是一条相当长的消息用于测试", "# Çalıştır\ndir",
+	} {
+		if r := Run("foo -enc "+utf16Base64(text), Options{}); last(r) != text {
+			t.Errorf("%q\n%s", text, layersOf(r))
+		}
+	}
+	// Any six bytes make three characters, often Chinese ones.
+	for _, src := range []string{"grep -e password file", "foo -enc deadbeefcafe", "foo -e abcdefghijklmnop"} {
+		if r := Run(src, Options{}); len(r.Layers) != 0 {
+			t.Errorf("Run(%q): %s", src, layersOf(r))
+		}
+	}
+}

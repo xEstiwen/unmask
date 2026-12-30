@@ -178,14 +178,15 @@ func stripBackticks(s string) string {
 	return b.String()
 }
 
-// encodedCommand decodes the first -EncodedCommand in text that is text.
+// encodedCommand decodes the first -EncodedCommand in text that is text. Any
+// bytes make UTF-16, and often Chinese, so a command has to start in ASCII.
 func encodedCommand(text string) (string, string, bool) {
 	for _, m := range encCmdRe.FindAllStringSubmatch(text, -1) {
 		raw, err := base64.StdEncoding.DecodeString(m[1])
 		if err != nil || len(raw)%2 != 0 {
 			continue
 		}
-		if s := unmarked(utf16LE(raw)); printable([]byte(s), 0.9) {
+		if s := unmarked(utf16LE(raw)); isText(s) && s[0] < utf8.RuneSelf {
 			return s, "utf-16le", true
 		}
 	}
