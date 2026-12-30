@@ -40,13 +40,15 @@ type Result struct {
 	Kind string
 	// Scripts are the scripts the line has PowerShell run, one for each
 	// process, in the order of the line. A script is the text of -Command;
-	// the code itself when that only runs what a variable or the pipe
-	// carries; or "-enc <base64>" for an encoded command, for the decoder of
-	// those. Two processes share no variables, so they are not one text.
+	// the code that a variable or the pipe carries when that text runs it;
+	// or "-enc <base64>" for an encoded command, for the decoder of those.
+	// Two processes share no variables, so their scripts are not one text.
 	Scripts []string
 	// Rest is what else the line holds, a command each, with the carets
 	// taken out and the variables filled in as cmd does it. What a script
 	// already shows, like the value of a variable that it runs, is left out.
+	// The text of a -Command that runs a variable or the pipe is here as
+	// well, if it does anything else.
 	Rest []string
 }
 
@@ -539,25 +541,28 @@ func (l *line) stdin(sh *shell) {
 }
 
 // run adds the script code; or, if code runs what a variable or the pipe
-// carries, that. Which it is shows when it is folded with and without them.
+// carries, that: code is left for Rest then, unless it does nothing else.
+// Which it is shows when it is folded with and without them.
 func (l *line) run(code string, sh *shell) {
 	budget := ps.DefaultBudget()
 	budget.Steps = foldSteps
-	sinks := func(given map[string]string) []string {
-		return ps.FoldGiven(code, given, budget).Sinks
-	}
+	fold := func(given map[string]string) ps.Folded { return ps.FoldGiven(code, given, budget) }
 	if given := l.given(code, sh); given != nil {
-		if runs := sinks(given); len(runs) > 0 {
+		if f := fold(given); len(f.Sinks) > 0 {
 			_, piped := given["input"]
 			kind := ""
-			if delete(given, "input"); piped && !slices.Equal(runs, sinks(given)) {
+			if delete(given, "input"); piped && !slices.Equal(f.Sinks, fold(given).Sinks) {
 				kind = kindStdin
-			} else if !slices.Equal(runs, sinks(nil)) {
+			} else if !slices.Equal(f.Sinks, fold(nil).Sinks) {
 				kind = kindVar
 			}
-			if text := strings.Join(runs, "\n"); kind != "" && len(text) <= l.room {
+			text := strings.Join(f.Sinks, "\n")
+			if kind != "" && len(text) < l.room {
 				l.add(text, kind)
 				l.carried(text, sh)
+				if !f.Whole {
+					l.leave(code, "")
+				}
 				return
 			}
 		}
