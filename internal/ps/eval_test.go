@@ -1939,6 +1939,21 @@ func TestQuoteEscapesInSubexpressions(t *testing.T) {
 	})
 }
 
+// TestUnresolvedTypes: PowerShell throws on a type it cannot find, so what is
+// computed from one has no value. A type the evaluator knows does exist.
+func TestUnresolvedTypes(t *testing.T) {
+	checkExecUnknown(t,
+		"[no.such] -or 1", "[no.such] -and 1", "$x = [no.such] -or 1; $x", "[type]'no.such' -or 1",
+		"([no.such],'a')[1]", "@([no.such];'a')[1]", "@([no.such]) -or 1", "([no.such[]],1) -or 1",
+	)
+	for _, src := range []string{"[int] -or $u", "[System.String[]] -and 1", "([int],'a') -or $u"} {
+		if v := execSrc(t, src); v.Kind != VBool || v.I != 1 {
+			t.Errorf("%q = %v %d, want true", src, v.Kind, v.I)
+		}
+	}
+	checkExecStrs(t, []strCase{{"([int],'a')[1]", "a"}})
+}
+
 // TestBareHexPrefix: 0x with no digits is the number 0.
 func TestBareHexPrefix(t *testing.T) {
 	for _, src := range []string{"0x", "0xl", "0xkb", "0Xmb", "0xLKB", "sv x 0x; $x", "$x = 0xl; $x", "(1,2)[0x] - 1"} {

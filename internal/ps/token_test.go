@@ -471,6 +471,9 @@ func TestCommandsNamedByOddTokens(t *testing.T) {
 		"a -foo:--% 'b'":       "'b'",
 		"& a >--% 'b'":         "'b'",
 		"break [ a ]'x'?[0]#c": "#c",
+		"break $a.1.(1)b#c":    "b#c", // a number may name a member and be called
+		"break $a.1(2)b#c":     "b#c",
+		"break $a.1.{1}b#c":    "b#c",
 	} {
 		toks := significant(Tokenize(src))
 		if last := toks[len(toks)-1]; strings.TrimSpace(last.Text) != want && !(want == "#c" && last.Text == "]") {

@@ -217,6 +217,7 @@ func (s *scanner) emitParts(k Kind, end int, value string, parts []Part) {
 	if end > len(s.src) {
 		end = len(s.src)
 	}
+	member := s.member
 	switch k {
 	case Space, Newline:
 		s.gap, s.called = true, false
@@ -225,6 +226,7 @@ func (s *scanner) emitParts(k Kind, end int, value string, parts []Part) {
 	default:
 		s.gap, s.member, s.redir, s.header, s.called, s.dashed = false, false, false, false, false, false
 		s.closed = groupNone
+		s.called = k == Number && member // $a.1(2) is a call
 		s.prefix = k == Operator && !(s.value && !s.typed && (value == "--" || s.src[s.pos:end] == "++"))
 		s.value = k == Variable || k == StringLit || k == ExpandString || k == Number || k == Type
 		s.typed = k == Type

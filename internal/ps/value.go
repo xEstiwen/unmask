@@ -91,21 +91,36 @@ var systemTypes = map[string]string{
 // to a modelled type is returned as written, without spaces, and no
 // operation models it.
 func canonType(name string) string {
+	c, _ := resolveType(name)
+	return c
+}
+
+// noSuchType reports a type that may not exist: PowerShell throws where one
+// that does not is used, so nothing computed from it has a value.
+func noSuchType(v Value) bool {
+	if v.Kind != VTypeName {
+		return false
+	}
+	_, ok := resolveType(v.S)
+	return !ok
+}
+
+func resolveType(name string) (canon string, ok bool) {
 	written := strings.Join(strings.Fields(name), "")
 	base, suffix := strings.ToLower(written), ""
 	if b, ok := strings.CutSuffix(base, "[]"); ok {
 		base, suffix = b, "[]"
 	}
 	if c, ok := accelerators[base]; ok {
-		return c + suffix
+		return c + suffix, true
 	}
 	if c, ok := systemTypes[base]; ok {
-		return c + suffix
+		return c + suffix, true
 	}
 	if c, ok := systemTypes["system."+base]; ok {
-		return c + suffix
+		return c + suffix, true
 	}
-	return written
+	return written, false
 }
 
 // chars returns s as UTF-16 code units, which is how .NET indexes and

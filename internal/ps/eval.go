@@ -4,6 +4,7 @@ import (
 	"math"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -177,7 +178,7 @@ func (e *Env) node(n Node) Value {
 		out := make([]Value, 0, len(n.Elems))
 		for _, x := range n.Elems {
 			v := e.eval(x)
-			if isUnknown(v) {
+			if isUnknown(v) || noSuchType(v) {
 				return unknown
 			}
 			out = append(out, v)
@@ -243,7 +244,7 @@ func (e *Env) output(stmts []Node, always bool) Value {
 	out := []Value{}
 	for _, s := range stmts {
 		vs, ok := e.stmtValues(s)
-		if !ok || !e.arrOK(len(out)+len(vs)) || !e.elems(len(vs)) {
+		if !ok || !e.arrOK(len(out)+len(vs)) || !e.elems(len(vs)) || slices.ContainsFunc(vs, noSuchType) {
 			return unknown
 		}
 		out = append(out, vs...)
@@ -522,7 +523,7 @@ func truth(v Value) (bool, bool) {
 	case VStr:
 		return v.S != "", true
 	case VTypeName:
-		return true, true
+		return true, !noSuchType(v)
 	case VArray:
 		switch len(v.A) {
 		case 0:
