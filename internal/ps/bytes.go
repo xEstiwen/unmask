@@ -12,6 +12,15 @@ import (
 // byte, so it may be as long as a string; the operators that read any array
 // get its elements as values of their own (flat), as many as an array may have.
 
+// origin tells what the characters of a string were before.
+type origin uint8
+
+const (
+	fromText    origin = iota
+	fromNumbers        // [char]105
+	fromBytes          // in some encoding
+)
+
 func bytesV(s string) Value { return Value{Kind: VBytes, S: s} }
 
 // flat is v, or the array of numbers that a byte array is.
@@ -181,6 +190,7 @@ func (e *Env) encodingMember(enc, name string, args []Value) Value {
 			return unknown
 		}
 		if s, ok := e.decode(enc, b); ok {
+			e.made = fromBytes
 			return strV(s)
 		}
 	}

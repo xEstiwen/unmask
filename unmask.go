@@ -150,14 +150,16 @@ type run struct {
 	made    int       // layers returned so far
 	rest    []remnant // still to be searched
 	at      int       // the layers there were before the code that left the first remnant
+	used    int       // of maxDecoded
 	beside  []string  // what command lines held beside their scripts
 }
 
 // remnant is a script without the constant code that it runs, a statement of
-// one, or what a command line holds beside its scripts.
+// one, a text it decodes, or what a command line holds beside its scripts.
 type remnant struct {
 	texts []string // one, but for commands
 	kind  remnantKind
+	name  string // the technique of a text that is worth a layer, if decoded
 }
 
 type remnantKind uint8
@@ -167,6 +169,7 @@ const (
 	statement                    // folded
 	commands                     // all the commands of a line, still to be folded
 	command                      // one of them, folded
+	decoded                      // what a script makes of bytes or numbers
 )
 
 // fresh returns the layers whose text is new, and scripts unless their text
@@ -208,11 +211,20 @@ func (r *run) step(scripts []string) ([]Layer, []string) {
 
 // search looks for a payload in the next remnant.
 func (r *run) search() ([]Layer, []string) {
-	texts, kind := r.rest[0].texts, r.rest[0].kind
+	texts, kind, name := r.rest[0].texts, r.rest[0].kind, r.rest[0].name
 	r.rest = r.rest[1:]
 	var layers []Layer
 	var next []string
 	switch kind {
+	case decoded:
+		switch {
+		case r.seen[texts[0]]:
+			return nil, nil
+		case name != "" && likeScript(texts[0]):
+			return r.fresh([]Layer{{Technique: name, Output: texts[0]}}, texts)
+		}
+		r.seen[texts[0]] = true
+		return r.step(texts)
 	case script:
 		layers, next = r.decode(texts, payloadDecoders)
 	case statement:
@@ -227,7 +239,7 @@ func (r *run) search() ([]Layer, []string) {
 			// Each may hold a payload of its own.
 			found := make([]remnant, len(next))
 			for i := range next {
-				found[i] = remnant{next[i : i+1], command}
+				found[i] = remnant{texts: next[i : i+1], kind: command}
 			}
 			r.rest = slices.Concat(found, r.rest)
 			if len(layers) > 0 {
@@ -262,7 +274,7 @@ func (r *run) launch(scripts []string) ([]Layer, []string) {
 		}
 		next = append(next, l.Scripts...)
 		if len(l.Rest) > 0 {
-			rest = append(rest, remnant{l.Rest, commands})
+			rest = append(rest, remnant{texts: l.Rest, kind: commands})
 		}
 		if kind == "" {
 			kind = l.Kind
@@ -311,14 +323,15 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 			runs = true
 			next = append(next, f.Sinks...)
 			for _, s := range f.Rest {
-				rest = append(rest, remnant{[]string{s}, statement})
+				rest = append(rest, remnant{texts: []string{s}, kind: statement})
 			}
 			if !f.Whole {
-				rest = append(rest, remnant{[]string{strings.Join(f.Rest, "\n")}, script})
+				rest = append(rest, remnant{texts: []string{strings.Join(f.Rest, "\n")}, kind: script})
 			}
 		} else {
 			next = append(next, f.Out)
 		}
+		rest = append(rest, r.decoded(text, f)...)
 		folded[i] = f.Out
 		if whole = whole && f.Whole; f.Whole || len(f.Out) > r.budget.MaxString {
 			folded[i] = text
@@ -337,13 +350,13 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 	if text, ok := r.join(folded); ok && changed && !whole {
 		layers = append(layers, Layer{Technique: "fold", Output: text})
 	}
-	if !runs {
-		return layers, next, false
-	}
 	if len(r.rest) == 0 {
 		r.at = r.made + len(layers)
 	}
 	r.rest = append(r.rest, rest...)
+	if !runs {
+		return layers, next, false
+	}
 	size := -1
 	for i, s := range next {
 		if size += 1 + len(s); size > r.budget.MaxString {
@@ -356,6 +369,41 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 	}
 	code, _ := r.join(next)
 	return append(layers, Layer{Technique: "iex", Output: code}), next, true
+}
+
+// maxDecoded is how many bytes of decoded text a Run goes through, each text
+// counting for a kilobyte more.
+const maxDecoded = 1 << 20
+
+// decoded is what f, the folded text, makes of bytes and numbers. It may be a
+// script that hides something in turn, whether or not text is seen to run it.
+func (r *run) decoded(text string, f ps.Folded) []remnant {
+	var out []remnant
+	names := map[string]string{}
+	add := func(s string, bytes bool) {
+		if r.used += len(s) + 1<<10; r.used > maxDecoded || r.seen[s] {
+			return
+		}
+		name := ""
+		if bytes {
+			if len(names) == 0 {
+				for _, d := range byteDecoders {
+					if made, detail, ok := d.run(text); ok {
+						names[made] = d.name + " (" + detail + ")"
+					}
+				}
+				names[""] = "bytes"
+			}
+			if name = names[s]; name == "" {
+				name = names[""]
+			}
+		}
+		out = append(out, remnant{[]string{s}, decoded, name})
+	}
+	for _, d := range f.Decoded {
+		add(d.Text, d.Bytes)
+	}
+	return out
 }
 
 // join is the text of a layer. ok is false when it is over the size limit.

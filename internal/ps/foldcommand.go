@@ -62,7 +62,7 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 			}
 		}
 	}
-	if c.Invoke != "" && len(c.Args) == 0 && w.made != nil && w.made == unparen(c.Name) {
+	if c.Invoke != "" && len(c.Args) == 0 && w.script != nil && w.script == unparen(c.Name) {
 		w.ran = c // & ([scriptblock]::Create('…'))
 	}
 	cls, short := w.e.resolveCmd(name)

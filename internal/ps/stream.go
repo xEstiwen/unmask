@@ -177,6 +177,7 @@ func (e *Env) streamMember(m *Member, x Value, name string, args []Value) Value 
 	case len(args) > 0:
 	case name == "readtoend" && x.Kind == VReader:
 		if e.use(x.I) {
+			e.made = fromBytes
 			return strV(x.S)
 		}
 	case (name == "close" || name == "dispose") && e.exec:

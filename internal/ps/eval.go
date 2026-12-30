@@ -70,6 +70,8 @@ type Env struct {
 	readOld bool           // the last Eval read a stream made before it
 	last    inflated
 	trapSrc string // the source last checked for trap statements
+
+	made origin // what the last Eval made characters of
 }
 
 // NewEnv returns an Env with budget b and no variables.
@@ -83,6 +85,7 @@ func NewEnv(b Budget) *Env {
 // such a value, is Unknown.
 func (e *Env) Eval(n Node) Value {
 	logged, made := len(e.usedLog), e.streams
+	e.made = fromText
 	v := e.eval(n)
 	e.readOld = e.restore(logged, made)
 	return v
@@ -1063,6 +1066,7 @@ func (e *Env) cast(t string, x Value) Value {
 		case VChar:
 			return x
 		case VInt:
+			e.made = max(e.made, fromNumbers)
 			return charFromCode(x.I)
 		case VStr:
 			if c, ok := oneChar(x.S); ok {

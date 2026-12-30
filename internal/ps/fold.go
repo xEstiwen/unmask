@@ -43,9 +43,18 @@ type Folded struct {
 	// Rest is what else the script holds when it runs Sinks: each statement
 	// folded, with '' where it has the code of a sink.
 	Rest []string
+	// Decoded are the strings in Out that the script makes of bytes or of
+	// numbers, with those it makes and Out does not show, in source order.
+	Decoded []Decoded
 	// Steps is what the work took from the budget. More than there was means
 	// that it ran out, and that parts of the script were left as they are.
 	Steps int
+}
+
+// Decoded is a string that a script makes of something else.
+type Decoded struct {
+	Text  string
+	Bytes bool // of bytes, rather than of numbers and text
 }
 
 // FoldScript is Fold, reporting also whether the sinks are all there is.
@@ -98,6 +107,7 @@ func foldScript(src string, given map[string]string, b Budget) (*folder, Folded)
 		}
 	}
 	out.Sinks = w.sinks
+	out.Decoded = w.decoded
 	out.Steps = e.steps
 	out.Whole = len(stmts) == 1 && w.ran != nil && unparen(stmts[0]) == w.ran
 	if w.telling {
@@ -126,10 +136,12 @@ type folder struct {
 	size    int  // bytes in edits
 	telling bool // an edit uncovers something hidden
 	sinks   []string
+	decoded []Decoded
+	made    origin            // what the last eval made characters of
 	sunk    []edit            // takes the code of the sinks out
 	first   Node              // what runs before the next command's name is read, if that may change a variable
 	ran     Node              // the last node that does nothing but run sinks
-	made    Node              // the last node that makes a script block of one, to be run
+	script  Node              // the last node that makes a script block of one, to be run
 	read    bool              // the last eval read a stream that a variable holds
 	valueOf *Command          // the X of the last X.Value: only that is read of what it returns
 	funcs   map[string]bool   // functions the script defines, once needed
@@ -158,7 +170,7 @@ func (w *folder) eval(n Node) Value {
 	w.e.dead = dead || !w.clean
 	v := w.e.Eval(n)
 	w.e.dead = dead
-	w.read = w.e.readOld
+	w.read, w.made = w.e.readOld, w.e.made
 	return v
 }
 
@@ -230,6 +242,9 @@ func plain(n Node) bool {
 // constant replaces n by its value v, just worked out, if v can be written
 // there.
 func (w *folder) constant(n Node, v Value, at place) bool {
+	if v.Kind == VStr && w.made != fromText && w.e.charge(1) {
+		w.decoded = append(w.decoded, Decoded{v.S, w.made == fromBytes})
+	}
 	if w.read {
 		return false // the text would not say that the stream has been read
 	}

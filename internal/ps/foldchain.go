@@ -108,9 +108,9 @@ func (w *folder) member(m *Member) {
 		if runs {
 			w.ran = m
 		} else {
-			w.made = m
+			w.script = m
 		}
-	} else if s, ok := m.Name.(*Str); ok && w.made != nil && w.made == unparen(m.X) && invokers[strings.ToLower(s.Value)] {
+	} else if s, ok := m.Name.(*Str); ok && w.script != nil && w.script == unparen(m.X) && invokers[strings.ToLower(s.Value)] {
 		w.ran = m // [scriptblock]::Create('…').Invoke()
 	}
 	switch callShape(m) {
