@@ -249,7 +249,9 @@ func TestManyLists(t *testing.T) {
 		for range 3 { // the machine may be busy
 			start := time.Now()
 			byteArray(src)
-			took = min(took, time.Since(start))
+			if took = min(took, time.Since(start)); took < 3*time.Second {
+				break
+			}
 		}
 		if took > 3*time.Second {
 			t.Errorf("%q took %v", unit, took)
