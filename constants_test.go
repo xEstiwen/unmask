@@ -125,6 +125,27 @@ func TestBase64VariableMixed(t *testing.T) {
 	}
 }
 
+// TestBase64VariableChanged: a variable is held to the same as a list.
+func TestBase64VariableChanged(t *testing.T) {
+	lit := func(list string) string {
+		var b []byte
+		for _, n := range strings.Split(strings.Trim(list, "()"), ",") {
+			c, err := strconv.Atoi(n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = append(b, byte(c))
+		}
+		return "'" + base64.StdEncoding.EncodeToString(b) + "'"
+	}
+	for src, list := range changed() {
+		src = "$z=" + lit(list) + "; " + strings.Replace(src, "LIST", "([Convert]::FromBase64String($z))", 1)
+		if out, detail, ok := base64Variable(src); ok {
+			t.Errorf("%q made up %q (%s)", src, out, detail)
+		}
+	}
+}
+
 func TestManyVariables(t *testing.T) {
 	size := 1 << 20
 	if underRace() {

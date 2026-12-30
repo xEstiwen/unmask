@@ -367,3 +367,93 @@ func TestByteArrayUnrelated(t *testing.T) {
 		}
 	}
 }
+
+// changed are ways a script may spell a change of the numbers in a list, and
+// the list that it makes listed of.
+func changed() map[string]string {
+	codes := func(encode func(i int) int) string {
+		out := make([]string, len(listed))
+		for i := range out {
+			out[i] = strconv.Itoa(encode(i))
+		}
+		return "(" + strings.Join(out, ",") + ")"
+	}
+	up := codes(func(i int) int { return int(listed[i]) + 1 })
+	down := codes(func(i int) int { return int(listed[i]) - 1 })
+	back := codes(func(i int) int { return int(listed[len(listed)-1-i]) })
+	backXored := codes(func(i int) int { return int(listed[len(listed)-1-i]) ^ 3 })
+	xored := codes(func(i int) int { return int(listed[i]) ^ 3 })
+	out := map[string]string{}
+	add := func(list string, scripts ...string) {
+		for _, src := range scripts {
+			out[src] = list
+		}
+	}
+	for _, by := range []string{
+		"[int]$_ - [int]$k", "[int]$_ -[byte]1", "[int]$_-[int]'1'", "$_-'1'", "$_ + -1", "${_} - 1", "$_ - ${k}", "$psitem.value -1", "$_ - $k.Value",
+		"$_-$args[0]", "$_ - $script:k", "[int]$_ - $k[0]", "($_) - ($k)", "[math]::Abs($_-1)", "[decimal]::Subtract($_,1)", "[int][math]::Subtract($_,1)",
+	} {
+		add(up, "try{iex (-join(LIST|%{[char]("+by+")}))}catch{}", "try{$b=LIST; iex (-join($b|%{[char]("+by+")}))}catch{}",
+			"function d($a){-join($a|%{[char]("+by+")})}; try{iex (d LIST)}catch{}")
+	}
+	add(up,
+		"try{iex (-join(LIST|%{$_--;[char]$_}))}catch{}",
+		"try{foreach($x in LIST){$s+=[char]($x - [int]$k)}; iex $s}catch{}",
+		"try{$b=LIST; foreach($x in $b){$x-=$k; $s+=[char]$x}; iex $s}catch{}",
+		"try{$b=LIST; for($i=0;$i -lt $b.Count;$i++){$b[$i]-=$k}; iex (-join [char[]]$b)}catch{}",
+		"try{$b=LIST; for($i=0;$i -lt $b.Count;$i++){$b[$i]--}; iex (-join [char[]]$b)}catch{}",
+		"try{$b=LIST; for($i=0;$i -lt $b.Count;$i++){--$b[$i]}; iex (-join [char[]]$b)}catch{}")
+	add(down,
+		"try{iex (-join(LIST|%{[char](1+[int]$_)}))}catch{}",
+		"try{iex (-join(LIST|%{$_++;[char]$_}))}catch{}",
+		"try{foreach($x in LIST){$x+=$k; $s+=[char]$x}; iex $s}catch{}",
+		"try{$b=LIST; foreach($x in $b){$x+=1; $s+=[char]$x}; iex $s}catch{}",
+		"try{$b=LIST; for($i=0;$i -lt $b.Count;$i++){$b[$i]++}; iex (-join [char[]]$b)}catch{}")
+	add(back,
+		"try{$b=[char[]]LIST; [array]::Reverse($b); iex (-join $b)}catch{}",
+		"try{$b=[char[]]LIST; iex (-join $b[-1..-($b.Length)])}catch{}",
+		"try{$b=[char[]]LIST; iex (-join $b[($b.Length-1)..0])}catch{}",
+		"try{$b=[char[]]LIST; iex (-join $b[$b.Length..0])}catch{}",
+		"try{$b=[char[]]LIST; $s=''; for($i=$b.Length-1;$i -ge 0;$i--){$s+=$b[$i]}; iex $s}catch{}",
+		"try{$b=[char[]]LIST; $s=''; for($i=1;$i -le $b.Length;$i++){$s+=$b[$b.Length-$i]}; iex $s}catch{}",
+		"try{$b=[char[]]LIST; $s=''; for($i=0;$i -lt $b.Length;$i++){$s=$b[$i]+$s}; iex $s}catch{}",
+		"try{$b=LIST; $s=''; $n=$b.Length; while($n){$n--;$s+=[char]$b[$n]}; iex $s}catch{}",
+		"function r($s){$a=$s.ToCharArray();[array]::Reverse($a);-join $a}; iex (r (-join [char[]]LIST))",
+		"if($s){iex (([regex]::Matches((-join [char[]]LIST),'.','RightToLeft')|%{$_.Value}) -join '')}")
+	add(backXored,
+		"try{$b=LIST|%{$_ -bxor 3}; [array]::Reverse($b); iex (-join [char[]]$b)}catch{}",
+		"function r($s){$a=$s.ToCharArray();[array]::Reverse($a);-join $a}; iex (r (-join(LIST|%{[char]($_ -bxor 3)})))")
+	const sharp = "Add-Type 'public class X{public static string D(byte[] b){for(int i=0;i<b.Length;i++){BY} return Encoding.ASCII.GetString(b);}}'; try{$b=[byte[]]LIST; iex ([X]::D($b))}catch{}"
+	for _, by := range []string{"b[i]=(byte)(b[i]^3);", "b[i] ^= 3;", "b[i]=(byte)(b[i] ^ 0x03);", "b[i]=(byte)(b[i]^k[i%k.Length]);", "b[i]=(byte)(3^b[i]);"} {
+		add(xored, strings.Replace(sharp, "BY", by, 1))
+	}
+	return out
+}
+
+// TestByteArrayChanged: numbers that are changed before they are text are not
+// shown as they stand in the list.
+func TestByteArrayChanged(t *testing.T) {
+	plain := "(" + numbers("whoami /all", 0) + ")"
+	for src, list := range changed() {
+		if out, detail, ok := byteArray(strings.Replace(src, "LIST", list, 1)); ok {
+			t.Errorf("%q made up %q (%s)", src, out, detail)
+		}
+		// Not even a list that is text as it stands, unless it is a script.
+		if out, _, ok := byteArray(strings.Replace(src, "LIST", plain, 1)); ok && !strings.Contains(src, "-bxor 3") {
+			t.Errorf("%q shows %q", src, out)
+		}
+	}
+	for _, src := range []string{ // what counts, or puts characters together
+		"if($x){iex (-join(LIST|%{[char]$_}))}; $i++; $n+=1",
+		"try{$b=LIST; $s=''; for($i=0;$i -lt $b.Length;$i++){$s+=[char]$b[$i]}; iex $s}catch{}",
+		"try{$b=LIST; $s=''; for($i=0;$i -le $b.Length-1;$i++){$s=$s+[char]$b[$i]}; iex $s}catch{}",
+		"try{$b=LIST; $s=''; for($i=0;$i -le ($b.Count - 1);$i+=1){$s=$s+[char][int]$b[$i]}; iex $s}catch{}",
+		"try{$b=LIST; $s=''; $i=0; while($i -lt 11){$s+=[char]$b[$i];++$i}; iex $s}catch{}",
+		"try{$b=LIST; foreach($x in $b){$s=$s+([char]$x)}; iex $s}catch{}",
+		"try{foreach($x in [char[]]LIST){$s+=$x}; iex $s}catch{}",
+	} {
+		if out, _, _ := byteArray(strings.Replace(src, "LIST", plain, 1)); out != "whoami /all" {
+			t.Errorf("%q: %q", src, out)
+		}
+	}
+}

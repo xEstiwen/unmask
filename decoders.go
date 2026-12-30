@@ -24,6 +24,9 @@ const (
 // toChars is an expression for what makes characters of numbers.
 const toChars = `(?i)(?:\[\s*(?:system\.)?char\s*(?:\[\s*\]\s*)?\]|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b)`
 
+// operand is an expression for the end of a value that may be calculated with.
+const operand = `(?:\$(?:[\w:]+|\{[\w:]+\})(?:\.\w+)*|[\])])`
+
 var (
 	charRe   = regexp.MustCompile(`(?i)\[char\]\s*(0x[0-9a-f]+|\d+)`)
 	encCmdRe = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
@@ -36,14 +39,27 @@ var (
 	// frontRe of what follows the text.
 	conversionRe = regexp.MustCompile(toChars + `(?:[\s(]*[^\s(\d]|$)`)
 	frontRe      = regexp.MustCompile(toChars + `[\s(@]*(?:\[[\w.\s]+(?:\[\s*\]\s*)?\][\s(@]*)*$`)
-	// xorRe is a -bxor, with its key if that is a number and nothing more, and
-	// mathRe any other calculation.
+	// xorRe is a -bxor, with its key if that is a number and nothing more.
 	xorRe      = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)(?:['"]\s*$|['"]?\s*(?:[)};|\n]|-as\b)))?`)
-	mathRe     = regexp.MustCompile(`(?i)(?:\$\w+|[\])])\s*[-+*/%]\s*[\d$(]|\d\s*[-+*/%]\s*\$|[-+*/%]=\s*\d|-b(?:and|or|not)\b|-sh[lr]\b`)
 	assignRe   = regexp.MustCompile(`\$\w+\s*=[^;\n]*\s*$`)
 	variableRe = regexp.MustCompile(`\$\w+`)
-	// turnRe is what else than a calculation bytes may go through.
-	turnRe = regexp.MustCompile(`(?i)reverse|crypt|transform|\.\.\s*-|-\d+\s*\.\.`)
+	// orderRe puts characters in another order.
+	orderRe = regexp.MustCompile(`(?i)reverse|righttoleft|\.\.\s*(?:-|0\b)|-\d+\s*\.\.|-desc(?:ending)?\b`)
+	// changeRe changes bytes otherwise than by a -bxor or what mathRe finds,
+	// in C# with a ^.
+	changeRe = regexp.MustCompile(`(?i)crypt|transform|-b(?:and|or|not)\b|-sh[lr]\b|\[(?:system\.)?math\]::|::(?:add|subtract|multiply|divide|xor)\(|` +
+		operand + `\s*(?:[-*/%]=|--(?:\W|$)|\+=\s*(?:0x|1\d|[2-9]))|--\s*\$|\]\s*\+[+=]|` +
+		`[\])]\s*\^|\^=|\w\s*\^\s*\d|\b\d+\s*\^\s*\w+\[`)
+	// mathRe is a sign between operands, once castRe and lastRe have taken out
+	// what stands in the way: types, the + in front of a character, and the 1
+	// taken from a length.
+	mathRe = regexp.MustCompile(`(?i)` + operand + `\s*[-+*/%]\s*(?:-\s*)?(?:[\d$(]|['"](?:0x[0-9a-f]+|\d+)['"])|\d\s*[-+*/%]\s*[$(]`)
+	castRe = regexp.MustCompile(`(?i)\+[\s(]*\[\s*(?:system\.)?char\s*\]|(^|[^\w\]}$])\[\s*[a-z][\w.]*\s*(?:\[\s*\]\s*)?\]`)
+	lastRe = regexp.MustCompile(`(?i)(\.(?:length|count)\s*\)?)\s*-\s*1\b`)
+	// addRe adds to a variable, which only counts unless that is a character
+	// itself: loopRe is the variable that a loop goes through a list with.
+	addRe  = regexp.MustCompile(`(?i)\$\{?(?:\w+:)?(\w+)\}?\s*\+[+=]|\+\+\s*\$(\w+)`)
+	loopRe = regexp.MustCompile(`(?i)\bforeach\s*\(\s*\$(\w+)\s+in\b`)
 	// wordRe is a word of a script.
 	wordRe = regexp.MustCompile(`(?i)https?://|\b(?:(?:iex|iwr|irm)[\s(]|cmd(?:\.exe)?\s*/[ck]\b|(?:powershell|function|foreach|return)\b)|\$env:|\.(?:exe|dll|ps1|bat|com|net)\b|` +
 		`\b(?:add|copy|get|import|invoke|new|out|read|remove|set|start|stop|test|write)-[a-z]{3}`)
@@ -345,7 +361,7 @@ type numberList struct {
 // use is what some code does with numbers.
 type use struct {
 	chars bool // makes characters of them
-	math  bool // calculates with them, or may, other than by -bxor
+	math  bool // changes them, or may, other than by -bxor
 	key   int  // xors them with this, if not 0
 }
 
@@ -359,8 +375,9 @@ func (u *use) add(v use) {
 	}
 }
 
-func useIn(code string) use {
-	u := use{chars: conversionRe.MatchString(code), math: mathRe.MatchString(code)}
+// useIn is what code does. The characters are in loops, among others.
+func useIn(code string, loops map[string]bool) use {
+	u := use{chars: conversionRe.MatchString(code), math: changes(code, loops)}
 	for _, m := range xorRe.FindAllStringSubmatch(code, -1) {
 		key, ok := parseNumber(m[1])
 		if !ok || key == 0 || key > 255 {
@@ -371,10 +388,38 @@ func useIn(code string) use {
 	return u
 }
 
+// changes reports that code may work out other bytes from bytes, or put them in
+// another order, in any way but by -bxor. To count, and to put characters
+// together, is no change. The characters are in the variables loops, and in $_.
+func changes(code string, loops map[string]bool) bool {
+	if orderRe.MatchString(code) || changeRe.MatchString(code) {
+		return true
+	}
+	if !strings.ContainsAny(code, "+-*/%") {
+		return false
+	}
+	for _, m := range addRe.FindAllStringSubmatch(code, -1) {
+		if name := strings.ToLower(m[1] + m[2]); name == "_" || loops[name] {
+			return true
+		}
+	}
+	return mathRe.MatchString(castRe.ReplaceAllString(lastRe.ReplaceAllString(code, "$1"), "$1"))
+}
+
+// loopVariables are those that the loops in code go through a list with.
+func loopVariables(code string) map[string]bool {
+	loops := map[string]bool{}
+	for _, m := range loopRe.FindAllStringSubmatch(code, -1) {
+		loops[strings.ToLower(m[1])] = true
+	}
+	return loops
+}
+
 // numberLists returns the lists of numbers in text, and what is done in the
 // code that is in no list's pipeline.
 func numberLists(text string) (lists []numberList, rest use) {
 	cut := strings.Count(text, "(")+strings.Count(text, "{") > strings.Count(text, ")")+strings.Count(text, "}")
+	loops := loopVariables(text)
 	named := map[string]*use{} // what is done with each variable
 	var others strings.Builder // text without the lists and their pipelines
 	done := 0
@@ -388,7 +433,7 @@ func numberLists(text string) (lists []numberList, rest use) {
 		named[l.name] = &use{}
 		others.WriteString(text[done:at[0]])
 		done = pipelineEnd(text, at[1])
-		l.use = useIn(text[at[1]:done])
+		l.use = useIn(text[at[1]:done], loops)
 		l.chars = l.chars || frontRe.MatchString(front)
 		lists = append(lists, l)
 	}
@@ -398,7 +443,7 @@ func numberLists(text string) (lists []numberList, rest use) {
 	others.WriteString(text[done:])
 
 	for statement := range strings.SplitAfterSeq(strings.ReplaceAll(others.String(), "\n", ";"), ";") {
-		u := useIn(statement)
+		u := useIn(statement, loops)
 		rest.add(u)
 		for _, name := range variableRe.FindAllString(statement, -1) {
 			if of := named[strings.ToLower(name)]; of != nil {
@@ -406,12 +451,14 @@ func numberLists(text string) (lists []numberList, rest use) {
 			}
 		}
 	}
+	// What is missing may calculate, and what turns text round may do it to any.
+	doubt := cut || orderRe.MatchString(others.String())
 	for i := range lists {
 		l := &lists[i]
 		if l.use == (use{}) {
 			l.use = *named[l.name]
 		}
-		l.math = l.math || cut // what is missing may calculate
+		l.math = l.math || named[l.name].math || doubt
 	}
 	return lists, rest
 }
