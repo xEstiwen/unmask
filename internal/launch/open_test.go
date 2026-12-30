@@ -263,6 +263,9 @@ func TestOpenBareCommands(t *testing.T) {
 		{`@powershell -c Get-Date`, "ps", list{`Get-Date`}, nil},
 		{`call cmd /c powershell -c Get-Date`, "cmd", list{`Get-Date`}, nil},
 		{`if exist a.txt powershell -c Get-Date`, "ps", list{`Get-Date`}, list{`if exist a.txt`}},
+		// rundll32 takes the arguments of cmd as one.
+		{`rundll32 shell32.dll,ShellExec_RunDLL "cmd.exe" "/c powershell -enc ` + b + `"`, "rundll", list{"-enc " + b}, nil},
+		{`rundll32 shell32.dll,ShellExec_RunDLL "cmd" "/c powershell -c Write-Host ('a'+'b')"`, "rundll", list{`Write-Host ('a'+'b')`}, nil},
 	})
 	checkNot(t, `start powershell -ArgumentList '-enc `+b+`'`, `Start PowerShell and run Get-Date`, `echo powershell -c Get-Date`,
 		`set x=powershell -c Get-Date`, `set x 1; powershell -c Get-Date`, `if ($x) { powershell -c Get-Date }`, `for ($i=0;;) {powershell -c a}`,

@@ -1618,6 +1618,10 @@ func (l *line) rundll32(s string, sh *shell) {
 	case "shellexec_rundll", "shellexec_rundlla", "shellexec_rundllw":
 		sub := sh.child()
 		sub.words = true
+		if name, args := cutProgram(rest); name == "cmd" {
+			text, _ := (&argv{s: args}).rest()
+			rest = "cmd " + text
+		}
 		l.program(rest, sub)
 	}
 }
