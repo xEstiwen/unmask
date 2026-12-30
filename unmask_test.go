@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"fmt"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -405,18 +406,18 @@ func TestRunHostile(t *testing.T) {
 	for _, src := range srcs {
 		var took time.Duration
 		var peak uint64
-		for range 3 { // the machine may be busy
+		inTime := false
+		for try := 0; try < 3 && !inTime; try++ { // the machine may be busy
 			start := time.Now()
 			peak = peakHeap(func() {
 				if n := len(Run(src, Options{}).Layers); n > 12 {
 					t.Errorf("%.60q: %d layers", src, n)
 				}
 			})
-			if took = time.Since(start); took <= limit {
-				break
-			}
+			took = time.Since(start)
+			inTime = took <= limit || took.Seconds() <= limit.Seconds()*slowdown()
 		}
-		if took > limit {
+		if !inTime {
 			t.Errorf("%.60q took %v", src, took)
 		}
 		if peak > 512<<20 {
@@ -430,6 +431,21 @@ func TestRunHostile(t *testing.T) {
 func underRace() bool {
 	bi, ok := debug.ReadBuildInfo()
 	return ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
+}
+
+// slowdown is how many times as long as on the machine that the time limits
+// were set on work takes here and now, but at least 1. It times a job with
+// nothing of this module in it, so that code of ours that gets slower does not
+// make its own limit longer.
+func slowdown() float64 {
+	usual := 125 * time.Millisecond
+	if underRace() {
+		usual = 2 * time.Second
+	}
+	text := strings.Repeat("Write-Host hello; ", 1<<16)
+	start := time.Now()
+	regexp.MustCompile(`(?i)\b[a-z]+-[a-z]+\b`).FindAllString(text, -1)
+	return max(1, time.Since(start).Seconds()/usual.Seconds())
 }
 
 // peakHeap is the most the heap held, in bytes, while f ran.
