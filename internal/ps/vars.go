@@ -1344,6 +1344,12 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj b
 		return unknown, false, false
 	}
 	if cls == clGetVar {
+		if !valueOnly {
+			var wild bool
+			if e.objName, wild = e.defaultVar(bound["name"]); wild && e.objName != "" {
+				return unknown, false, true // only its name is known
+			}
+		}
 		ns, ok := e.names(bound["name"])
 		if !ok || len(ns) != 1 {
 			return unknown, false, false
@@ -1375,6 +1381,58 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj b
 		return unknown, false, false
 	}
 	return e.get(r), false, true
+}
+
+// defaultVar is the name, as PowerShell spells it, of the one variable a
+// Get-Variable argument finds, if that is a default variable whose spelling
+// is modelled. wild reports a pattern with *, the only wildcard followed.
+func (e *Env) defaultVar(v Value) (name string, wild bool) {
+	if v.Kind != VStr || len(v.S) > maxTypeLen || !e.bytes(len(v.S)) || strings.ContainsAny(v.S, "?[]`") {
+		return "", false
+	}
+	pat := strings.ToLower(v.S)
+	wild = strings.Contains(pat, "*")
+	if !e.charge(len(protectedVars) + len(e.vars)) {
+		return "", wild
+	}
+	for n, spelled := range varSpelling {
+		if !matchStars(pat, n) {
+			continue
+		}
+		for other := range protectedVars {
+			if other != n && matchStars(pat, other) {
+				return "", wild
+			}
+		}
+		for other := range e.vars {
+			if other != n && !strings.HasPrefix(other, "env:") && matchStars(pat, other) {
+				return "", wild
+			}
+		}
+		return spelled, wild
+	}
+	return "", wild
+}
+
+// matchStars matches s against pat, in which * stands for any text.
+func matchStars(pat, s string) bool {
+	parts := strings.Split(pat, "*")
+	if len(parts) == 1 {
+		return pat == s
+	}
+	last := len(parts) - 1
+	if !strings.HasPrefix(s, parts[0]) {
+		return false
+	}
+	s = s[len(parts[0]):]
+	for _, p := range parts[1:last] {
+		i := strings.Index(s, p)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(p):]
+	}
+	return strings.HasSuffix(s, parts[last])
 }
 
 // writeVar performs Set-Variable, New-Variable, Clear-Variable,
@@ -1573,12 +1631,17 @@ func (e *Env) objectMember(base Node, m *Member) (v Value, ok bool) {
 		return unknown, true
 	}
 	e.depth++
+	e.objName = ""
 	out, _, isObj := e.runCommand(c, true)
+	objName := e.objName
 	e.depth--
 	if !isObj {
 		return e.member(m, out), true
 	}
 	name, nameOK := e.memberName(m)
+	if nameOK && name == "name" && objName != "" {
+		return strV(objName), true
+	}
 	if !nameOK || name != "value" {
 		return unknown, true
 	}

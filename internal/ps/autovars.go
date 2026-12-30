@@ -61,6 +61,13 @@ var autoVars = map[string]autoVar{
 	"maximumdrivecount": {v: intV(4096)},
 }
 
+// varSpelling is how PowerShell spells a default variable's name, which
+// (Get-Variable x).Name returns, by lower-case name. Obfuscators slice
+// MaximumDriveCount: (Get-Variable '*mdr*').Name[3,11,2] spells iex. No other
+// default variable in about_Automatic_Variables or about_Preference_Variables
+// (5.1) holds "mdr". PowerShell 7 no longer has the variable.
+var varSpelling = map[string]string{"maximumdrivecount": "MaximumDriveCount"}
+
 // autoEnv are environment variables with a fixed default on Windows, by
 // lower-case name (environment names are case-insensitive on Windows).
 var autoEnv = map[string]string{

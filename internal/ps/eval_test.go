@@ -1991,6 +1991,26 @@ func TestNumberConversions(t *testing.T) {
 	)
 }
 
+// TestVariableName: (Get-Variable *mdr*).Name spells iex by the one default
+// variable the pattern matches.
+func TestVariableName(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`(Get-Variable '*mdr*').Name`, "MaximumDriveCount"},
+		{`((gv '*MDR*').name[3,11,2]-join'')`, "iex"},
+		{`((Variable '*mdr*').'Name'[3,11,2]-join'')`, "iex"},
+		{`(gv maximumdrivecount).Name`, "MaximumDriveCount"},
+		{`$x = 'a'; (gv 'Max*Drive*').Name`, "MaximumDriveCount"},
+	})
+	checkExecUnknown(t,
+		`$amdrb = 1; (gv '*mdr*').Name`, // two match
+		`(gv '*Max*').Name`, `(gv '*').Name`, `(gv 'shell*').Name`, `(gv '*md[r]*').Name`, `(gv '?aximumDriveCount').Name`,
+		`$x = 'a'; (gv x).Name`, `(gv '*mdr*').Value`, `(gv '*mdr*')`, `foo; (gv '*mdr*').Name`, `(gv '*mdr*','x').Name`,
+		`$x = 'a'; $n = (gv '*mdr*'); $x`, `(gv nosuch*).Name`,
+	)
+	// Reading the name writes nothing.
+	checkExecStrs(t, []strCase{{`$x = 'a'; $n = (gv '*mdr*').Name; $x + $n[3]`, "ai"}})
+}
+
 // TestBareHexPrefix: 0x with no digits is the number 0.
 func TestBareHexPrefix(t *testing.T) {
 	for _, src := range []string{"0x", "0xl", "0xkb", "0Xmb", "0xLKB", "sv x 0x; $x", "$x = 0xl; $x", "(1,2)[0x] - 1"} {
