@@ -37,7 +37,9 @@ func base64Variable(text string) (string, string, bool) {
 			delete(values, name)
 		}
 	}
-	mixed := xorRe.MatchString(text) || changes(text, loopVariables(text))
+	from := elements{}
+	from.follow(text)
+	mixed := xorRe.MatchString(text) || changes(text, from)
 	return firstText(text, literals, func(s string) bool { return !mixed || likeScript(s) })
 }
 

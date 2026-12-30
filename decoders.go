@@ -37,7 +37,7 @@ var (
 	halfRe = regexp.MustCompile(`(?i),\s*(?:0x[0-9a-f]?|1?\d|2[0-5])$`)
 	// conversionRe makes characters of more than one written-out number, and
 	// frontRe of what follows the text.
-	conversionRe = regexp.MustCompile(toChars + `(?:[\s(]*[^\s(\d]|$)`)
+	conversionRe = regexp.MustCompile(`(` + toChars + `)(?:[\s(]*[^\s(\d]|$)`)
 	frontRe      = regexp.MustCompile(toChars + `[\s(@]*(?:\[[\w.\s]+(?:\[\s*\]\s*)?\][\s(@]*)*$`)
 	// xorRe is a -bxor, with its key if that is a number and nothing more.
 	xorRe      = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)(?:['"]\s*$|['"]?\s*(?:[)};|\n]|-as\b)))?`)
@@ -57,9 +57,11 @@ var (
 	castRe = regexp.MustCompile(`(?i)\+[\s(]*\[\s*(?:system\.)?char\s*\]|(^|[^\w\]}$])\[\s*[a-z][\w.]*\s*(?:\[\s*\]\s*)?\]`)
 	lastRe = regexp.MustCompile(`(?i)(\.(?:length|count)\s*\)?)\s*-\s*1\b`)
 	// addRe adds to a variable, which only counts unless that is a character
-	// itself: loopRe is the variable that a loop goes through a list with.
+	// itself: loopRe gives a variable each element of a list, and may name it.
 	addRe  = regexp.MustCompile(`(?i)\$\{?(?:\w+:)?(\w+)\}?\s*\+[+=]|\+\+\s*\$(\w+)`)
-	loopRe = regexp.MustCompile(`(?i)\bforeach\s*\(\s*\$(\w+)\s+in\b`)
+	loopRe = regexp.MustCompile(`(?i)\bforeach\s*\(\s*\$(\w+)\s+in\b[\s\w.(@[\]]*(?:\$(\w+))?|\$(\w+)\s*=\s*(?:\[\w+\]\s*)?\$(?:(_|psitem)\b|(\w+)\s*\[)`)
+	// partRe is a variable, or what ends a statement.
+	partRe = regexp.MustCompile(`\$\{?(?:\w+:)?(\w+)|[;\n]`)
 	// wordRe is a word of a script.
 	wordRe = regexp.MustCompile(`(?i)https?://|\b(?:(?:iex|iwr|irm)[\s(]|cmd(?:\.exe)?\s*/[ck]\b|(?:powershell|function|foreach|return)\b)|\$env:|\.(?:exe|dll|ps1|bat|com|net)\b|` +
 		`\b(?:add|copy|get|import|invoke|new|out|read|remove|set|start|stop|test|write)-[a-z]{3}`)
@@ -375,9 +377,50 @@ func (u *use) add(v use) {
 	}
 }
 
-// useIn is what code does. The characters are in loops, among others.
-func useIn(code string, loops map[string]bool) use {
-	u := use{chars: conversionRe.MatchString(code), math: changes(code, loops)}
+// elements tells of a variable that is given each element of a list which one
+// the list is in: "" if in none, and "_" if it is given $_.
+type elements map[string]string
+
+// follow adds the variables of code.
+func (from elements) follow(code string) {
+	for _, m := range loopRe.FindAllStringSubmatch(code, -1) {
+		from[strings.ToLower(m[1]+m[3])] = strings.ToLower(m[2] + m[4] + m[5])
+	}
+}
+
+// converted are the variables that code makes characters of, and those that
+// their elements are from.
+func (from elements) converted(code string) map[string]bool {
+	var names map[string]bool
+	conversions := conversionRe.FindAllStringSubmatchIndex(code, -1)
+	if conversions == nil {
+		return nil
+	}
+	names = map[string]bool{}
+	parts := partRe.FindAllStringSubmatchIndex(code, -1)
+	next := 0
+	for _, at := range conversions {
+		for next < len(parts) && parts[next][0] < at[3] {
+			next++
+		}
+		i := next
+		if strings.Contains(strings.ToLower(code[max(at[2]-8, 0):at[3]]), "-as") { // stands behind
+			i--
+		}
+		if i >= 0 && i < len(parts) && parts[i][2] >= 0 {
+			name := strings.ToLower(code[parts[i][2]:parts[i][3]])
+			names[name] = true
+			if list, ok := from[name]; ok {
+				names[list] = true
+			}
+		}
+	}
+	return names
+}
+
+// useIn is what code does, but for the characters that it makes.
+func useIn(code string, from elements) use {
+	u := use{math: changes(code, from)}
 	for _, m := range xorRe.FindAllStringSubmatch(code, -1) {
 		key, ok := parseNumber(m[1])
 		if !ok || key == 0 || key > 255 {
@@ -390,8 +433,8 @@ func useIn(code string, loops map[string]bool) use {
 
 // changes reports that code may work out other bytes from bytes, or put them in
 // another order, in any way but by -bxor. To count, and to put characters
-// together, is no change. The characters are in the variables loops, and in $_.
-func changes(code string, loops map[string]bool) bool {
+// together, is no change.
+func changes(code string, from elements) bool {
 	if orderRe.MatchString(code) || changeRe.MatchString(code) {
 		return true
 	}
@@ -399,28 +442,19 @@ func changes(code string, loops map[string]bool) bool {
 		return false
 	}
 	for _, m := range addRe.FindAllStringSubmatch(code, -1) {
-		if name := strings.ToLower(m[1] + m[2]); name == "_" || loops[name] {
+		name := strings.ToLower(m[1] + m[2])
+		if _, ok := from[name]; ok || name == "_" {
 			return true
 		}
 	}
 	return mathRe.MatchString(castRe.ReplaceAllString(lastRe.ReplaceAllString(code, "$1"), "$1"))
 }
 
-// loopVariables are those that the loops in code go through a list with.
-func loopVariables(code string) map[string]bool {
-	loops := map[string]bool{}
-	for _, m := range loopRe.FindAllStringSubmatch(code, -1) {
-		loops[strings.ToLower(m[1])] = true
-	}
-	return loops
-}
-
 // numberLists returns the lists of numbers in text, and what is done in the
 // code that is in no list's pipeline.
 func numberLists(text string) (lists []numberList, rest use) {
 	cut := strings.Count(text, "(")+strings.Count(text, "{") > strings.Count(text, ")")+strings.Count(text, "}")
-	loops := loopVariables(text)
-	named := map[string]*use{} // what is done with each variable
+	named := uses{}
 	var others strings.Builder // text without the lists and their pipelines
 	done := 0
 	for _, at := range arrayRe.FindAllStringSubmatchIndex(text, -1) {
@@ -429,28 +463,24 @@ func numberLists(text string) (lists []numberList, rest use) {
 			l.numbers = halfRe.ReplaceAllString(l.numbers, "")
 		}
 		front := text[max(done, at[0]-64):at[0]]
-		l.name = strings.ToLower(variableRe.FindString(assignRe.FindString(front)))
+		l.name = strings.ToLower(strings.TrimPrefix(variableRe.FindString(assignRe.FindString(front)), "$"))
 		named[l.name] = &use{}
 		others.WriteString(text[done:at[0]])
 		done = pipelineEnd(text, at[1])
-		l.use = useIn(text[at[1]:done], loops)
-		l.chars = l.chars || frontRe.MatchString(front)
+		pipeline, from := text[at[1]:done], elements{}
+		from.follow(front)
+		from.follow(pipeline)
+		l.use = useIn(pipeline, from)
+		made := from.converted(pipeline)
+		l.chars = made["_"] || made["psitem"] || made[""] || frontRe.MatchString(front)
 		lists = append(lists, l)
 	}
 	if lists == nil {
 		return nil, use{}
 	}
 	others.WriteString(text[done:])
+	rest = named.read(others.String())
 
-	for statement := range strings.SplitAfterSeq(strings.ReplaceAll(others.String(), "\n", ";"), ";") {
-		u := useIn(statement, loops)
-		rest.add(u)
-		for _, name := range variableRe.FindAllString(statement, -1) {
-			if of := named[strings.ToLower(name)]; of != nil {
-				of.add(u)
-			}
-		}
-	}
 	// What is missing may calculate, and what turns text round may do it to any.
 	doubt := cut || orderRe.MatchString(others.String())
 	for i := range lists {
@@ -461,6 +491,58 @@ func numberLists(text string) (lists []numberList, rest use) {
 		l.math = l.math || named[l.name].math || doubt
 	}
 	return lists, rest
+}
+
+// uses is what is done with each variable that has a list.
+type uses map[string]*use
+
+// read adds what the statements of code that name a variable do, with the
+// blocks that they open behind the name, and returns what all of them do.
+func (named uses) read(code string) (rest use) {
+	type block struct {
+		name  string
+		depth int // of the braces in it
+	}
+	var blocks []block
+	depth, from := 0, elements{}
+	last := "" // the variable that the statement before names
+	for statement := range strings.SplitAfterSeq(strings.ReplaceAll(code, "\n", ";"), ";") {
+		from.follow(statement)
+		u := useIn(statement, from)
+		rest.add(u)
+		made := from.converted(statement)
+		add := func(name string) {
+			u.chars = made[name] || made["_"] || made["psitem"]
+			named[name].add(u)
+		}
+		if len(blocks) > 0 {
+			add(blocks[len(blocks)-1].name)
+		}
+		if s := strings.TrimSpace(statement); strings.HasPrefix(s, "{") && last != "" {
+			add(last)
+		} else if s != ";" && s != "" {
+			last = ""
+		}
+		behind := statement
+		for _, at := range variableRe.FindAllStringIndex(statement, -1) {
+			name := strings.ToLower(statement[at[0]+1 : at[1]])
+			if named[name] == nil {
+				name = from[name]
+			}
+			if named[name] != nil && name != "" {
+				add(name)
+				last, behind = name, statement[at[1]:]
+			}
+		}
+		depth += strings.Count(statement, "{") - strings.Count(statement, "}")
+		for len(blocks) > 0 && depth < blocks[len(blocks)-1].depth {
+			blocks = blocks[:len(blocks)-1]
+		}
+		if open := strings.Count(behind, "{") - strings.Count(behind, "}"); open > 0 && last != "" {
+			blocks = append(blocks, block{last, depth - open + 1})
+		}
+	}
+	return rest
 }
 
 // pipelineEnd is where the pipeline that goes on at from ends: at a semicolon

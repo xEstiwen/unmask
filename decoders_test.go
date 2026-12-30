@@ -457,3 +457,77 @@ func TestByteArrayChanged(t *testing.T) {
 		}
 	}
 }
+
+// TestByteArrayBlocks: what is done with a list may stand on lines of its own.
+func TestByteArrayBlocks(t *testing.T) {
+	const text = "whoami /all"
+	for _, body := range []string{
+		"foreach($c in $b){\n $s += [char]($c OP)\n}",
+		"foreach ($c in $b)\n{\n $s += [char]($c OP)\n}",
+		"foreach($c in $b){\n if($c){\n  $s += [char]($c OP)\n }\n}",
+		"$b | ForEach-Object {\n $s += [char]($_ OP)\n}",
+		"$b | % {\n foo\n $s += [char]($_ OP)\n}",
+	} {
+		src := "try{$b=(LIST)\n$s=''\n" + body + "\nfoo $s}catch{}"
+		for op, key := range map[string]byte{"": 0, "-bxor 5": 5} {
+			src := strings.NewReplacer("LIST", numbers(text, key), "OP", op).Replace(src)
+			if out, _, _ := byteArray(src); out != text {
+				t.Errorf("byteArray(%q) = %q", src, out)
+			}
+		}
+		for _, op := range []string{"- $k", "-bxor $k"} {
+			src := strings.NewReplacer("LIST", numbers(text, 0), "OP", op).Replace(src)
+			if out, detail, ok := byteArray(src); ok {
+				t.Errorf("byteArray(%q) made up %q (%s)", src, out, detail)
+			}
+		}
+	}
+	for _, src := range []string{
+		"try{$b=(80,81,82,83,84)\nforeach($c in $b){\n foo $c\n}\n$s += [char]$_}catch{}",
+		"try{$b=(80,81,82,83,84)\n$x|%{\n [char]$_\n}\nfoo $b}catch{}",
+	} {
+		if out, detail, ok := byteArray(src); ok {
+			t.Errorf("byteArray(%q) made up %q (%s)", src, out, detail)
+		}
+	}
+}
+
+// TestByteArrayElement: only a conversion of what is in the list makes text of
+// it.
+func TestByteArrayElement(t *testing.T) {
+	for _, src := range []string{
+		`80,81,82,88 | % { $c = New-Object Net.Sockets.TcpClient $h,$_; $n = $c.GetStream().Read($buf,0,99); $enc.GetString($buf) }`,
+		`foreach($p in 80,81,82,88){ $n=$s.Read($buf,0,99); $enc.GetString($buf) }`,
+		`$allowed=@(65,66,67,68,69); if($allowed -contains [int][char]$key){foo}`,
+		`$keys=@(48,49,50,51,52); if ($keys -contains $k.VirtualKeyCode) { $c=[char]$k.VirtualKeyCode; foo $c }`,
+		"$ports = 80,81,82,88\nforeach ($p in $ports) { Test-Port $p | Out-File ([char]$x) }",
+		`$ports = 80,81,82,88; foo $ports ($x -as [char])`,
+		`foreach($q in $x){[char]$q}; $ports = 80,81,82,88; foo $ports ([char]$q)`,
+	} {
+		if out, detail, ok := byteArray(src); ok {
+			t.Errorf("byteArray(%q) made up %q (%s)", src, out, detail)
+		}
+	}
+	const text = "whoami /all"
+	for _, src := range []string{
+		`if($q){foo (-join((LIST)|%{[char][int]$_}))}`,
+		`if($q){foo (-join((LIST)|%{[char]$psitem}))}`,
+		`if($q){foo (-join((LIST)|%{$_ -as [char]}))}`,
+		`if($q){foo (-join((LIST)|%{[char]([int]"$_")}))}`,
+		`if($q){foo (-join((LIST)|%{$x=$_; [char]$x}))}`,
+		`if($q){foreach($c in @(LIST)){$s+=[char]$c}; foo $s}`,
+		`if($q){foreach($C in [int[]](LIST)){$s+=[Convert]::ToChar([int]$c)}; foo $s}`,
+		`if($q){$b=(LIST); foreach($c in $b){$s+=[char]$c}; foo $s}`,
+		`if($q){$b=(LIST); foreach($c in $b){foo; $s+=[char]$c}; foo $s}`,
+		`if($q){$b=(LIST); foo ([Text.Encoding]::ASCII.GetString([byte[]]$B))}`,
+		`if($q){$b=(LIST); foo (-join [char[]]$b)}`,
+		`if($q){$b=(LIST); foo (-join($b -as [char[]]))}`,
+		`if($q){$b=(LIST); foo ([Text.Encoding]::ASCII.GetString($b, 0, $b.Length))}`,
+		`if($q){$b=(LIST); while($i -lt 11){$c=$b[$i]; $s+=[char]$c; $i++}; foo $s}`,
+	} {
+		src = strings.Replace(src, "LIST", numbers(text, 0), 1)
+		if out, _, _ := byteArray(src); out != text {
+			t.Errorf("byteArray(%q) = %q", src, out)
+		}
+	}
+}
