@@ -1102,7 +1102,7 @@ func (w *folder) replace(pos, end int, text string, at place, hidden bool) bool 
 		if pos > 0 && gluesLeft(w.src[:pos], at) {
 			text = " " + text
 		}
-		if end < len(w.src) && gluesRight(w.src[end], at) {
+		if end < len(w.src) && gluesRight(w.src[end], at) && !(strings.HasSuffix(text, ")") && accesses(w.src[end:])) {
 			text += " "
 		}
 	}
@@ -1113,6 +1113,12 @@ func (w *folder) replace(pos, end int, text string, at place, hidden bool) bool 
 	w.edits = append(w.edits, edit{pos, end, text})
 	w.telling = w.telling || hidden
 	return true
+}
+
+// accesses reports that a member access or an index of what stands before
+// goes on with rest.
+func accesses(rest string) bool {
+	return rest[0] == '.' || rest[0] == '[' || strings.HasPrefix(rest, "::")
 }
 
 func hasDoubleQuote(s string) bool {

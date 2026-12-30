@@ -158,6 +158,21 @@ func TestFoldBacktickE(t *testing.T) {
 	}
 }
 
+// TestFoldSubexpressionBase: in an argument $(…).Name is one word, but
+// 'text'.Name is two.
+func TestFoldSubexpressionBase(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`foo $('a'+'b').Length`, `foo ('ab').Length`},
+		{`foo $('a'+'b').c()`, `foo ('ab').c()`},
+		{`foo $('a'+'b')[0]`, `foo ('ab')[0]`},
+		{`foo $('a'+'b')::d`, `foo ('ab')::d`},
+		{`foo $('a'+'b').c('d'+'e').f 'g'`, `foo ('ab').c('de').f 'g'`},
+		{`foo $('a'+'b')`, `foo 'ab'`},
+		{`foo $('a'+'b'; 'c').Length`, `foo $('ab'; 'c').Length`},
+		{`$x = $('a'+'b').foo`, `$x = 'ab'.foo`},
+	})
+}
+
 // TestFoldGlue: a replacement reads as the value whatever stands next to it.
 func TestFoldGlue(t *testing.T) {
 	checkFold(t, []foldCase{
