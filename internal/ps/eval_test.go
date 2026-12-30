@@ -1946,6 +1946,19 @@ func TestUnresolvedTypes(t *testing.T) {
 		"[no.such] -or 1", "[no.such] -and 1", "$x = [no.such] -or 1; $x", "[type]'no.such' -or 1",
 		"([no.such],'a')[1]", "@([no.such];'a')[1]", "@([no.such]) -or 1", "([no.such[]],1) -or 1",
 	)
+	// The pipeline or the assignment throws, or the block goes on without a
+	// value: which elements come out, and what $x holds, is not modelled.
+	checkExecUnknown(t,
+		"$x='b'; $x=[no.such] | % { 'a' }; $x", "[no.such] | % { 'a' }",
+		"(1 | % { [no.such]; 'a' })[1]", "$x='b'; $x = 1 | % { [no.such]; 'a' }; $x",
+		"$x='a'; $x=[no.such]; $x", "$x=$y=[no.such]; $x", "($x=[no.such]) -or 1", "sv x ([no.such]); $x",
+	)
+	for _, src := range []string{"$x=[int]; $x", "sv x ([int]); $x", "[int] | % { $_ }", "1 | % { [int] }"} {
+		if v := execSrc(t, src); v.Kind != VTypeName || v.S != "int" {
+			t.Errorf("%q = %v %q, want the type int", src, v.Kind, v.S)
+		}
+	}
+	checkExecStrs(t, []strCase{{"$t=[string]; $t::Join('-','a','b')", "a-b"}, {"[int] | % { 'a' }", "a"}})
 	for _, src := range []string{"[int] -or $u", "[System.String[]] -and 1", "([int],'a') -or $u"} {
 		if v := execSrc(t, src); v.Kind != VBool || v.I != 1 {
 			t.Errorf("%q = %v %d, want true", src, v.Kind, v.I)

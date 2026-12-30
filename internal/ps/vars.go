@@ -177,6 +177,9 @@ func (e *Env) set(r varRef, v Value) {
 		e.die()
 		return
 	}
+	if noSuchType(v) {
+		v = unknown // the write throws, or stores a type that does exist
+	}
 	if r.kind == refEnv {
 		k := "env:" + r.name
 		s, ok := scalarStr(v)
@@ -328,7 +331,7 @@ func (e *Env) stmtValues(s Node) ([]Value, bool) {
 	case VArray:
 		return v.A, true
 	}
-	return []Value{v}, true
+	return []Value{v}, !noSuchType(v)
 }
 
 func unparen(n Node) Node {
@@ -353,6 +356,9 @@ func (e *Env) assign(n *Assign) Value {
 	}
 	before := e.writes
 	v := e.eval(n.X)
+	if noSuchType(v) {
+		v = unknown // the assignment throws
+	}
 	if n.Op != "=" {
 		old := e.get(r)
 		switch {
@@ -1470,7 +1476,7 @@ func (e *Env) pipeline(p *Pipeline) Value {
 	// $null runs a ForEach-Object block once, but an empty result
 	// (AutomationNull, which $() also gives) runs it zero times; Null
 	// stands for both, so it is not modelled.
-	if isUnknown(in) || in.Kind == VNull {
+	if isUnknown(in) || in.Kind == VNull || noSuchType(in) {
 		return unknown
 	}
 	out := []Value{}
