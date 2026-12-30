@@ -285,7 +285,7 @@ func TestFoldReadsBack(t *testing.T) {
 // as the token it was written as: nothing next to it runs into it.
 func checkEdits(t *testing.T, src string, b Budget) string {
 	t.Helper()
-	w, f := foldScript(src, b)
+	w, f := foldScript(src, nil, b)
 	if f.Out == src {
 		return src
 	}
@@ -423,4 +423,43 @@ func FuzzFold(f *testing.F) {
 			out = next
 		}
 	})
+}
+
+func TestFoldGiven(t *testing.T) {
+	given := map[string]string{"input": "a 1", "env:P": "b 2"}
+	for src, want := range map[string]string{
+		`iex $input`:     "a 1",
+		`${INPUT} | iex`: "a 1",
+		`$ExecutionContext.InvokeCommand.InvokeScript($input)`: "a 1",
+		`iex "$input"`:           "a 1",
+		`iex ([string]$input)`:   "a 1",
+		`iex $env:p`:             "b 2",
+		`iex (gi env:p).Value`:   "b 2",
+		`$env:p='c'; iex $env:p`: "c",
+		// $input is an enumerator, not a string, and is another one inside
+		// a script block.
+		`iex $input[0]`:                   "",
+		`iex ($input)[0]`:                 "",
+		`iex $input.Length`:               "",
+		`iex $input.Substring(1)`:         "",
+		`$x = $input; iex $x[0]`:          "",
+		`iex ($input+'x')`:                "",
+		`iex ('x'+$input)`:                "xa 1",
+		`iex ($input -replace 'a','b')`:   "b 1",
+		`& { iex $input }`:                "",
+		`1 | % { iex $input }`:            "",
+		`$x = 1 | % { "$input" }; iex $x`: "",
+		`function f { iex $input }; f`:    "",
+		`foo; iex $input`:                 "",
+		`foo; iex $env:p`:                 "",
+		`iex $q`:                          "",
+	} {
+		f := FoldGiven(src, given, DefaultBudget())
+		if got := strings.Join(f.Sinks, "|"); got != want {
+			t.Errorf("FoldGiven(%q) sinks %q, want %q", src, got, want)
+		}
+	}
+	if f := FoldScript(`iex $input`, DefaultBudget()); f.Sinks != nil {
+		t.Errorf("$input is known without being given: %q", f.Sinks)
+	}
 }

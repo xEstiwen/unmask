@@ -51,13 +51,26 @@ type Folded struct {
 }
 
 // FoldScript is Fold, reporting also whether the sinks are all there is.
-func FoldScript(src string, b Budget) Folded {
-	_, f := foldScript(src, b)
+func FoldScript(src string, b Budget) Folded { return FoldGiven(src, nil, b) }
+
+// FoldGiven is FoldScript for a script started with given: environment
+// variables ("env:x"), and the text piped to it ("input"), which $input
+// reads. Any other name is ignored.
+func FoldGiven(src string, given map[string]string, b Budget) Folded {
+	_, f := foldScript(src, given, b)
 	return f
 }
 
-func foldScript(src string, b Budget) (*folder, Folded) {
+func foldScript(src string, given map[string]string, b Budget) (*folder, Folded) {
 	e := NewEnv(b)
+	for name, s := range given {
+		if r := parseRef(strings.ToLower(name)); r.kind == refEnv {
+			e.set(r, strV(s))
+		} else if r.kind == refVar && r.name == "input" {
+			v := strV(s)
+			e.input = &v
+		}
+	}
 	w := &folder{e: e, src: src}
 	if !e.bytes(len(src)) {
 		return w, Folded{Out: src}

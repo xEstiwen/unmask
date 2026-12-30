@@ -122,6 +122,9 @@ func (e *Env) get(r varRef) Value {
 			}
 			return unknown
 		}
+		if n == "input" && e.input != nil && e.item == nil {
+			return *e.input // the block of a ForEach-Object has its own
+		}
 		if engineVars[n] {
 			return unknown
 		}
@@ -144,6 +147,14 @@ func (e *Env) get(r varRef) Value {
 		}
 	}
 	return unknown
+}
+
+// isInput reports n to be $input itself, an enumerator. What converts it to a
+// string or reads it as a pipeline sees the text the Env holds for it, but
+// its members and elements are not the string's.
+func (e *Env) isInput(n Node) bool {
+	v, ok := unparen(n).(*Var)
+	return ok && e.input != nil && parseRef(v.Name) == varRef{kind: refVar, name: "input"}
 }
 
 // enumName is the name of an enum-valued predefined variable, which is
@@ -372,8 +383,8 @@ func (e *Env) assign(n *Assign) Value {
 	}
 	before := e.writes
 	v := e.eval(n.X)
-	if noSuchType(v) {
-		v = unknown // the assignment throws
+	if noSuchType(v) || e.isInput(n.X) {
+		v = unknown // the assignment throws, or stores the enumerator
 	}
 	if n.Op != "=" {
 		old := e.get(r)

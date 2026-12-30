@@ -41,6 +41,8 @@ type Env struct {
 	// vars holds the variables the script has set, by lower-case name
 	// ("x", "env:path"); the value may be Unknown. See vars.go.
 	vars map[string]Value
+	// input is what $input holds, when the caller knows (FoldGiven).
+	input *Value
 	// rx caches analysed patterns (nil records "not modelled") and
 	// rxInsts counts the estimated size of the programs it holds.
 	rx      map[string]*netRegex
@@ -425,6 +427,11 @@ func (e *Env) chain(n Node) Value {
 	}
 	if !handled {
 		v = e.eval(cur)
+	}
+	if len(spine) > 0 && e.isInput(cur) {
+		if b, ok := spine[len(spine)-1].(*Binary); !ok || b.Op == "+" || b.Op == "*" {
+			return unknown // a member, an element or more elements of the enumerator
+		}
 	}
 	// A run of string + is appended into one builder, so a long
 	// concatenation is linear rather than quadratic.
