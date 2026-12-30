@@ -210,6 +210,15 @@ func TestTypedAssign(t *testing.T) {
 	checkFold(t, []foldCase{{`[string]${b}='a'+'b';foo $b`, `[string]$b='ab';foo $b`}, {`[Foo]$b='a'+'b';foo $b`, `[Foo]$b='ab';foo $b`}})
 }
 
+func TestUnsignedAndStringOfChars(t *testing.T) {
+	checkStrs(t, []strCase{
+		{`-join('61-62' -split '-'|%{[char][convert]::ToUInt32($_,16)})`, "ab"}, {`"$([convert]::ToUInt16('ffff',16))"`, "65535"}, {`"$([convert]::ToUInt32('5'))"`, "5"},
+		{`[string]::new([char[]](97,98))`, "ab"}, {`[string]::new('ab'.ToCharArray())`, "ab"}, {`[String]::new([char[]]'ab').Length.ToString()`, "2"},
+	})
+	checkUnknown(t, `"$([convert]::ToUInt32('-5'))"`, `"$([convert]::ToUInt16('10000',16))"`, `[string]::new([int[]](97,98))`, `[string]::new([byte[]](97,98))`, `[string]::new('a')`,
+		`[string]::new('a',3)`, `[string]::new((97,98))`, `[string]::new([char[]]'ab',0,1)`)
+}
+
 // -f takes only an array of objects for the list of its arguments.
 func TestFormatOneArray(t *testing.T) {
 	checkUnknown(t, `'{0}{1}' -f [byte[]](1,2)`, `'{0}' -f [byte[]](1,2)`, `'{0}{1}' -f [char[]]'ab'`, `'{0}{1}' -f [int[]](1,2)`, `'{0}{1}' -f [long[]](1,2)`,

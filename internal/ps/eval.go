@@ -1139,12 +1139,14 @@ func (e *Env) as(l, r Value) Value {
 	return unknown
 }
 
-// convert is [Convert]::ToInt16, ToInt32, ToInt64, ToByte and ToChar of one
-// value, or of digits in base 2, 8, 10 or 16. In a base other than 10 .NET
+// convert is [Convert]::ToInt16, ToInt32, ToInt64, ToUInt16, ToUInt32, ToByte
+// and ToChar of one value, or of digits in base 2, 8, 10 or 16. In a base other than 10 .NET
 // reads digits past the largest value as a negative number; that is not
 // modelled.
 func (e *Env) convert(name string, args []Value) Value {
-	limit := map[string]int64{"toint16": math.MaxInt16, "toint32": math.MaxInt32, "toint64": math.MaxInt64, "tobyte": math.MaxUint8}[name]
+	limit := map[string]int64{"toint16": math.MaxInt16, "toint32": math.MaxInt32, "toint64": math.MaxInt64, "tobyte": math.MaxUint8,
+		"touint16": math.MaxUint16, "touint32": math.MaxUint32}[name]
+	signed := name != "tobyte" && !strings.HasPrefix(name, "tou")
 	switch {
 	case name == "tochar" && len(args) == 1 && args[0].Kind != VNull:
 		if args[0].Kind == VStr || args[0].Kind == VInt {
@@ -1159,7 +1161,7 @@ func (e *Env) convert(name string, args []Value) Value {
 		if d, ok := parseDecimal(args[0].S); args[0].Kind == VStr && (!ok || n.I != d) {
 			return unknown // a cast reads more, such as 0x10
 		}
-		if n.Kind == VInt && n.I <= limit && (n.I >= 0 || name != "tobyte" && n.I >= -limit-1) {
+		if n.Kind == VInt && n.I <= limit && (n.I >= 0 || signed && n.I >= -limit-1) {
 			return n
 		}
 	case len(args) == 2 && args[0].Kind == VStr && args[1].Kind == VInt:
@@ -1419,6 +1421,9 @@ func (e *Env) static(t, name string, call bool, args []Value) Value {
 	}
 	if t == "io.compression.compressionmode" && !call && (name == "decompress" || name == "compress") {
 		return Value{Kind: VEnum, S: name}
+	}
+	if t == "string" && name == "new" && len(args) == 1 && args[0].Kind == VArray && args[0].I == 1 && len(args[0].A) > 0 && args[0].A[0].Kind == VChar {
+		name = "concat" // of a [char[]]
 	}
 	if call && name == "new" {
 		return e.construct(t, args)
