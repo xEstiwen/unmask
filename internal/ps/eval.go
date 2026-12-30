@@ -62,6 +62,7 @@ type Env struct {
 	gen     uint64          // the current execution instance
 	gens    uint64          // instances handed out
 	pure    map[Node]bool   // scanned nodes with no side effects
+	trapSrc string          // the source last checked for trap statements
 
 	// Streams (stream.go).
 	streams int64          // how many there are, which is the number of the last
@@ -69,7 +70,6 @@ type Env struct {
 	usedLog []int64        // what Eval has put there
 	readOld bool           // the last Eval read a stream made before it
 	last    inflated
-	trapSrc string // the source last checked for trap statements
 
 	strict bool // Set-StrictMode: what would be $null may be an error
 
