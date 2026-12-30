@@ -112,18 +112,26 @@ func (w *folder) name(c *Command, s string) {
 
 // defines reports whether the script defines a function or an alias named s,
 // anywhere in it.
-func (w *folder) defines(s string) bool { return w.definitions(s) > 0 }
+func (w *folder) defines(s string) bool {
+	n := w.aliasesOf(s)
+	return n > 0 || w.funcs[strings.ToLower(s)]
+}
 
-// definitions counts them. A path such as alias:iex or $function:iex counts
-// as one, whatever is done with it.
-func (w *folder) definitions(s string) int {
+// aliasesOf counts the aliases named s that the script defines. A path such
+// as alias:iex counts as one, whatever is done with it, as $function:iex
+// does as a function.
+func (w *folder) aliasesOf(s string) int {
 	if w.funcs == nil {
-		w.funcs = map[string]int{}
+		w.funcs, w.named = map[string]bool{}, map[string]int{}
 		toks := w.p.toks
 		for i, t := range toks {
 			v := strings.ToLower(t.Value)
-			if drive, name, ok := strings.Cut(v, ":"); ok && (drive == "function" || drive == "alias") {
-				w.funcs[strings.TrimLeft(name, `\/`)]++
+			drive, path, _ := strings.Cut(v, ":")
+			switch path = strings.TrimLeft(path, `\/`); drive {
+			case "function":
+				w.funcs[path] = true
+			case "alias":
+				w.named[path]++
 			}
 			if t.Kind != Word || i+1 == len(toks) {
 				continue
@@ -131,13 +139,13 @@ func (w *folder) definitions(s string) int {
 			switch {
 			case v == "function" || v == "filter":
 				name := strings.ToLower(toks[i+1].Value)
-				w.funcs[name[strings.LastIndexByte(name, ':')+1:]]++
+				w.funcs[name[strings.LastIndexByte(name, ':')+1:]] = true
 			case aliasCmds[v]:
-				w.funcs[aliasName(toks[i+1:])]++
+				w.named[aliasName(toks[i+1:])]++
 			}
 		}
 	}
-	return w.funcs[strings.ToLower(s)]
+	return w.named[strings.ToLower(s)]
 }
 
 var aliasCmds = map[string]bool{"set-alias": true, "sal": true, "new-alias": true, "nal": true}
@@ -200,13 +208,15 @@ func (w *folder) setAlias(n Node) bool {
 // runsIex reports whether the command name runs Invoke-Expression, which it
 // does not where the script gives the name another meaning. An alias made in
 // a top-level statement is followed if the script makes no other of its name.
+// PowerShell looks for an alias first, so a function named iex is never run
+// by that name, but one named Invoke-Expression is run by both.
 func (w *folder) runsIex(name string) bool {
 	for range 8 {
 		to, ok := w.aliases[name]
 		if !ok {
 			break
 		}
-		if w.definitions(name) > 1 {
+		if w.aliasesOf(name) > 1 {
 			return false
 		}
 		if name = to; w.aliases[name] == name {
@@ -217,7 +227,7 @@ func (w *folder) runsIex(name string) bool {
 		return isIex(name)
 	}
 	_, seen := w.aliases[name]
-	return isIex(name) && !seen && !w.defines(name) && !w.defines("invoke-expression")
+	return isIex(name) && !seen && w.aliasesOf(name) == 0 && !w.defines("invoke-expression")
 }
 
 // isTypeName reports that args[i] is the type New-Object makes: the value of

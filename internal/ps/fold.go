@@ -131,7 +131,8 @@ type folder struct {
 	ran     Node              // the last node that does nothing but run sinks
 	made    Node              // the last node that makes a script block of one, to be run
 	valueOf *Command          // the X of the last X.Value: only that is read of what it returns
-	funcs   map[string]int    // how often the script defines a function or alias of a name, once needed
+	funcs   map[string]bool   // functions the script defines, once needed
+	named   map[string]int    // how often it defines an alias of a name, once needed
 	aliases map[string]string // what the aliases made so far stand for
 }
 

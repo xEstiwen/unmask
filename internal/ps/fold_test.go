@@ -301,8 +301,13 @@ func TestFoldSinks(t *testing.T) {
 // sink, wherever it does so.
 func TestFoldSinkRedefined(t *testing.T) {
 	checkSinks(t, map[string][]string{
-		`function iex($a) { foo $a }; iex 'a'`:                                 nil,
-		`iex 'a'; function script:iex { }`:                                     nil,
+		`function iex($a) { foo $a }; iex 'a'`:                                 {"a"}, // the alias comes first
+		`iex 'a'; function script:iex { }`:                                     {"a"},
+		`function iex { }; Remove-Item alias:iex; iex 'a'`:                     nil,
+		`function iex { }; nal iex foo; iex 'a'`:                               nil,
+		`function foo { }; sal foo iex; foo 'a'`:                               {"a"},
+		`$function:foo = { }; sal foo iex; 'a' | foo`:                          {"a"},
+		`sal invoke-expression foo; iex 'a'`:                                   nil,
 		`function iex { }; Invoke-Expression 'a'`:                              {"a"},
 		`function Invoke-Expression { }; iex 'a'`:                              nil,
 		`filter invoke-expression { }; 'a' | Invoke-Expression`:                nil,
@@ -310,7 +315,8 @@ func TestFoldSinkRedefined(t *testing.T) {
 		`sal -Value foo -Name iex; iex 'a'`:                                    nil,
 		`if ($q) { nal 'iex' foo }; iex 'a'`:                                   nil,
 		`&('s'+'al') iex foo; iex 'a'`:                                         nil,
-		`$function:iex = { foo }; iex 'a'`:                                     nil,
+		`$function:iex = { foo }; iex 'a'`:                                     {"a"},
+		`${function:Invoke-Expression} = { foo }; iex 'a'`:                     nil,
 		`Set-Item alias:\iex foo; iex 'a'`:                                     nil,
 		`Set-Alias iex Invoke-Expression; iex 'a'`:                             {"a"},
 		`function iex { }; Microsoft.PowerShell.Utility\Invoke-Expression 'a'`: {"a"},
