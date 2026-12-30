@@ -431,5 +431,5 @@ func listText(list string, key int) (string, bool) {
 		raw = append(raw, byte(n)^byte(key)) //nolint:gosec // n and key are checked to be at most 255
 	}
 	s := unmarked(string(raw))
-	return s, printable([]byte(s), 0.9)
+	return s, len(s) >= 4 && printable([]byte(s), 0.9)
 }

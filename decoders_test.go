@@ -22,6 +22,7 @@ func TestByteArrayDeclines(t *testing.T) {
 		`$x = $y -bxor 3; $b=` + list + `|%{[char]($_ -bxor $k)}`,
 		`$ports=(80,81,82,83,84)`,
 		`$ports=(80,81,82,83,84); foo ($ports -join $sep)`,
+		`try{$b=[char[]](80,0,0,0)}catch{}`,
 		`iex 'cls'; $ports=(80,81,82,83,84); foo ($ports -join $sep)`,
 	} {
 		for _, l := range Run(src, Options{}).Layers {
