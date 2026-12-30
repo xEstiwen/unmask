@@ -257,7 +257,7 @@ const (
 )
 
 var (
-	codeRe = regexp.MustCompile(`(?i)^(?:\$[\w{(]|\[[\w.]+\s*[\]\[(,]|['"]|@['"({]|[a-z]:\\|\.{1,2}[\\/]|\S+\.(?:ps1|exe|bat|cmd)\b|` +
+	codeRe = regexp.MustCompile(`(?i)^(?:\$[\w{(]|\[[\w.]+\s*[\]\[(,]|['"]|@['"({]|[a-z]:\\|\.{1,2}[\\/]|[^\s;]+\.(?:ps1|exe|bat|cmd)\b|` +
 		`\d+(?:\.\.|\s*[-+*/%|])|(?:` + cmdletName + `|` + aliasName + `)(?:[\s;|)}]|$)|` +
 		`(?:if|foreach|for|while|switch|try|do|function|param|trap)\s*(?:[({]|[\w-]+\s*[({]))`)
 	groupRe   = regexp.MustCompile(`^(?:[({\s]|[&.]\s*[({'"$]|[&.]\s+)*`)
@@ -301,7 +301,7 @@ func isCode(text string) bool {
 	if beginsCode(text) {
 		return true
 	}
-	for range 32 { // statements are enough to tell
+	for range 8 { // statements are enough to tell
 		_, next, ok := strings.Cut(text, ";")
 		if !ok {
 			break
