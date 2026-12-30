@@ -28,34 +28,40 @@ type Options struct {
 	// MaxOutput caps the size of a single decoded layer in bytes, and of
 	// every string worked out on the way to it.
 	MaxOutput int
-	// MaxSteps bounds the work of folding; 0 means the default. When it is
-	// used up, a layer may be folded in part, and none is folded after it.
+	// MaxSteps bounds the work of folding one script; 0 means the default,
+	// 200,000. Every script that comes up has as much, but all of a Run
+	// together have five times that. A script that needs more is folded in
+	// part, and what that gives is not folded again. Whatever MaxSteps is, no
+	// script is folded once a Run has folded 2 MB of them.
 	MaxSteps int
 }
 
 type decoder struct {
 	name string
 	run  func(text string) (out, detail string, ok bool)
+	// edits marks a decoder that rewrites parts of the script. The others
+	// take a new script out of it.
+	edits bool
 }
 
 // decoders take over from folding: the first rewrites, the others take a
 // payload out of the text around it.
 var decoders = slices.Concat([]decoder{
-	{"char-codes", charCodes},
-	{"string-concat", concat},
+	{name: "char-codes", run: charCodes, edits: true},
+	{name: "string-concat", run: concat, edits: true},
 }, payloadDecoders)
 
 var payloadDecoders = slices.Concat(literalDecoders, []decoder{
-	{"byte-array", byteArray}, // its key may be anywhere in the script
+	{name: "byte-array", run: byteArray}, // its key may be anywhere in the script
 })
 
 // launchers read a command line that starts PowerShell.
-var launchers = []decoder{{"launcher", launch.Unwrap}}
+var launchers = []decoder{{name: "launcher", run: launch.Unwrap}}
 
 // literalDecoders need no more than the statement the payload is in.
 var literalDecoders = []decoder{
-	{"encoded-command", encodedCommand},
-	{"base64", base64Literal},
+	{name: "encoded-command", run: encodedCommand},
+	{name: "base64", run: base64Literal},
 }
 
 // statementDecoders look at one statement beside the code a script runs.
@@ -95,7 +101,7 @@ func Run(input string, o Options) Result {
 
 	// A byte order mark is not part of the script.
 	current := strings.TrimPrefix(input, "\ufeff")
-	r := &run{budget: budget, seen: map[string]bool{current: true}}
+	r := &run{budget: budget, steps: 5 * budget.Steps, partial: map[string]bool{}, seen: map[string]bool{current: true}}
 	scripts := []string{current}
 	var line, side []Layer // the main line, and what was found beside it
 	at := -1               // where side goes in line
@@ -131,13 +137,21 @@ func Run(input string, o Options) Result {
 	return res
 }
 
+// maxRead is how many bytes of script a Run folds: the script that goes over
+// it is the last. One that yields itself again and again would otherwise be
+// read a dozen times, and reading takes time that no step counts.
+const maxRead = 2 << 20
+
 // run is the state of Run.
 type run struct {
-	budget ps.Budget // what is left of it
-	seen   map[string]bool
-	made   int       // layers returned so far
-	rest   []remnant // still to be searched
-	at     int       // the layers there were before the code that left the first remnant
+	budget  ps.Budget       // of one script
+	read    int             // bytes of script folded so far
+	steps   int             // what is left for all of them
+	partial map[string]bool // scripts folded in part
+	seen    map[string]bool
+	made    int       // layers returned so far
+	rest    []remnant // still to be searched
+	at      int       // the layers there were before the code that left the first remnant
 }
 
 // remnant is a script, or one statement of it, without the constant code
@@ -201,17 +215,19 @@ func (r *run) search() ([]Layer, []string) {
 // fold folds each script by itself: the layers are the scripts rewritten,
 // the code they run, both, or none.
 func (r *run) fold(scripts []string) (layers []Layer, next []string) {
-	if r.budget.Steps <= 0 {
-		return nil, nil
-	}
 	folded := make([]string, len(scripts))
 	var rest []remnant
 	changed, runs, whole := false, false, true
 	for i, text := range scripts {
 		f := ps.Folded{Out: text}
-		if r.budget.Steps > 0 {
-			f = ps.FoldScript(text, r.budget)
-			r.budget.Steps -= f.Steps
+		if b := r.budget; r.steps > 0 && r.read < maxRead && !r.partial[text] {
+			r.read += len(text)
+			b.Steps = min(b.Steps, r.steps)
+			f = ps.FoldScript(text, b)
+			r.steps -= f.Steps
+			if f.Steps > b.Steps {
+				r.partial[f.Out] = true
+			}
 		}
 		if len(f.Sinks) > 0 {
 			runs = true
@@ -287,6 +303,9 @@ func (r *run) decode(scripts []string, ds []decoder) ([]Layer, []string) {
 				continue
 			}
 			next[i] = out
+			if d.edits && r.partial[text] {
+				r.partial[out] = true
+			}
 			if name == "" {
 				name = d.name
 				if detail != "" {

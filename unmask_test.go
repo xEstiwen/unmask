@@ -6,7 +6,9 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"fmt"
+	"runtime"
 	"runtime/debug"
+	"runtime/metrics"
 	"slices"
 	"strings"
 	"testing"
@@ -344,23 +346,59 @@ func TestRunDoesNotMutateOrExecute(t *testing.T) {
 	}
 }
 
-// TestRunSelfReproducing: a script whose code is itself, one blank longer,
-// is a new layer every time, up to the depth limit.
-func TestRunSelfReproducing(t *testing.T) {
-	s := `$s={1}{0} {1};iex($s-f$s,[char]39);$q` + strings.Repeat("|iex", 1<<15)
-	src := strings.NewReplacer("{0}", s, "{1}", "'").Replace(s)
-	limit := 4 * time.Second
+// TestRunHostile: a megabyte takes neither long nor much memory, not even
+// scripts that yield themselves, so that every layer is as long as the first.
+func TestRunHostile(t *testing.T) {
+	quine := func(unit string) string {
+		s := `$s={1}{0} {1};iex($s-f$s,[char]39);` + strings.Repeat(unit, 1<<19/len(unit)) + "$q"
+		return strings.NewReplacer("{0}", s, "{1}", "'").Replace(s)
+	}
+	repeat := func(unit string) string { return strings.Repeat(unit, 1<<19/len(unit)) }
+	limit := 3 * time.Second
 	if bi, ok := debug.ReadBuildInfo(); ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
 		limit *= 10
 	}
-	start := time.Now()
-	r := Run(src, Options{})
-	if d := time.Since(start); d > limit {
-		t.Errorf("took %v", d)
+	for _, src := range []string{
+		quine("$q|iex;"), quine("$x=$q+$q;"), quine("$x=$x+$s;"), quine("$x.a.example.com;"), quine("powershell -c $x;"),
+		repeat("iex 'a';foo 'b'+'c';"), repeat("'a'|%{iex $_};"), repeat("iex ('a'*9999);"), repeat("$x='a'*4000000;"),
+		repeat("(gv '*mdr*').Name;"), repeat("|iex"), repeat(`iex 'a';cmd /c "set x=1&&powershell iex $env:x";`),
+	} {
+		start := time.Now()
+		peak := peakHeap(func() {
+			if n := len(Run(src, Options{}).Layers); n > 12 {
+				t.Errorf("%.60q: %d layers", src, n)
+			}
+		})
+		if d := time.Since(start); d > limit {
+			t.Errorf("%.60q took %v", src, d)
+		}
+		if peak > 512<<20 {
+			t.Errorf("%.60q needed %d MB", src, peak>>20)
+		}
 	}
-	if n := len(r.Layers); n < 2 || n > 12 {
-		t.Errorf("%d layers", n)
-	}
+}
+
+// peakHeap is the most the heap held, in bytes, while f ran.
+func peakHeap(f func()) uint64 {
+	runtime.GC()
+	stop, peak := make(chan struct{}), make(chan uint64)
+	go func() {
+		sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+		var most uint64
+		for {
+			metrics.Read(sample)
+			most = max(most, sample[0].Value.Uint64())
+			select {
+			case <-stop:
+				peak <- most
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
+	}()
+	f()
+	close(stop)
+	return <-peak
 }
 
 func TestEverydayCodeHasNoLayers(t *testing.T) {
@@ -454,6 +492,41 @@ func TestRunManySinks(t *testing.T) {
 			if l.Output == "" || o.MaxOutput > 0 && len(l.Output) > o.MaxOutput {
 				t.Errorf("%+v: a layer of %d bytes", o, len(l.Output))
 			}
+		}
+	}
+}
+
+// inPieces is an iex of code cut into pieces of eight bytes.
+func inPieces(code string) string {
+	var b strings.Builder
+	for i := 0; i < len(code); i += 8 {
+		if i > 0 {
+			b.WriteByte('+')
+		}
+		b.WriteString("'" + strings.ReplaceAll(code[i:min(i+8, len(code))], "'", "''") + "'")
+	}
+	return "iex (" + b.String() + ")"
+}
+
+// TestRunBudget: every script has a budget of its own, and a Run has five
+// times that.
+func TestRunBudget(t *testing.T) {
+	payload := strings.Repeat("Write-Host hello; ", 140<<10/18) + "END"
+	if r := Run(inPieces(inPieces(inPieces(payload))), Options{}); last(r) != payload {
+		t.Errorf("three layers around %d bytes: %d layers decoded", len(payload), len(r.Layers))
+	}
+
+	one := "iex (-join (" + strings.Repeat("'aaaaaaaa',", 99) + "'aaaaaaaa'))"
+	src := strings.Repeat("iex '"+strings.ReplaceAll(one, "'", "''")+"';", 20)
+	for steps, want := range map[int]struct{ least, most int }{
+		4000: {20, 20}, // enough for all
+		1400: {5, 15},  // each fits, but not all of them
+		100:  {0, 0},   // none fits
+	} {
+		r := Run(src, Options{MaxSteps: steps})
+		n := strings.Count(last(r), strings.Repeat("a", 800))
+		if n < want.least || n > want.most {
+			t.Errorf("MaxSteps %d: %d of 20 scripts folded, want %d to %d", steps, n, want.least, want.most)
 		}
 	}
 }
