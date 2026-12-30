@@ -1592,10 +1592,10 @@ func blockArg(cls cmdClass, args []Node) *Block {
 // is Unknown. Elements stream through the stages one at a time, as in
 // PowerShell, so the side effects of the stages interleave as they would.
 func (e *Env) pipeline(p *Pipeline) Value {
-	blocks := make([]*Block, 0, len(p.Stages)-1)
+	var blocks []*Block
 	for _, st := range p.Stages[1:] {
 		b := e.forEachBlock(st)
-		if b == nil {
+		if b == nil || !e.charge(1) {
 			return unknown
 		}
 		blocks = append(blocks, b)

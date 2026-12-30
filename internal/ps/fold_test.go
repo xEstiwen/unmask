@@ -399,6 +399,15 @@ func TestFoldHostile(t *testing.T) {
 			}
 		}
 	}
+	// Every stage reads the whole pipeline before it.
+	for _, stage := range []string{"|iex", "|%{$_}", "|&('i'+'ex')", "|%{iex $_}", "|Out-String"} {
+		src := "'a'" + strings.Repeat(stage, (1<<18)/len(stage))
+		start := time.Now()
+		Fold(src, DefaultBudget())
+		if d := time.Since(start); d > time.Second*raceScale() {
+			t.Errorf("%s over and over: %v", stage, d)
+		}
+	}
 }
 
 func FuzzFold(f *testing.F) {

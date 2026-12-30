@@ -6,8 +6,11 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"fmt"
+	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -338,5 +341,24 @@ func TestRunDoesNotMutateOrExecute(t *testing.T) {
 	_ = Run(in, Options{})
 	if in != before {
 		t.Error("input changed")
+	}
+}
+
+// TestRunSelfReproducing: a script whose code is itself, one blank longer,
+// is a new layer every time, up to the depth limit.
+func TestRunSelfReproducing(t *testing.T) {
+	s := `$s={1}{0} {1};iex($s-f$s,[char]39);$q` + strings.Repeat("|iex", 1<<15)
+	src := strings.NewReplacer("{0}", s, "{1}", "'").Replace(s)
+	limit := 4 * time.Second
+	if bi, ok := debug.ReadBuildInfo(); ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		limit *= 10
+	}
+	start := time.Now()
+	r := Run(src, Options{})
+	if d := time.Since(start); d > limit {
+		t.Errorf("took %v", d)
+	}
+	if n := len(r.Layers); n < 2 || n > 12 {
+		t.Errorf("%d layers", n)
 	}
 }
