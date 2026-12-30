@@ -10,11 +10,22 @@ import (
 )
 
 var (
-	urlRe    = regexp.MustCompile(`(?i)\bhttps?://[^\s'"<>)\]]+`)
+	schemeRe = regexp.MustCompile(`(?i)\bhttps?://`)
 	ipRe     = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
 	domainRe = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24})\b`)
 	pascalRe = regexp.MustCompile(`^[A-Z][a-z]+\.`)
+
+	// hostRe is how far a host with its port goes: an IPv6 address, or a name.
+	// A name may have a variable in it ($h, %h%, !h!), a place that -f fills
+	// ({0}), an escaped character and any letter outside ASCII.
+	hostRe = regexp.MustCompile("^(?:\\[.*|" + hostPart + "(?:" + hostPart + "|[-.:])*)")
+	portRe = regexp.MustCompile(`:\d+$`)
 )
+
+const hostPart = "(?:[\\w%^`]|[^\\x00-\\x7f\\x{fffd}]|\\$\\{[^}]*\\}|\\$[\\w(]|!\\w+!|\\{\\d+\\})"
+
+// afterURL is what no URL has in it here.
+const afterURL = "\t\n\f\r '\"<>)]"
 
 var tlds = toSet("com net org io info biz xyz top site online club dev app co me tv cc ws to su ua ru cn de uk fr nl tk ml ga cf gq sh ly gg ai pw vip cloud link live shop store tech work")
 
@@ -37,10 +48,7 @@ func Find(texts []string, found func(kind, value string)) {
 	names := map[string]bool{} // looked at; the layers have most in common
 	for _, t := range texts {
 		if strings.Contains(t, "://") {
-			t = urlRe.ReplaceAllStringFunc(t, func(u string) string {
-				found("url", strings.TrimRight(u, ".,;"))
-				return " "
-			})
+			t = cutURLs(t, func(u string) { found("url", u) })
 		}
 		// Most of a script is no name with a dot, and a look at the bytes is
 		// much cheaper than the regular expressions.
@@ -64,6 +72,58 @@ func Find(texts []string, found func(kind, value string)) {
 			}
 		}
 	}
+}
+
+// cutURLs calls found for every URL in text. It returns text without them, and
+// without what only looks like one because its host cannot be a host: a script
+// may hide a letter behind another character, as in http://ex#mple.com.
+func cutURLs(text string, found func(url string)) string {
+	var rest strings.Builder
+	done, end := 0, 0 // where rest goes on, and where the text of the last URL ends
+	schemes := schemeRe.FindAllStringIndex(text, -1)
+	for i, at := range schemes {
+		start, host := at[0], at[1]
+		if start < done {
+			continue // in the URL before
+		}
+		if end <= host {
+			if end = strings.IndexAny(text[host:], afterURL); end < 0 {
+				end = len(text)
+			} else {
+				end += host
+			}
+		}
+		if end == host {
+			continue
+		}
+		rest.WriteString(text[done:start] + " ")
+		done = end
+		if isHost(text[host:end]) {
+			found(strings.TrimRight(text[start:end], ".,;"))
+		} else if i+1 < len(schemes) {
+			done = min(end, schemes[i+1][0]) // there may be a URL in it
+		}
+	}
+	return rest.String() + text[done:]
+}
+
+// isHost reports that s, a URL without its scheme, begins with what can be a
+// host. Where it goes on with a character that no host has, as in
+// http://example.com|iex, the host has to be complete before that.
+func isHost(s string) bool {
+	if i := strings.IndexAny(s, `/?\`); i >= 0 {
+		s = s[:i]
+	}
+	s = s[strings.LastIndexByte(s, '@')+1:]
+	host := hostRe.FindString(s)
+	if len(host) == len(s) || portRe.MatchString(host) {
+		return host != ""
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	dot := strings.LastIndexByte(host, '.')
+	return dot > 0 && tlds[strings.ToLower(host[dot+1:])]
 }
 
 // Names yields the longest runs of text that a domain or an IPv4 address can
