@@ -123,6 +123,7 @@ func TestUnwrapVar(t *testing.T) {
 		{`cmd /c "set "x=Get-Date"&&powershell -c iex (gi env:x).value"`, "var", `Get-Date`},
 		{`cmd /c "set x=Get-Date&& powershell -c iex ([Environment]::GetEnvironmentVariable('X','Process'))"`, "var", `Get-Date`},
 		{`cmd /c "set a=Get-&&set b=Date&&powershell iex ($env:a+$env:b)"`, "var", `Get-Date`},
+		{`cmd /c "set a=Write-Host &&set b=hi&&powershell iex ($env:a+$env:b)"`, "var", `Write-Host hi`},
 		{`cmd /c "set x=Get-Date&& cmd /c powershell iex $env:x"`, "var", `Get-Date`},
 		// cmd puts the text in itself.
 		{`cmd /c "set x=Get-Date&& call powershell -c %x%"`, "cmd", `Get-Date`},
@@ -178,6 +179,39 @@ func TestUnwrapWmicRundll(t *testing.T) {
 		`wmic process call create "calc.exe"`, `wmic process call terminate "powershell -c a"`,
 		`rundll32 shell32.dll,Control_RunDLL powershell -c Get-Date`, `rundll32 a.dll,ShellExec_RunDLL powershell -c Get-Date`,
 		`rundll32 powershell -c Get-Date`)
+}
+
+// Words around the name of a command do not make a sentence a script, and a
+// script does not become a sentence for its words.
+func TestUnwrapProse(t *testing.T) {
+	checkNot(t, `PowerShell Get-ChildItem cmdlet`, `PowerShell Get-ChildItem and Get-Item are cmdlets`, `PowerShell gci is an alias`,
+		`powershell Get-Process returns every process on the machine`,
+		`PowerShell uses $env:PATH to look up programs`, `PowerShell 5.1 and Invoke-WebRequest are installed`,
+		`PowerShell -Command lets you run a script`, `PowerShell -Command runs the text that you give it.`,
+		`PowerShell scripts can call [Environment]::GetEnvironmentVariable('x') to read values`,
+		`PowerShell for Windows`, `PowerShell (New-Object) creates objects`, `powershell.exe (PID 1234) started C:\Windows\System32\cmd.exe`,
+		`PowerShell .NET classes`, `powershell.exe 1234 C:\Windows\powershell.exe -enc `+enc("Get-Date"),
+		`wmic process call create "powershell -c Get-Date" is a known technique`,
+		`wmic process call create "powershell ..." is a known technique`)
+	for _, code := range []string{
+		`Write-Host this is the end`, `echo and that is all you get`, `Get-Command cmd`, `$a = 1; $a`, `(gc a.txt) -join ''`, `(1..3)|%{$_}`,
+		`[Convert]::ToInt32(1)`, `.\a.ps1 is it`, `. .\a.ps1`, `&('i'+'ex') 1`, `.( 'i'+'ex') 1`, `if ($x) {1}`, `foreach($i in 1){$i}`,
+		`sleep 5; iex $x`, `foo; iex $x`, "i`ex $x", "I`Nvoke-ExpressIon 1", `1..3 | % {$_}`, `C:\x\a.exe is`, `-join $x`,
+	} {
+		if !strings.HasPrefix(code, "-") {
+			checkUnwrap(t, []wantCase{{`powershell -nop ` + code, "ps", code}})
+		}
+		checkUnwrap(t, []wantCase{{`powershell -c ` + code, "ps", code}})
+	}
+	// Any words may be a command behind -Command, and all that is quoted is one.
+	for _, code := range []string{`whoami`, `net user a b`, `ping example.com`, `runas /user:a b`} {
+		checkUnwrap(t, []wantCase{{`powershell -c ` + code, "ps", code}})
+	}
+	checkUnwrap(t, []wantCase{
+		{`powershell -c "lets you run a script"`, "ps", `lets you run a script`},
+		{`powershell "lets you run a script"`, "ps", `lets you run a script`},
+		{`wmic process call create "powershell -c Get-Date" > nul`, "wmic", `Get-Date`},
+	})
 }
 
 func TestUnwrapNotALauncher(t *testing.T) {

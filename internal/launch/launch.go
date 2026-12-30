@@ -254,6 +254,8 @@ func (sh *shell) unresolved(s string) bool {
 
 func isBlank(c byte) bool { return c == ' ' || c == '\t' }
 
+func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
+
 func trimBlanks(s string) string { return strings.TrimLeft(s, " \t") }
 
 // firstWord splits s at the first blank outside double quotes.
@@ -563,23 +565,97 @@ func isEncoded(s string) bool {
 	return err == nil && len(raw) >= 2 && len(raw)%2 == 0 && raw[0] < 0x80 && raw[1] == 0
 }
 
-// A sentence may start with the word powershell. Text that is not quoted is
-// read with some care, because any words would do as a command.
+// A sentence may start with the word powershell, so text that is not in
+// quotes has to pass for a script.
+//
+// Without -Command it is one if it begins the way PowerShell code does, or
+// has a statement behind a semicolon that does: with a cmdlet's name, a
+// common alias, a variable, a type, a string, a path or a program, a block or
+// an expression in parentheses that begins like that. Behind -Command it is
+// one unless it reads as a sentence.
+//
+// It reads as a sentence if it begins with a word like "is" or "the" and
+// another word; if three words or more at its start are plain, the first may
+// be a cmdlet, and one of them is a word like "you" or "that"; or if "cmdlet",
+// "is", "and" or the like comes right behind a command. The words of a
+// command that prints them do not count.
 
-var (
-	proseRe = regexp.MustCompile(`(?i)^\s*(?:is|was|are|were|and|or|the|an?|has|have|can|will|may|does|with|by|that|which|to|parameter|option|switch|flag|argument)\s+[a-z]`)
-	codeRe  = regexp.MustCompile(`(?i)\$[\w{(]|::|\)\.\w|^[&.]\s*[({'"$]|^['"{\\.]|^[a-z]:\\|^\S+\.(?:ps1|exe|bat|cmd)\b|` +
-		`(?:^|[\s;|({=])(?:add|clear|compress|convert|convertfrom|convertto|copy|disable|enable|expand|export|find|foreach|format|get|import|install|invoke|join|measure|move|new|out|read|receive|register|remove|rename|resolve|restart|save|select|send|set|sort|split|start|stop|tee|test|trace|unblock|uninstall|unregister|update|wait|where|write)-[a-z]+|` +
-		`^(?:iex|iwr|irm|icm|gc|gci|ls|dir|gi|gv|sv|si|saps|sal|gps|gwmi|curl|wget|whoami|hostname|ipconfig)(?:\s|$)`)
+const (
+	cmdletName = `(?:add|clear|compress|convert|convertfrom|convertto|copy|disable|enable|expand|export|find|foreach|format|get|import|install|invoke|join|measure|move|new|out|read|receive|register|remove|rename|resolve|restart|save|select|send|set|sort|split|start|stop|tee|test|trace|unblock|uninstall|unregister|update|wait|where|write)-[a-z]+`
+	aliasName  = `(?:iex|iwr|irm|icm|ii|cd|gc|cat|type|gci|ls|dir|gi|gp|gv|gcm|gal|sal|sv|si|sp|set|saps|start|sal|gps|ps|kill|gwmi|sleep|echo|write|curl|wget|copy|del|rm|mkdir|md|cmd|whoami|hostname|ipconfig)`
+	functional = `(?:is|are|was|were|has|have|can|will|may|does|and|or|the|that|which|by)`
 )
 
-// isProse reports that text goes on like a sentence about -Command.
-func isProse(text string) bool { return proseRe.MatchString(text) }
+var (
+	codeRe = regexp.MustCompile(`(?i)^(?:\$[\w{(]|\[[\w.]+\s*[\]\[(,]|['"]|@['"({]|[a-z]:\\|\.{1,2}[\\/]|\S+\.(?:ps1|exe|bat|cmd)\b|` +
+		`\d+(?:\.\.|\s*[-+*/%|])|(?:` + cmdletName + `|` + aliasName + `)(?:[\s;|)}]|$)|` +
+		`(?:if|foreach|for|while|switch|try|do|function|param|trap)\s*(?:[({]|[\w-]+\s*[({]))`)
+	groupRe   = regexp.MustCompile(`^(?:[({\s]|[&.]\s*[({'"$]|[&.]\s+)*`)
+	operandRe = regexp.MustCompile(`(?i)^(?:-(?:join|split|not|bnot)\b|[-+!]|\d)`)
+	proseRe   = regexp.MustCompile(`(?i)^(?:` + functional + `|an?|with|to|parameter|option|switch|flag|argument)\s+[a-z]|` +
+		`^[({]*(?:` + cmdletName + `|` + aliasName + `)[)}]*\s+(?:cmdlets?|` + functional + `)(?:[\s.,;]|$)|^\([\w-]+\)\s+[a-z]`)
+	printsRe = regexp.MustCompile(`(?i)^(?:write|out)-|^(?:echo|write)\s`)
+	cmdletRe = regexp.MustCompile(`(?i)^` + cmdletName + `$`)
+	plainRe  = regexp.MustCompile(`^[A-Za-z]+[.,:!?]?$`)
+	linkRe   = regexp.MustCompile(`(?i)^(?:` + functional + `|you|your|lets|to|with|of|it|every)[.,:!?]?$`)
+)
 
-// isCode reports that text starts out like PowerShell.
+// isProse reports that text reads as a sentence.
+func isProse(text string) bool {
+	text = plainStart(text)
+	if printsRe.MatchString(text) {
+		return false
+	}
+	if proseRe.MatchString(text) {
+		return true
+	}
+	words := strings.Fields(text)
+	words = words[:min(len(words), 8)]
+	links := false
+	for i, w := range words {
+		if !plainRe.MatchString(w) && (i > 0 || !cmdletRe.MatchString(w)) {
+			return links && i >= 3
+		}
+		links = links || linkRe.MatchString(w)
+	}
+	return links && len(words) >= 3
+}
+
+// isCode reports that text can only be meant as PowerShell.
 func isCode(text string) bool {
-	text = text[:min(len(text), 4096)]
-	return !isProse(text) && codeRe.MatchString(text)
+	if isProse(text) {
+		return false
+	}
+	text = plainStart(text)
+	if beginsCode(text) {
+		return true
+	}
+	for {
+		_, next, ok := strings.Cut(text, ";")
+		if !ok {
+			return false
+		}
+		if text = strings.TrimSpace(next); beginsCode(text) {
+			return true
+		}
+	}
+}
+
+// plainStart is the start of text, without the backticks that hide names.
+func plainStart(text string) string {
+	return strings.TrimSpace(strings.ReplaceAll(text[:min(len(text), 4096)], "`", ""))
+}
+
+func beginsCode(text string) bool {
+	open := groupRe.FindString(text)
+	text = text[len(open):]
+	switch open = strings.TrimSpace(open); {
+	case strings.HasSuffix(open, "'"), strings.HasSuffix(open, `"`), strings.HasSuffix(open, "$"):
+		return true // & 'name', . $x
+	case strings.HasSuffix(open, "("), strings.HasSuffix(open, "{"):
+		return operandRe.MatchString(text) || codeRe.MatchString(text)
+	}
+	return codeRe.MatchString(text)
 }
 
 // stdin adds the text piped to a PowerShell that runs its input.
@@ -1245,18 +1321,18 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 			break
 		}
 	}
-	s = strings.TrimRight(s, " \t")
 	if s == "" {
 		l.leave(files, "")
 		return &none
 	}
+	text := strings.TrimRight(s, " \t") + files
 	piped = piped || started // so does start
 	if rest, ok := builtin(s, "echo"); ok {
 		value := ""
 		if files == "" && rest != "" {
 			value = rest[1:]
 		}
-		l.leave(s+files, value)
+		l.leave(text, value)
 		if files != "" {
 			return nil // some of it goes to a file
 		}
@@ -1266,11 +1342,11 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 		case "on", "off":
 			return &none
 		}
-		rest = rest[1:] + "\n"
+		rest = strings.TrimRight(rest[1:], " \t") + "\n"
 		return &rest
 	}
 	if rest, ok := builtin(s, "set"); ok {
-		l.leave(s+files, "")
+		l.leave(text, "")
 		if !piped {
 			l.setVar(rest, sh)
 		}
@@ -1291,7 +1367,7 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 	found, rest := len(l.found), len(l.rest)
 	l.program(s, sh.child())
 	if len(l.found) == found && len(l.rest) == rest {
-		l.leave(s+files, "")
+		l.leave(text, "")
 	} else {
 		l.leave(files, "")
 	}
@@ -1431,6 +1507,9 @@ func (l *line) wmic(s string, sh *shell) {
 	// one that is to be escaped again for PowerShell.
 	if !strings.Contains(s, `"\"`) {
 		s = strings.ReplaceAll(s, `\"`, `"`)
+	}
+	if after = trimBlanks(after); after != "" && isLetter(after[0]) {
+		return // a sentence goes on behind the quote
 	}
 	l.program(s, sh.child())
 	if len(l.found) > found {
