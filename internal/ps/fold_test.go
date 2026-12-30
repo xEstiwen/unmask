@@ -542,6 +542,9 @@ func FuzzFold(f *testing.F) {
 	for _, s := range []string{
 		`&('Wri'+'te-Host') ("{1}{0}" -f 'lo','hel')`, `$x='a'+'b'; iex $x | foo`, `"$u$('a'+'b')"`, `$o.P=('a'+'b'); if(1){.('a'+'b')'c'}`,
 		"I`E`X ${a}.\"b`c\"", `'a' | &($ShellId[1]+$ShellId[13]+'x')`, `@{a='b'+'c'}`, `function f($a='b'+'c',$d){return('e'+'f')}`,
+		`$b='YWI=';iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, `$b=[byte[]](97,98);[array]::Reverse($b);-join($b|?{$_ -ne 1}|%{[char]($_ -bxor 1)})`,
+		`$m=New-Object IO.MemoryStream(,[byte[]](97,98));$r=New-Object IO.StreamReader($m);$t=$r.ReadToEnd();iex $t;$r.Close()`, `-join('6162' -split '(..)'|?{$_}|%{[char][convert]::ToInt32($_,16)})`,
+		`iex (New-Object IO.StreamReader([IO.Compression.DeflateStream]::new([IO.MemoryStream][Convert]::FromBase64String('` + deflated("ls") + `'),'Decompress'))).ReadToEnd()`,
 	} {
 		f.Add(s)
 	}
