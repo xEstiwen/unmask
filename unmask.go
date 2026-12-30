@@ -377,6 +377,8 @@ const maxDecoded = 1 << 20
 
 // decoded is what f, the folded text, makes of bytes and numbers. It may be a
 // script that hides something in turn, whether or not text is seen to run it.
+// UTF-16 that a script reads as UTF-8 has a NUL after each letter; it is read
+// the right way as well.
 func (r *run) decoded(text string, f ps.Folded) []remnant {
 	var out []remnant
 	names := map[string]string{}
@@ -400,8 +402,20 @@ func (r *run) decoded(text string, f ps.Folded) []remnant {
 		}
 		out = append(out, remnant{[]string{s}, decoded, name})
 	}
+	wide := func(s string) bool {
+		if !strings.Contains(s, "\x00") || !looksUTF16([]byte(s)) {
+			return false
+		}
+		add(unmarked(utf16LE([]byte(s))), true)
+		return true
+	}
 	for _, d := range f.Decoded {
-		add(d.Text, d.Bytes)
+		if !wide(d.Text) {
+			add(d.Text, d.Bytes)
+		}
+	}
+	for _, s := range f.Sinks {
+		wide(s)
 	}
 	return out
 }

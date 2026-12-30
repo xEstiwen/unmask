@@ -667,12 +667,15 @@ func TestRunDecodedText(t *testing.T) {
 	text := func(s string) string {
 		return `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('` + b64(s) + `'))`
 	}
+	utf16 := `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('` + encoded(plain) + `'))`
 	for in, want := range map[string]string{
 		`foo (` + text(hidden) + `)`:                       "fold, base64 (utf-8), iex",
 		`foo (` + text(plain) + `);foo`:                    "fold, base64 (utf-8)",
 		`$t=` + text(hidden) + `;iex $t`:                   "fold, iex, iex",
 		`$t=` + text(hidden) + `;foo;iex $t`:               "fold, base64 (utf-8), iex",
 		`foo (` + text(hidden) + `) (` + text("b c") + `)`: "fold, base64 (utf-8), iex, bytes",
+		`foo (` + utf16 + `)`:                              "fold, base64 (utf-16le)",
+		`iex (` + utf16 + `)`:                              "base64 (utf-16le), iex",
 	} {
 		r := Run(in, Options{})
 		var got []string
