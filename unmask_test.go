@@ -704,6 +704,21 @@ func TestRunDecodedText(t *testing.T) {
 	if len(r.Layers) != 2 || last(r) != payload || r.Layers[1].Technique != "byte-array (xor 0x03)" || len(r.IOCs) != 1 {
 		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
 	}
+	// A list in pieces is not read as the longest of them.
+	r = Run(`$k=[char]65+'bc';$c=('iex (-join[char[]](36,113,61,39,104,116,116,112,58,47,47,101,120,97,'+'109,112,108,101,46,99,111,109,47,50,39,59,87,114,105,116,101,45,72,111,115,116,32,36,113))')`, Options{})
+	if !hasIOC(r, "url", "http://example.com/2") || len(r.IOCs) != 1 || len(r.Layers) != 2 {
+		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
+	}
+	// Nor is what stands in pieces in a statement that PowerShell would refuse
+	// lost beside one that runs code.
+	r = Run(`iex 'ls'; foo (('http://exam'+'ple.com/3'$z))`, Options{})
+	if !hasIOC(r, "url", "http://example.com/3") || len(r.IOCs) != 1 {
+		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
+	}
+	r = Run(`iex 'ls' # powershell -enc `+encoded(plain), Options{})
+	if !hasIOC(r, "url", "http://example.com/a") {
+		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
+	}
 	// No decoder knows the key of base64. Nothing false comes out.
 	r = Run(dec+`iex (dec (`+text(string(key3))+`))`, Options{})
 	if len(r.Layers) != 1 || len(r.IOCs) != 0 {

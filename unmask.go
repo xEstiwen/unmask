@@ -46,17 +46,16 @@ type decoder struct {
 
 // decoders take over from folding: the first rewrites, the others take a
 // payload out of the text around it.
-var decoders = slices.Concat([]decoder{
+var decoders = slices.Concat(editDecoders, payloadDecoders)
+
+var editDecoders = []decoder{
 	{name: "char-codes", run: charCodes, edits: true},
 	{name: "string-concat", run: concat, edits: true},
-}, payloadDecoders)
+}
 
 var payloadDecoders = slices.Concat(literalDecoders, []decoder{
 	{name: "byte-array", run: byteArray}, // its key may be anywhere in the script
 })
-
-// byteDecoders name what the bytes were that a script makes a string of.
-var byteDecoders = []decoder{{name: "byte-array", run: byteArray}, {name: "base64", run: base64Literal}}
 
 // literalDecoders need no more than the statement the payload is in.
 var literalDecoders = []decoder{
@@ -170,6 +169,7 @@ const (
 	commands                     // all the commands of a line, still to be folded
 	command                      // one of them, folded
 	decoded                      // what a script makes of bytes or numbers
+	before                       // what the decoders read in a script before it was folded
 )
 
 // fresh returns the layers whose text is new, and scripts unless their text
@@ -222,6 +222,11 @@ func (r *run) search() ([]Layer, []string) {
 	var layers []Layer
 	var next []string
 	switch kind {
+	case before:
+		if r.shown(texts[0]) {
+			return nil, nil
+		}
+		return r.fresh([]Layer{{Technique: name, Output: texts[0]}}, texts)
 	case decoded:
 		switch {
 		case r.seen[texts[0]]:
@@ -236,7 +241,8 @@ func (r *run) search() ([]Layer, []string) {
 			return nil, nil
 		}
 	case script:
-		layers, next = r.decode(texts, payloadDecoders)
+		// A cut or broken statement does not fold.
+		layers, next = r.decode([]string{joined(texts[0])}, payloadDecoders)
 	case statement:
 		if layers, next = r.launch(texts); len(layers) == 0 {
 			layers, next = r.decode(texts, literalDecoders)
@@ -346,10 +352,15 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 			folded[i] = text
 		}
 		changed = changed || folded[i] != text
-		if f.Out == text && len(f.Decoded)+len(f.Sinks) == 0 {
-			continue
+		var read []Layer
+		if f.Out != text || len(f.Decoded)+len(f.Sinks) > 0 {
+			read = readPayloads(joined(text))
+			if out := joined(f.Out); len(f.Sinks) > 0 && out != f.Out {
+				// The layers go on with the code that is run. Comments and
+				// broken statements, which do not fold, hold indicators too.
+				r.beside = append(r.beside, out)
+			}
 		}
-		read := readBytes(text)
 		// A script that only works out one string from bytes written in it is
 		// that string, and its key or encoding is worth naming.
 		if i := slices.IndexFunc(read, func(l Layer) bool { return l.Output == f.Result }); i >= 0 && len(scripts) == 1 && !f.Whole {
@@ -385,10 +396,31 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 // counting for a kilobyte more.
 const maxDecoded = 2 << 20
 
-// readBytes is what the decoders of bytes make of text, each of the first that
-// it finds.
-func readBytes(text string) (read []Layer) {
-	for _, d := range byteDecoders {
+// shown reports that text is, or is part of, what has been gone through. A list
+// that a script holds in pieces shows only its longest piece before the fold.
+func (r *run) shown(text string) bool {
+	for s := range r.seen {
+		if r.steps -= 1 + len(s)/64; r.steps < 0 || strings.Contains(s, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// joined is text with the strings in it that stand in pieces put together.
+func joined(text string) string {
+	for _, d := range editDecoders {
+		if out, _, ok := d.run(text); ok {
+			text = out
+		}
+	}
+	return text
+}
+
+// readPayloads is what the decoders make of text, each of the first payload
+// that it finds.
+func readPayloads(text string) (read []Layer) {
+	for _, d := range payloadDecoders {
 		if out, detail, ok := d.run(text); ok {
 			read = append(read, Layer{Technique: d.name + " (" + detail + ")", Output: out})
 		}
@@ -398,28 +430,28 @@ func readBytes(text string) (read []Layer) {
 
 // decoded is the text to go on with that a fold leaves beside the code that is
 // run: what the script makes of bytes and numbers, which may hide something in
-// turn, whether or not the script is seen to run it, and what the decoders of
-// bytes read in the script before the fold, which may have taken the bytes away.
+// turn, whether or not the script is seen to run it, and what the decoders
+// read in the script before the fold, which may have taken the bytes away.
 //
 // UTF-16 that a script reads as UTF-8 has a NUL after each letter; it is read
 // the right way as well.
 func (r *run) decoded(f ps.Folded, read []Layer) []remnant {
 	var out []remnant
-	add := func(s, name string) {
+	add := func(s, name string, kind remnantKind) {
 		for _, l := range read {
 			if l.Output == s {
 				name = l.Technique
 			}
 		}
 		if r.used += len(s) + 1<<10; r.used <= maxDecoded && !r.seen[s] {
-			out = append(out, remnant{[]string{s}, decoded, name})
+			out = append(out, remnant{[]string{s}, kind, name})
 		}
 	}
 	wide := func(s string) bool {
 		if !strings.Contains(s, "\x00") || !looksUTF16([]byte(s)) {
 			return false
 		}
-		add(unmarked(utf16LE([]byte(s))), "bytes (utf-16le)")
+		add(unmarked(utf16LE([]byte(s))), "bytes (utf-16le)", decoded)
 		return true
 	}
 	for _, d := range f.Decoded {
@@ -428,7 +460,7 @@ func (r *run) decoded(f ps.Folded, read []Layer) []remnant {
 			name = "bytes"
 		}
 		if !wide(d.Text) {
-			add(d.Text, name)
+			add(d.Text, name, decoded)
 		}
 	}
 	for _, s := range f.Sinks {
@@ -436,7 +468,7 @@ func (r *run) decoded(f ps.Folded, read []Layer) []remnant {
 	}
 	for _, l := range read {
 		if likeScript(l.Output) {
-			add(l.Output, l.Technique)
+			add(l.Output, l.Technique, before)
 		}
 	}
 	return out
