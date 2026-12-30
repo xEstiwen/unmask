@@ -438,6 +438,9 @@ func readPayloads(text string) (read []Layer) {
 func (r *run) decoded(f ps.Folded, read []Layer) []remnant {
 	var out []remnant
 	add := func(s, name string, kind remnantKind) {
+		if len(s) > r.budget.MaxString {
+			return
+		}
 		for _, l := range read {
 			if l.Output == s {
 				name = l.Technique

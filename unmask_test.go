@@ -291,6 +291,12 @@ func TestLayersStayWithinMaxOutput(t *testing.T) {
 			t.Errorf("%s layer of %d bytes", l.Technique, len(l.Output))
 		}
 	}
+	// So is what a decoder reads before the fold.
+	in = "$x='a'+'b'; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
+		base64.StdEncoding.EncodeToString([]byte("Write-Host http://example.com/a")) + "')))"
+	if r := Run(in, Options{MaxOutput: 30}); len(r.Layers) != 0 {
+		t.Errorf("layers %s", layersOf(r))
+	}
 }
 
 func TestIOCExtraction(t *testing.T) {
