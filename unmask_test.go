@@ -373,3 +373,87 @@ func TestEverydayCodeHasNoLayers(t *testing.T) {
 		}
 	}
 }
+
+// TestRunDecodesTheRest: what a script does besides running constant code is
+// decoded too.
+func TestRunDecodesTheRest(t *testing.T) {
+	utf8 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	enc := encodedCommandScript
+	decode := func(s string) string {
+		return "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + utf8(s) + "'))"
+	}
+	a, b, c := "iwr http://a.example.com/first", "iwr http://b.example.com/second", "iwr http://c.example.com/third"
+	for _, tt := range []struct {
+		src  string
+		last string // of the main line
+		all  []string
+	}{
+		{"iex 'cls'; " + enc(a), "cls", []string{a}},
+		{"iex 'Set-StrictMode -Off'; $b=[Convert]::FromBase64String('" + utf8(a) + "')", "Set-StrictMode -Off", []string{a}},
+		{"$z=" + decode(a) + "; iex 'foo'; iex $z", "foo", []string{a}},
+		{"iex '" + enc(a) + "'; " + enc(b) + "; " + enc(c), a, []string{b, c}},
+		{"if ($q) { iex '" + enc(a) + "'; " + enc(b) + " }", a, []string{b}},
+		{"iex 'cls'; " + enc("iex 'dir'; "+enc(b)), "cls", []string{"dir", b}},
+		{"iex 'cls'; " + enc("iex ('di'+'r')"), "cls", []string{"dir"}},
+		{`iex 'cls'; powershell -c "iex ('di'+'r')"; cmd /c "powershell -c Get-Date"`, "cls", []string{`"dir"`, `"Get-Date"`}},
+		{"if ($q) { iex 'cls'; $a = [char[]](100,105,114,32,99,58,92) }", "cls", []string{`dir c:\\`}},
+	} {
+		r := Run(tt.src, Options{})
+		if len(r.Layers) == 0 || r.Layers[len(r.Layers)-1].Output != tt.last {
+			t.Errorf("Run(%q)\n%s\nlast is not %q", tt.src, layersOf(r), tt.last)
+		}
+		seen := map[string]int{}
+		for _, l := range r.Layers {
+			if seen[l.Output]++; seen[l.Output] > 1 {
+				t.Errorf("Run(%q): %q twice", tt.src, l.Output)
+			}
+		}
+		for _, want := range tt.all {
+			if !strings.Contains(layersOf(r), want) {
+				t.Errorf("Run(%q)\n%s\nlacks %q", tt.src, layersOf(r), want)
+			}
+		}
+		if n := len(r.Layers); n > 1 {
+			if r = Run(tt.src, Options{MaxDepth: n - 1}); len(r.Layers) != n-1 {
+				t.Errorf("Run(%q): %d layers of %d", tt.src, len(r.Layers), n-1)
+			}
+		}
+	}
+}
+
+// TestRunSinksApart: two strings a script runs are not one script; what
+// stands between them may change a variable.
+func TestRunSinksApart(t *testing.T) {
+	for src, not := range map[string]string{
+		`iex '$u="http://a"'; $u='http://z'; iex 'foo ($u+"/c"+"/d")'`:       "http://a/c/d",
+		`if($env:Q){iex '$u="a"'}else{iex '$u="b"'}; iex 'foo ($u+"c"+"d")'`: "bcd",
+		`iex 'iex ''$u="a"'''; $u='z'; iex 'iex ''foo ($u+"c"+"d")'''`:       "acd",
+		`iex '$u="a"'; $u='z'; iex 'foo ($u+[char]99+"d")'`:                  "acd",
+	} {
+		if r := Run(src, Options{}); strings.Contains(layersOf(r), not) || !strings.Contains(layersOf(r), "foo (") {
+			t.Errorf("Run(%q): %s", src, layersOf(r))
+		}
+	}
+	r := Run(`iex 'foo ("a"+"b")'; iex '&("ba"+"r")'`, Options{})
+	if got := r.Layers[len(r.Layers)-1].Output; got != "foo 'ab'\nbar" {
+		t.Errorf("each is folded by itself: %q", got)
+	}
+}
+
+// TestRunManySinks: the cost of a script with many statements is linear, and
+// so is that of cutting its code to the size limit.
+func TestRunManySinks(t *testing.T) {
+	src := strings.Repeat("iex 'ab'; foo 'c';", 1<<14)
+	for _, o := range []Options{{}, {MaxOutput: 10}, {MaxOutput: 1}, {MaxOutput: 1 << 14}} {
+		start := time.Now()
+		r := Run(src, o)
+		if d := time.Since(start); d > 30*time.Second {
+			t.Errorf("%+v took %v", o, d)
+		}
+		for _, l := range r.Layers {
+			if l.Output == "" || o.MaxOutput > 0 && len(l.Output) > o.MaxOutput {
+				t.Errorf("%+v: a layer of %d bytes", o, len(l.Output))
+			}
+		}
+	}
+}

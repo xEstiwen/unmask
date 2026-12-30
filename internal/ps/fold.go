@@ -46,9 +46,12 @@ type Folded struct {
 	// Result is the string the script outputs, when all it does before that
 	// is assign variables.
 	Result string
-	// Spent reports that the budget ran out, so that parts of the script
-	// were left as they are.
-	Spent bool
+	// Rest is what else the script holds when it runs Sinks: each statement
+	// folded, with '' where it has the code of a sink.
+	Rest []string
+	// Steps is what the work took from the budget. More than there was means
+	// that it ran out, and that parts of the script were left as they are.
+	Steps int
 }
 
 // FoldScript is Fold, reporting also whether the sinks are all there is.
@@ -100,10 +103,13 @@ func foldScript(src string, given map[string]string, b Budget) (*folder, Folded)
 		}
 	}
 	out.Sinks = w.sinks
-	out.Spent = e.steps > b.Steps
+	out.Steps = e.steps
 	out.Whole = len(stmts) == 1 && w.ran != nil && unparen(stmts[0]) == w.ran
 	if w.telling {
-		out.Out = w.splice()
+		out.Out = w.splice(w.edits, 0, len(src))
+	}
+	if len(w.sinks) > 0 && !out.Whole {
+		out.Rest = w.rest(stmts)
 	}
 	return w, out
 }
@@ -125,6 +131,7 @@ type folder struct {
 	size    int  // bytes in edits
 	telling bool // an edit uncovers something hidden
 	sinks   []string
+	sunk    []edit            // takes the code of the sinks out
 	first   Node              // what runs before the next command's name is read, if that may change a variable
 	ran     Node              // the last node that does nothing but run sinks
 	made    Node              // the last node that makes a script block of one, to be run
@@ -530,7 +537,7 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 		// … | %{ iex $_ } runs what … | %{ $_ } gives.
 		if arg, only := w.iexOf(b.Stmts[0]); arg != nil {
 			each := &Command{Extent: c.Extent, Name: c.Name, Args: []Node{&Block{Extent: b.Extent, Stmts: []Node{arg}}}}
-			if w.code(&Pipeline{c.Extent, []Node{in, each}}, inClean, true) && only {
+			if w.code(&Pipeline{Extent{spanPos(in), c.End}, []Node{in, each}}, inClean, true) && only {
 				w.ran = c
 			}
 		}
@@ -886,6 +893,9 @@ func (w *folder) code(arg Node, clean, list bool) bool {
 		}
 	}
 	w.sinks = append(w.sinks, code...)
+	if pos, end := arg.Span(); len(code) > 0 {
+		w.sunk = append(w.sunk, edit{pos, end, "''"})
+	}
 	return len(code) > 0
 }
 
@@ -1421,12 +1431,33 @@ func gluesRight(c byte, at place) bool {
 	return strings.IndexByte(" \t\r\n(),;}|&", c) < 0
 }
 
-// splice applies the edits to the source.
-func (w *folder) splice() string {
-	slices.SortStableFunc(w.edits, func(a, b edit) int { return a.pos - b.pos })
+// rest is the statements folded and without the code of the sinks.
+func (w *folder) rest(stmts []Node) []string {
+	edits := append(w.sunk, w.edits...) // sunk goes first where both start
+	byPos(edits)
+	out := make([]string, 0, len(stmts))
+	for _, st := range stmts {
+		pos, end := st.Span()
+		k := 0
+		for k < len(edits) && edits[k].pos < end {
+			k++
+		}
+		out = append(out, w.splice(edits[:k], pos, end))
+		edits = edits[k:]
+	}
+	return out
+}
+
+func byPos(edits []edit) {
+	slices.SortStableFunc(edits, func(a, b edit) int { return a.pos - b.pos })
+}
+
+// splice applies edits to src[at:to], which holds them all.
+func (w *folder) splice(edits []edit, at, to int) string {
+	byPos(edits)
+	from := at
 	var b strings.Builder
-	at := 0
-	for _, e := range w.edits {
+	for _, e := range edits {
 		if e.pos < at {
 			continue // inside one already made
 		}
@@ -1434,9 +1465,9 @@ func (w *folder) splice() string {
 		b.WriteString(e.text)
 		at = e.end
 	}
-	b.WriteString(w.src[at:])
+	b.WriteString(w.src[at:to])
 	if b.Len() > max(len(w.src), w.e.b.MaxString) {
-		return w.src
+		return w.src[from:to]
 	}
 	return b.String()
 }

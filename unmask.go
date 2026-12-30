@@ -1,6 +1,7 @@
 package unmask
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/xEstiwen/unmask/internal/launch"
@@ -27,8 +28,8 @@ type Options struct {
 	// MaxOutput caps the size of a single decoded layer in bytes, and of
 	// every string worked out on the way to it.
 	MaxOutput int
-	// MaxSteps bounds the work of folding one layer; 0 means the default.
-	// A layer that needs more is folded in part, and is the last to be.
+	// MaxSteps bounds the work of folding; 0 means the default. When it is
+	// used up, a layer may be folded in part, and none is folded after it.
 	MaxSteps int
 }
 
@@ -37,27 +38,48 @@ type decoder struct {
 	run  func(text string) (out, detail string, ok bool)
 }
 
-var decoders = []decoder{
+// decoders take over from folding: the first rewrites, the others take a
+// payload out of the text around it.
+var decoders = slices.Concat([]decoder{
 	{"char-codes", charCodes},
 	{"string-concat", concat},
+}, payloadDecoders)
+
+var payloadDecoders = slices.Concat(literalDecoders, []decoder{
+	{"byte-array", byteArray}, // its key may be anywhere in the script
+})
+
+// launchers read a command line that starts PowerShell.
+var launchers = []decoder{{"launcher", launch.Unwrap}}
+
+// literalDecoders need no more than the statement the payload is in.
+var literalDecoders = []decoder{
 	{"encoded-command", encodedCommand},
 	{"base64", base64Literal},
-	{"byte-array", byteArray},
 }
+
+// statementDecoders look at one statement beside the code a script runs.
+var statementDecoders = slices.Concat(launchers, literalDecoders)
 
 // Run peels obfuscation layers off input until nothing more decodes. It
 // only reads text; nothing is executed or fetched.
 //
-// A command line that starts PowerShell (powershell -Command …, or cmd, wmic
-// or rundll32 in front of it) is replaced by the script it hands over.
+// Each step works on the current scripts, which are the input at first. A
+// command line that starts PowerShell (powershell -Command …, or cmd, wmic or
+// rundll32 in front of it) is replaced by the script it hands over. Any
+// other step folds the constant expressions of the scripts. When a script then
+// runs constant strings as code (iex 'code'), those strings are the scripts of
+// the next layer, one after the other in source order. They are never folded
+// as one: what stands between them, or decides which of them runs, may change
+// what they read. If they are not all the script does, the folded script comes
+// first as a layer of its own, unless folding left it as it was, so that no
+// statement disappears from the layers. The regular expression decoders take
+// over when folding changes nothing.
 //
-// Any other step folds the constant expressions of the current text. When the
-// script then runs constant strings as code (iex 'code'), those strings are
-// the next layer, one per line in the order the script runs them. If they are
-// not all the script does, the folded script comes first as a layer of its
-// own, unless folding left it as it was, so that no statement disappears
-// from the layers. The regular expression decoders take over when folding
-// changes nothing.
+// That is the main line, and its last layer is the last of the Result. What
+// a script does besides running constant code is searched for payloads
+// afterwards, with the depth and the budget that are left. The layers found
+// there stand before the code that was run.
 func Run(input string, o Options) Result {
 	if o.MaxDepth <= 0 {
 		o.MaxDepth = 12
@@ -71,27 +93,34 @@ func Run(input string, o Options) Result {
 		budget.Steps = o.MaxSteps
 	}
 
-	var res Result
 	// A byte order mark is not part of the script.
 	current := strings.TrimPrefix(input, "\ufeff")
-	spent := false
-	for len(res.Layers) < o.MaxDepth {
+	r := &run{budget: budget, seen: map[string]bool{current: true}}
+	scripts := []string{current}
+	var line, side []Layer // the main line, and what was found beside it
+	at := -1               // where side goes in line
+	for len(line)+len(side) < o.MaxDepth {
 		var layers []Layer
-		if script, kind, ok := launch.Unwrap(current); ok && len(script) <= o.MaxOutput {
-			layers = []Layer{{Technique: "launcher (" + kind + ")", Output: script}}
-		} else if !spent {
-			layers, spent = foldLayers(current, budget)
-		}
-		if len(layers) == 0 {
-			l, ok := decodeLayer(current, o.MaxOutput)
-			if !ok {
-				break
+		if scripts != nil {
+			layers, scripts = r.step(scripts)
+		} else if len(r.rest) > 0 {
+			if at < 0 {
+				at = min(r.at, len(line))
 			}
-			layers = []Layer{l}
+			layers, scripts = r.search()
+		} else {
+			break
 		}
-		layers = layers[:min(len(layers), o.MaxDepth-len(res.Layers))]
-		res.Layers = append(res.Layers, layers...)
-		current = layers[len(layers)-1].Output
+		layers = layers[:min(len(layers), o.MaxDepth-len(line)-len(side))]
+		if at < 0 {
+			line = append(line, layers...)
+		} else {
+			side = append(side, layers...)
+		}
+	}
+	res := Result{Layers: line}
+	if len(side) > 0 {
+		res.Layers = slices.Insert(line, at, side...)
 	}
 
 	scanned := []string{input}
@@ -102,47 +131,172 @@ func Run(input string, o Options) Result {
 	return res
 }
 
-// foldLayers folds text once: the layers are the rewritten script, the code
-// it runs, both, or none. spent reports that the budget ran out.
-func foldLayers(text string, b ps.Budget) (layers []Layer, spent bool) {
-	f := ps.FoldScript(text, b)
-	var code strings.Builder
-	for _, s := range f.Sinks {
-		if code.Len()+1+len(s) > b.MaxString {
-			break
-		}
-		if code.Len() > 0 {
-			code.WriteByte('\n')
-		}
-		code.WriteString(s)
-	}
-	if f.Out != text && len(f.Out) <= b.MaxString && !(f.Whole && code.Len() > 0) {
-		// A script that only works out one string from an array of bytes is
-		// that array, and its key is worth naming.
-		if out, detail, ok := byteArray(text); ok && out == f.Result {
-			return []Layer{{Technique: "byte-array (" + detail + ")", Output: out}}, f.Spent
-		}
-		layers = append(layers, Layer{Technique: "fold", Output: f.Out})
-	}
-	if code.Len() > 0 && code.String() != text {
-		layers = append(layers, Layer{Technique: "iex", Output: code.String()})
-	}
-	return layers, f.Spent
+// run is the state of Run.
+type run struct {
+	budget ps.Budget // what is left of it
+	seen   map[string]bool
+	made   int       // layers returned so far
+	rest   []remnant // still to be searched
+	at     int       // the layers there were before the code that left the first remnant
 }
 
-// decodeLayer runs the regular expression decoders and returns what the
-// first one that applies makes of text.
-func decodeLayer(text string, maxOutput int) (Layer, bool) {
-	for _, d := range decoders {
-		out, detail, ok := d.run(text)
-		if !ok || out == text || len(out) > maxOutput {
+// remnant is a script, or one statement of it, without the constant code
+// that it runs.
+type remnant struct {
+	text      string
+	statement bool
+}
+
+// fresh returns the layers whose text is new, and scripts unless their text
+// was there before.
+func (r *run) fresh(layers []Layer, scripts []string) ([]Layer, []string) {
+	var out []Layer
+	for _, l := range layers {
+		if r.seen[l.Output] {
 			continue
 		}
-		name := d.name
-		if detail != "" {
-			name += " (" + detail + ")"
-		}
-		return Layer{Technique: name, Output: out}, true
+		r.seen[l.Output] = true
+		out = append(out, l)
 	}
-	return Layer{}, false
+	if len(out) == 0 || out[len(out)-1].Output != layers[len(layers)-1].Output {
+		scripts = nil
+	}
+	for _, s := range scripts {
+		r.seen[s] = true
+	}
+	r.made += len(out)
+	return out, scripts
+}
+
+// step returns the next layers of scripts, and the scripts to go on with:
+// nil when nothing more decodes.
+func (r *run) step(scripts []string) ([]Layer, []string) {
+	layers, next := r.decode(scripts, launchers)
+	if len(layers) == 0 {
+		layers, next = r.fold(scripts)
+	}
+	if len(layers) == 0 {
+		layers, next = r.decode(scripts, decoders)
+	}
+	if len(layers) == 0 {
+		return nil, nil
+	}
+	return r.fresh(layers, next)
+}
+
+// search looks for a payload in the next remnant.
+func (r *run) search() ([]Layer, []string) {
+	text, ds := r.rest[0].text, payloadDecoders
+	if r.rest[0].statement {
+		ds = statementDecoders
+	}
+	r.rest = r.rest[1:]
+	layers, next := r.decode([]string{text}, ds)
+	if len(layers) == 0 || r.seen[next[0]] {
+		return nil, nil
+	}
+	return r.fresh(layers, next)
+}
+
+// fold folds each script by itself: the layers are the scripts rewritten,
+// the code they run, both, or none.
+func (r *run) fold(scripts []string) (layers []Layer, next []string) {
+	if r.budget.Steps <= 0 {
+		return nil, nil
+	}
+	folded := make([]string, len(scripts))
+	var rest []remnant
+	changed, runs, whole := false, false, true
+	for i, text := range scripts {
+		f := ps.Folded{Out: text}
+		if r.budget.Steps > 0 {
+			f = ps.FoldScript(text, r.budget)
+			r.budget.Steps -= f.Steps
+		}
+		if len(f.Sinks) > 0 {
+			runs = true
+			next = append(next, f.Sinks...)
+			for _, s := range f.Rest {
+				rest = append(rest, remnant{s, true})
+			}
+			if !f.Whole {
+				rest = append(rest, remnant{strings.Join(f.Rest, "\n"), false})
+			}
+		} else {
+			next = append(next, f.Out)
+		}
+		folded[i] = f.Out
+		if whole = whole && f.Whole; f.Whole || len(f.Out) > r.budget.MaxString {
+			folded[i] = text
+		}
+		changed = changed || folded[i] != text
+		// A script that only works out one string from an array of bytes is
+		// that array, and its key is worth naming.
+		if len(scripts) == 1 && f.Out != text && !f.Whole {
+			if out, detail, ok := byteArray(text); ok && out == f.Result {
+				return []Layer{{Technique: "byte-array (" + detail + ")", Output: out}}, []string{out}
+			}
+		}
+	}
+	if text, ok := r.join(folded); ok && changed && !whole {
+		layers = append(layers, Layer{Technique: "fold", Output: text})
+	}
+	if !runs {
+		return layers, next
+	}
+	if len(r.rest) == 0 {
+		r.at = r.made + len(layers)
+	}
+	r.rest = append(r.rest, rest...)
+	size := -1
+	for i, s := range next {
+		if size += 1 + len(s); size > r.budget.MaxString {
+			next = next[:i]
+			break
+		}
+	}
+	if len(next) == 0 {
+		return layers, folded
+	}
+	code, _ := r.join(next)
+	return append(layers, Layer{Technique: "iex", Output: code}), next
+}
+
+// join is the text of a layer. ok is false when it is over the size limit.
+func (r *run) join(scripts []string) (text string, ok bool) {
+	size := len(scripts) - 1
+	for _, s := range scripts {
+		size += len(s)
+	}
+	if size > r.budget.MaxString {
+		return "", false
+	}
+	return strings.Join(scripts, "\n"), true
+}
+
+// decode runs the regular expression decoders ds and returns what the first
+// one that applies to any of scripts makes of them.
+func (r *run) decode(scripts []string, ds []decoder) ([]Layer, []string) {
+	for _, d := range ds {
+		next := make([]string, len(scripts))
+		name := ""
+		for i, text := range scripts {
+			next[i] = text
+			out, detail, ok := d.run(text)
+			if !ok || out == text {
+				continue
+			}
+			next[i] = out
+			if name == "" {
+				name = d.name
+				if detail != "" {
+					name += " (" + detail + ")"
+				}
+			}
+		}
+		if out, ok := r.join(next); ok && name != "" {
+			return []Layer{{Technique: name, Output: out}}, next
+		}
+	}
+	return nil, nil
 }
