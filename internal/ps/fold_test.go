@@ -296,6 +296,40 @@ func TestFoldSinks(t *testing.T) {
 	})
 }
 
+// TestFoldSinkRedefined: a name the script gives to something else is no
+// sink, wherever it does so.
+func TestFoldSinkRedefined(t *testing.T) {
+	checkSinks(t, map[string][]string{
+		`function iex($a) { foo $a }; iex 'a'`:                                 nil,
+		`iex 'a'; function script:iex { }`:                                     nil,
+		`function iex { }; Invoke-Expression 'a'`:                              {"a"},
+		`function Invoke-Expression { }; iex 'a'`:                              nil,
+		`filter invoke-expression { }; 'a' | Invoke-Expression`:                nil,
+		`Set-Alias iex foo; iex 'a'`:                                           nil,
+		`sal -Value foo -Name iex; iex 'a'`:                                    nil,
+		`if ($q) { nal 'iex' foo }; iex 'a'`:                                   nil,
+		`&('s'+'al') iex foo; iex 'a'`:                                         nil,
+		`$function:iex = { foo }; iex 'a'`:                                     nil,
+		`Set-Item alias:\iex foo; iex 'a'`:                                     nil,
+		`Set-Alias iex Invoke-Expression; iex 'a'`:                             {"a"},
+		`function iex { }; Microsoft.PowerShell.Utility\Invoke-Expression 'a'`: {"a"},
+	})
+}
+
+func TestFoldAliasedSink(t *testing.T) {
+	checkSinks(t, map[string][]string{
+		`sal foo iex; foo ('a'+'b')`:                            {"ab"},
+		`Set-Alias foo Invoke-Expression; 'a' | foo`:            {"a"},
+		`New-Alias -Name foo -Value ('i'+'ex') -Force; FOO 'a'`: {"a"},
+		`nal b iex; sal foo b; foo 'a'`:                         {"a"},
+		`foo 'a'; sal foo iex`:                                  nil, // not yet
+		`if ($q) { sal foo iex }; foo 'a'`:                      nil,
+		`sal foo iex; if ($q) { sal foo bar }; foo 'a'`:         nil,
+		`sal foo iex; function f { foo 'a' }`:                   {"a"},
+		`sal foo foo; foo 'a'`:                                  nil,
+	})
+}
+
 func TestFoldScriptWhole(t *testing.T) {
 	for src, want := range map[string]bool{
 		`iex 'x'`: true, `('x' | iex)`: true, `& ([scriptblock]::Create('x'))`: true,

@@ -93,6 +93,7 @@ func foldScript(src string, given map[string]string, b Budget) (*folder, Folded)
 		_, assigns := st.(*Assign)
 		silent = silent && assigns
 		w.stmt(st)
+		w.setAlias(st)
 		e.Exec(&Script{Src: src, Stmts: []Node{st}})
 		if w.ahead {
 			e.dead = true // it may not be what the statement did
@@ -124,11 +125,12 @@ type folder struct {
 	size    int  // bytes in edits
 	telling bool // an edit uncovers something hidden
 	sinks   []string
-	first   Node            // what runs before the next command's name is read, if that may change a variable
-	ran     Node            // the last node that does nothing but run sinks
-	made    Node            // the last node that makes a script block of one, to be run
-	valueOf *Command        // the X of the last X.Value: only that is read of what it returns
-	funcs   map[string]bool // functions the script defines, once needed
+	first   Node              // what runs before the next command's name is read, if that may change a variable
+	ran     Node              // the last node that does nothing but run sinks
+	made    Node              // the last node that makes a script block of one, to be run
+	valueOf *Command          // the X of the last X.Value: only that is read of what it returns
+	funcs   map[string]int    // how often the script defines a function or alias of a name, once needed
+	aliases map[string]string // what the aliases made so far stand for
 }
 
 type edit struct {
@@ -514,7 +516,7 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 			w.node(a, inArgs)
 		}
 	}
-	if named && isIex(name) {
+	if named && w.runsIex(name) {
 		arg, only, ok := iexArg(c.Args)
 		piped := arg == nil
 		if piped {
@@ -593,15 +595,30 @@ func identName(s string) bool {
 	return bareName("x"+s) && !strings.Contains(s, "-") && s != "" && !isASCIIDigit(s[0])
 }
 
-// defines reports whether the script defines a function named s.
-func (w *folder) defines(s string) bool {
+// defines reports whether the script defines a function or an alias named s,
+// anywhere in it.
+func (w *folder) defines(s string) bool { return w.definitions(s) > 0 }
+
+// definitions counts them. A path such as alias:iex or $function:iex counts
+// as one, whatever is done with it.
+func (w *folder) definitions(s string) int {
 	if w.funcs == nil {
-		w.funcs = map[string]bool{}
+		w.funcs = map[string]int{}
 		toks := w.p.toks
-		for i := 0; i+1 < len(toks); i++ {
-			if kw := toks[i]; kw.Kind == Word && (strings.EqualFold(kw.Value, "function") || strings.EqualFold(kw.Value, "filter")) {
+		for i, t := range toks {
+			v := strings.ToLower(t.Value)
+			if drive, name, ok := strings.Cut(v, ":"); ok && (drive == "function" || drive == "alias") {
+				w.funcs[strings.TrimLeft(name, `\/`)]++
+			}
+			if t.Kind != Word || i+1 == len(toks) {
+				continue
+			}
+			switch {
+			case v == "function" || v == "filter":
 				name := strings.ToLower(toks[i+1].Value)
-				w.funcs[name[strings.LastIndexByte(name, ':')+1:]] = true
+				w.funcs[name[strings.LastIndexByte(name, ':')+1:]]++
+			case aliasCmds[v]:
+				w.funcs[aliasName(toks[i+1:])]++
 			}
 		}
 	}
@@ -616,6 +633,79 @@ func isTypeName(args []Node, i int) bool {
 	}
 	p, ok := args[i-1].(*ParamArg)
 	return ok && p.Name != "" && strings.HasPrefix("typename", p.Name)
+}
+
+var aliasCmds = map[string]bool{"set-alias": true, "sal": true, "new-alias": true, "nal": true}
+
+var aliasSpec = spec("name value description option passthru scope force", "passthru force", "name value",
+	"name value description option passthru scope force", true, nil)
+
+// aliasName is the name that Set-Alias, whose arguments args begins with,
+// defines, as far as the tokens tell.
+func aliasName(args []Token) string {
+	for i := 0; i < len(args) && i < 16; i++ {
+		switch t := args[i]; t.Kind {
+		case Space:
+		case Param:
+			name, ok := aliasSpec.resolve(strings.ToLower(strings.Trim(t.Value, "-:")))
+			if !ok || name == "name" || aliasSpec.switches[name] {
+				continue
+			}
+			for i++; i < len(args) && args[i].Kind == Space; i++ {
+			}
+		default:
+			return strings.ToLower(t.Value)
+		}
+	}
+	return ""
+}
+
+// setAlias notes the alias that the statement n makes.
+func (w *folder) setAlias(n Node) {
+	c, ok := n.(*Command)
+	if !ok {
+		return
+	}
+	w.clean = !w.ahead
+	if name, ok := w.literalName(c.Name); !ok || !aliasCmds[strings.ToLower(name)] {
+		return
+	}
+	vals := make([]Value, len(c.Args))
+	for i, a := range c.Args {
+		if _, ok := a.(*ParamArg); !ok {
+			vals[i] = w.eval(a)
+		}
+	}
+	bound, st := bind(aliasSpec, c.Args, vals)
+	if name, to := bound["name"], bound["value"]; st == bindOK && name.Kind == VStr && to.Kind == VStr {
+		if w.aliases == nil {
+			w.aliases = map[string]string{}
+		}
+		w.aliases[strings.ToLower(name.S)] = strings.ToLower(to.S)
+	}
+}
+
+// runsIex reports whether the command name runs Invoke-Expression, which it
+// does not where the script gives the name another meaning. An alias made in
+// a top-level statement is followed if the script makes no other of its name.
+func (w *folder) runsIex(name string) bool {
+	for range 8 {
+		to, ok := w.aliases[name]
+		if !ok {
+			break
+		}
+		if w.definitions(name) > 1 {
+			return false
+		}
+		if name = to; w.aliases[name] == name {
+			return false
+		}
+	}
+	if strings.Contains(name, `\`) {
+		return isIex(name)
+	}
+	_, seen := w.aliases[name]
+	return isIex(name) && !seen && !w.defines(name) && !w.defines("invoke-expression")
 }
 
 func (w *folder) pipeline(p *Pipeline) {
