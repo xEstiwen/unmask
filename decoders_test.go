@@ -458,6 +458,33 @@ func TestByteArrayChanged(t *testing.T) {
 	}
 }
 
+// TestByteArrayWords: names that scripts look up are text, whatever else
+// stands in the way of being sure of a list.
+func TestByteArrayWords(t *testing.T) {
+	for _, src := range []string{
+		`function d($a){-join($a|%{[char]$_})}; $t='System.Management.Automation.'+(d (LIST)); [Ref].Assembly.GetType($t)`,
+		`function d($a){-join($a|%{[char]($_ -bxor KEY)})}; if($q){foo (d (LIST))}`,
+	} {
+		for _, name := range []string{
+			"AmsiUtils", "amsiInitFailed", "AmsiScanBuffer", "amsi.dll", "System.Management.Automation", "System.Reflection.Assembly", "VirtualAlloc", "VirtualProtect", "GetProcAddress", "CreateThread", "kernel32",
+		} {
+			key := byte(0)
+			if strings.Contains(src, "KEY") {
+				key = 5
+			}
+			src := strings.NewReplacer("LIST", numbers(name, key), "KEY", "5").Replace(src)
+			if out, _, _ := byteArray(src); out != name {
+				t.Errorf("byteArray(%q) = %q", src, out)
+			}
+			// 0x20 swaps upper and lower case.
+			src = strings.Replace(src, numbers(name, key), numbers(name, 0x20), 1)
+			if out, detail, ok := byteArray(strings.Replace(src, "bxor 5", "bxor $k", 1)); ok {
+				t.Errorf("byteArray(%q) made up %q (%s)", src, out, detail)
+			}
+		}
+	}
+}
+
 // TestByteArrayBlocks: what is done with a list may stand on lines of its own.
 func TestByteArrayBlocks(t *testing.T) {
 	const text = "whoami /all"

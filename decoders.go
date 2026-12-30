@@ -64,7 +64,9 @@ var (
 	partRe = regexp.MustCompile(`\$\{?(?:\w+:)?(\w+)|[;\n]`)
 	// wordRe is a word of a script.
 	wordRe = regexp.MustCompile(`(?i)https?://|\b(?:(?:iex|iwr|irm)[\s(]|cmd(?:\.exe)?\s*/[ck]\b|(?:powershell|function|foreach|return)\b)|\$env:|\.(?:exe|dll|ps1|bat|com|net)\b|` +
-		`\b(?:add|copy|get|import|invoke|new|out|read|remove|set|start|stop|test|write)-[a-z]{3}`)
+		`\b(?:add|copy|get|import|invoke|new|out|read|remove|set|start|stop|test|write)-[a-z]{3}|` +
+		// Names that a script looks up. With upper and lower case swapped they are none.
+		`(?-i:\bAmsi[A-Z]|\bamsi[A-Z.]|System\.(?:Management|Reflection|Runtime|Diagnostics|Text|IO)\b|Virtual(?:Alloc|Protect)|GetProcAddress|LoadLibrary|Create(?:Remote)?Thread|WriteProcessMemory|\b(?:kernel32|ntdll)\b)`)
 )
 
 func parseNumber(s string) (int, bool) {
