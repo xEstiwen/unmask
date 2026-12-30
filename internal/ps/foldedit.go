@@ -100,6 +100,12 @@ func (w *folder) replace(pos, end int, text string, at place, hidden bool) bool 
 	if w.quoted && hasDoubleQuote(text) {
 		return false // it would end the string around it
 	}
+	if w.quoted { // the end of the $( ) around it is found by counting
+		low, net := parens(text)
+		if l, n := parens(w.src[pos:end]); low < l || net != n {
+			return false
+		}
+	}
 	if strings.HasSuffix(w.src[:pos], "`u{") {
 		return false // it might complete the escape of a character
 	}
@@ -124,6 +130,21 @@ func (w *folder) replace(pos, end int, text string, at place, hidden bool) bool 
 // goes on with rest.
 func accesses(rest string) bool {
 	return rest[0] == '.' || rest[0] == '[' || strings.HasPrefix(rest, "::")
+}
+
+// parens counts the parentheses of s wherever they stand, as subexpressionEnd
+// does: how deep it goes below where it starts, and where it ends.
+func parens(s string) (low, net int) {
+	for i := range len(s) {
+		switch s[i] {
+		case '(':
+			net++
+		case ')':
+			net--
+			low = min(low, net)
+		}
+	}
+	return low, net
 }
 
 func hasDoubleQuote(s string) bool {

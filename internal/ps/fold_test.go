@@ -50,6 +50,8 @@ func TestFoldRewrite(t *testing.T) {
 		{`foo ('a'+'b,c').Split(',')`, `foo ('ab,c').Split(',')`},
 		{`('a'+'b,c').Split(',') | foo`, `'ab,c'.Split(',') | foo`},
 		{`"$env:USERNAME: $('a'+'b')"`, `"$env:USERNAME: $('ab')"`},
+		{`"$u$('('+$u.a(')'+'b'))"`, `"$u$('('+$u.a(')b'))"`},
+		{`"$u$((')'+'(')+$u)"`, `"$u$((')(')+$u)"`}, // ")(" alone would end the $(
 		// Spelling: braces, backticks and quotes that change nothing.
 		{"${C} = &('gc'+'i') ${env:Temp}", "$C = gci $env:Temp"},
 		{"I`E`X $y", "IEX $y"},
@@ -114,6 +116,8 @@ func TestFoldLeavesUnknown(t *testing.T) {
 		`@o.('a'+'b')`, // bare it would be a command after @o
 		`$x=@o.('a'+'b').c`,
 		"a]`u{d0`d}", // without the backtick it would be a character
+		// PowerShell counts parentheses in strings too to find the end of a $(.
+		`"$u$(foo ('a'+[char]41))"`,
 		`$h = @{ a = 1 }; foo $h.a`,
 		"'abc", `"abc $(`, `$(`, `@{`, `foo (`, `[`, ``,
 	)
