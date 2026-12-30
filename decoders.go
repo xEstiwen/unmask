@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -22,9 +23,11 @@ var (
 	encCmdRe = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
 	b64LitRe = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
 	arrayRe  = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
-	bxorRe   = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*(0x[0-9a-f]+|\d+)\b)?`)
-	// arrayHint is what makes characters of numbers.
-	arrayHint = regexp.MustCompile(`(?i)-bxor|\[\s*(?:system\.)?char\b|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b`)
+	// makesRe is a -bxor with its key, or what makes characters of numbers with
+	// the start of a number, or of a call, that it is applied to.
+	makesRe = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)\b)?|` +
+		`(?:\[\s*(?:system\.)?char\s*(?:\[\s*\]\s*)?\]|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b)` +
+		`(?:[\s(@]*(?:\[[\w.\s]+(?:\[\s*\]\s*)?\][\s(@]*)*(\d)|(\s*\(\s*[a-z_]))?`)
 )
 
 func parseNumber(s string) (int, bool) {
@@ -279,43 +282,116 @@ func utf16LE(b []byte) string {
 	return string(utf16.Decode(u))
 }
 
-// byteArray decodes the longest list of small numbers in a text that makes
-// characters of numbers. Without the key, or with more than one to choose
-// from, what they stand for is not known.
+// byteArray decodes the longest list of small numbers that is made into text.
+//
+// What does that is looked for in the list's own pipeline and right in front of
+// the list. When nothing is there, it may be in a function or in a later
+// statement: then all of the text counts that is no other list's. A -bxor gives
+// the key; a key that is no number, or two that differ, leave the list alone.
 func byteArray(text string) (string, string, bool) {
-	if !arrayHint.MatchString(text) {
+	lists := arrayRe.FindAllStringIndex(text, -1)
+	if lists == nil {
 		return "", "", false
 	}
-	best := ""
-	for _, m := range arrayRe.FindAllString(text, -1) {
-		if len(m) > len(best) {
-			best = m
+	own := make([]making, len(lists))
+	for i, l := range lists {
+		own[i].list = text[l[0]:l[1]]
+	}
+	var others making
+	next, end := 0, 0 // the first list not passed, and where the pipeline of the one before it ends
+	for _, m := range makesRe.FindAllStringSubmatchIndex(text, -1) {
+		for ; next < len(lists) && lists[next][0] < m[0]; next++ {
+			to := len(text)
+			if next+1 < len(lists) {
+				to = lists[next+1][0]
+			}
+			end = pipelineEnd(text[:to], lists[next][1])
+		}
+		switch {
+		case m[4] >= 0 && next < len(lists) && lists[next][0] == m[4]:
+			own[next].add(text, m)
+		case m[4] >= 0: // a single character
+		case m[0] < end:
+			own[next-1].add(text, m)
+		default:
+			others.add(text, m)
 		}
 	}
-	if best == "" {
-		return "", "", false
-	}
 
-	key, detail := 0, "no key"
-	for i, k := range bxorRe.FindAllStringSubmatch(text, -1) {
-		n, ok := parseNumber(k[1])
-		if !ok || n > 255 || i > 0 && n != key {
-			return "", "", false
+	slices.SortStableFunc(own, func(a, b making) int { return len(b.list) - len(a.list) })
+	for _, by := range own {
+		if !by.keyed && (!by.chars || by.call) {
+			by.chars = by.chars || others.chars
+			by.keyed, by.unknown, by.key = others.keyed, others.unknown, others.key
 		}
-		key, detail = n, fmt.Sprintf("xor 0x%02x", n)
+		if !by.chars && !by.keyed || by.unknown {
+			continue
+		}
+		if s, ok := listText(by.list, by.key); ok {
+			if by.keyed {
+				return s, fmt.Sprintf("xor 0x%02x", by.key), true
+			}
+			return s, "no key", true
+		}
 	}
+	return "", "", false
+}
 
+// making is what is done with a list of numbers.
+type making struct {
+	list    string
+	chars   bool // they are made characters
+	call    bool // or what a function returns for them is
+	keyed   bool
+	unknown bool // the key is
+	key     int
+}
+
+// add notes the match m of makesRe in text.
+func (by *making) add(text string, m []int) {
+	if !strings.EqualFold(text[m[0]:min(m[0]+5, m[1])], "-bxor") {
+		by.chars = true
+		by.call = by.call || m[6] >= 0
+		return
+	}
+	n, ok := 0, false
+	if m[2] >= 0 {
+		n, ok = parseNumber(text[m[2]:m[3]])
+	}
+	by.unknown = by.unknown || !ok || n > 255 || by.keyed && n != by.key
+	by.keyed, by.key = true, n
+}
+
+// pipelineEnd is where the pipeline that goes on at from ends: at the first
+// semicolon or line end that is in no bracket opened since.
+func pipelineEnd(text string, from int) int {
+	depth, least := 0, 0
+	for i := from; i < len(text); i++ {
+		switch text[i] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+			least = min(least, depth)
+		case ';', '\n':
+			if depth == least && (text[i] == ';' || !strings.HasSuffix(strings.TrimRight(text[from:i], " \t\r"), "|")) {
+				return i
+			}
+		}
+	}
+	return len(text)
+}
+
+// listText is the text that the numbers of list, xored with key, stand for.
+func listText(list string, key int) (string, bool) {
 	var raw []byte
-	for _, f := range strings.Split(best, ",") {
+	for f := range strings.SplitSeq(list, ",") {
 		n, ok := parseNumber(strings.TrimSpace(f))
 		if !ok || n > 255 {
-			return "", "", false
+			return "", false
 		}
 		raw = append(raw, byte(n)^byte(key)) //nolint:gosec // n and key are checked to be at most 255
 	}
 	s := unmarked(string(raw))
-	if len(raw) < 4 || !printable([]byte(s), 0.9) {
-		return "", "", false
-	}
-	return s, detail, true
+	return s, printable([]byte(s), 0.9)
 }

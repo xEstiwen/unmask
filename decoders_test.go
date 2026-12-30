@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -206,6 +207,47 @@ func TestByteArrayConversions(t *testing.T) {
 	} {
 		if got := all(src); !strings.Contains(got, listed) {
 			t.Errorf("Run(%q)\n%s", src, got)
+		}
+	}
+}
+
+func TestByteArrayKeys(t *testing.T) {
+	a, b := listed, "Get-Date | Out-Null"
+	for src, want := range map[string]string{
+		`function g($b,$k){$b|%{$_ -bxor $k}}; try{iex (-join((` + numbers(a, 53) + `)|%{[char]($_ -bxor 53)}))}catch{}`:                               a,
+		`function g($b,$k){$b|%{$_ -bxor $k}}; try{iex (-join((` + numbers(a, 0) + `)|%{[char]$_}))}catch{}`:                                           a,
+		`try{iex (-join((` + numbers(a, 53) + `)|%{[char]($_ -bxor 53)})); iex (-join((` + numbers(b, 7) + `)|%{[char]($_ -bxor 7)}))}catch{}`:         a,
+		`try{iex (-join((` + numbers(b, 7) + `)|%{[char]($_ -bxor 7)})); iex (-join((` + numbers(a, 53) + `)|%{[char]($_ -bxor 53)}))}catch{}`:         a,
+		`try{iex (-join((` + numbers(a, 53) + `)|%{[char]($_ -bxor $k)})); iex (-join((` + numbers(b, 7) + `)|%{[char]($_ -bxor 7)}))}catch{}`:         b,
+		`try{iex (-join((` + numbers(a, 53) + `) | foreach { $x = $_; [char]($x -bxor '0x35') }))}catch{}; $y = $z -bxor 3`:                            a,
+		`$b=(` + numbers(a, 53) + "); foo $q\n$b|%{[char]($_ -bxor 53)}":                                                                               a,
+		`function d($a){-join($a|%{[char]($_ -bxor 53)})}; try{iex (d @(` + numbers(a, 53) + `))}catch{}`:                                              a,
+		`$a=(` + numbers(a, 53) + `); $b=(` + numbers(b, 7) + `); foo $q ($a|%{[char]($_ -bxor 53)}) ($b|%{[char]($_ -bxor 7)})`:                       "",
+		`$k=gk; $ports=(80,81,82,83,84); try{iex (-join((` + numbers(a, 53) + `)|%{[char]($_ -bxor $k)}))}catch{}`:                                     "",
+		`$ports=(80,81,82,83,84,80,81,82,83,84,80,81,82,83,84,80,81,82,83,84); try{iex (-join((` + numbers(b, 7) + `)|%{[char]($_ -bxor 7)}))}catch{}`: b,
+		`$ports=(80,81,82,83,84); $q = $x + [char]39`:                                                                                                  "",
+	} {
+		if out, _, _ := byteArray(src); out != want {
+			t.Errorf("byteArray(%q)\n got %q\nwant %q", src, out, want)
+		}
+	}
+}
+
+func TestManyLists(t *testing.T) {
+	size := 1 << 20
+	if underRace() {
+		size /= 16
+	}
+	for _, unit := range []string{"1,2,3,4 ", "(80,81,82,83)|%{", "[char[]](80,81,82,83)-bxor $x ", "-bxor 3;(80,81,82,83);", "(80,81,82,83", "[char]$x"} {
+		src := strings.Repeat(unit, size/len(unit))
+		took := time.Hour
+		for range 3 { // the machine may be busy
+			start := time.Now()
+			byteArray(src)
+			took = min(took, time.Since(start))
+		}
+		if took > 3*time.Second {
+			t.Errorf("%q took %v", unit, took)
 		}
 	}
 }
