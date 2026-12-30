@@ -785,3 +785,33 @@ func TestRunEveryPayload(t *testing.T) {
 		}
 	}
 }
+
+// TestRunOneString: what else a script puts together is not lost when all that
+// it puts out is one decoded string.
+func TestRunOneString(t *testing.T) {
+	decode := func(s string) string {
+		return `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('` + base64.StdEncoding.EncodeToString([]byte(s)) + `'))`
+	}
+	for src, want := range map[string][]string{
+		`$u='http://exam'+'ple.com/p';` + decode("Write-Host hi"):                  {"http://example.com/p"},
+		`$u='http://exam'+'ple.com/p';` + decode("iwr http://a.example.com/a"):     {"http://example.com/p", "http://a.example.com/a"},
+		`$u=` + decode("iwr http://b.example.com/b") + `;` + decode("whoami /all"): {"http://b.example.com/b"},
+		`$u=` + decode("whoami /all") + `;` + decode("iwr http://b.example.com/b"): {"http://b.example.com/b"},
+		decode("iwr http://a.example.com/a"):                                       {"http://a.example.com/a"},
+	} {
+		r := Run(src, Options{})
+		for _, url := range want {
+			if !hasIOC(r, "url", url) {
+				t.Errorf("Run(%q)\n%s\n%+v lacks %s", src, layersOf(r), r.IOCs, url)
+			}
+		}
+		if len(r.IOCs) != len(want) {
+			t.Errorf("Run(%q)\n%s\n%+v, want only %q", src, layersOf(r), r.IOCs, want)
+		}
+	}
+	const other = "iwr http://b.example.com/b"
+	src := `$u=-join((` + numbers(other, 7) + `)|%{[char]($_ -bxor 7)});` + decode("whoami /all")
+	if r := Run(src, Options{}); last(r) != "whoami /all" || !strings.Contains(layersOf(r), other) {
+		t.Errorf("Run(%q)\n%s\nlacks %q", src, layersOf(r), other)
+	}
+}

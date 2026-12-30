@@ -367,6 +367,12 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 		// A script that only works out one string from bytes written in it is
 		// that string, and its key or encoding is worth naming.
 		if i := slices.IndexFunc(read, func(l Layer) bool { return l.Output == f.Result }); i >= 0 && len(scripts) == 1 && !f.Whole {
+			// No layer shows what else the script puts together or decodes.
+			r.beside = append(r.beside, joined(f.Out))
+			if len(r.rest) == 0 {
+				r.at = r.made
+			}
+			r.rest = append(r.rest, r.decoded(f, read)...)
 			return read[i : i+1], []string{f.Result}, false
 		}
 		rest = append(rest, r.decoded(f, read)...)
