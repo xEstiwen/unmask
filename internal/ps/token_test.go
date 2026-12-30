@@ -112,7 +112,7 @@ func TestStrings(t *testing.T) {
 		{`'it''s'`, StringLit, "it's"},
 		{"\"a`tb\"", ExpandString, "a\tb"},
 		{`"say ""hi"""`, ExpandString, `say "hi"`},
-		{"\"`0`a`b`e`f`n`r`t`v`q`\"\"", ExpandString, "\x00\a\b\x1b\f\n\r\t\vq\""},
+		{"\"`0`a`b`e`f`n`r`t`v`q`\"\"", ExpandString, "\x00\a\be\f\n\r\t\vq\""},
 		{"\"`u{263A}`u{1F600}\"", ExpandString, "☺\U0001F600"},
 		{"\"`u{zz}\"", ExpandString, "u{zz}"},
 		{"'a`tb'", StringLit, "a`tb"},

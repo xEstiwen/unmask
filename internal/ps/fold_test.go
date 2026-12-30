@@ -145,6 +145,19 @@ func TestFoldMethodInvoke(t *testing.T) {
 	})
 }
 
+// TestFoldBacktickE: in Windows PowerShell `e is the letter e; the escape
+// character is PowerShell 7's.
+func TestFoldBacktickE(t *testing.T) {
+	checkFold(t, []foldCase{
+		{"$c = \"pow`ersh`ell\" + ' -nop'", "$c = 'powershell -nop'"},
+		{"$t.\"g`etf`iElD\"('a'+'b')", "$t.getfiElD('ab')"},
+	})
+	_, sinks := Fold(". (\"i`e\"+'x') ('Write-'+'Host hi')", DefaultBudget())
+	if !slices.Equal(sinks, []string{"Write-Host hi"}) {
+		t.Errorf("sinks %q", sinks)
+	}
+}
+
 // TestFoldGlue: a replacement reads as the value whatever stands next to it.
 func TestFoldGlue(t *testing.T) {
 	checkFold(t, []foldCase{

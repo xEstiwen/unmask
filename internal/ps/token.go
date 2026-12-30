@@ -1755,7 +1755,9 @@ func subexpressionEnd(src string, i int) int {
 }
 
 // decodeEscape appends the character a backtick escape at i stands for and
-// returns the index after it. src[i] is '`' and src[i+1] exists.
+// returns the index after it. src[i] is '`' and src[i+1] exists. `e is the
+// letter e, as in Windows PowerShell, where obfuscators put a backtick before
+// it; PowerShell 7 reads the escape character.
 func decodeEscape(b *strings.Builder, src string, i int) int {
 	switch src[i+1] {
 	case '0':
@@ -1764,8 +1766,6 @@ func decodeEscape(b *strings.Builder, src string, i int) int {
 		b.WriteByte('\a')
 	case 'b':
 		b.WriteByte('\b')
-	case 'e':
-		b.WriteByte(0x1b)
 	case 'f':
 		b.WriteByte('\f')
 	case 'n':
