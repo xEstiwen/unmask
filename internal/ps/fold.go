@@ -360,7 +360,9 @@ func (w *folder) chain(n Node, v Value, at place) {
 
 // member folds the name and arguments of x.Name(…); x itself has been seen.
 func (w *folder) member(m *Member) {
-	if s, ok := w.literalName(m.Name); ok {
+	if s, ok := w.literalName(m.Name); ok && w.isMethodInvoke(m) {
+		// The name goes away.
+	} else if ok {
 		if pos, end := m.Name.Span(); identName(s) {
 			if w.src[pos:end] != s {
 				w.replace(pos, end, s, inBase, !everyday(m.Name) || strings.Contains(w.src[pos:end], "`"))
@@ -376,6 +378,11 @@ func (w *folder) member(m *Member) {
 	}
 	start := w.clean
 	w.nodes(m.Args, inExpr)
+	if w.isMethodInvoke(m) {
+		_, pos := m.X.Span()
+		_, end := m.Name.Span()
+		w.replace(pos, end, "", inBase, false)
+	}
 	if arg, runs := w.codeArg(m); arg != nil && w.code(arg, start, false) {
 		if runs {
 			w.ran = m
@@ -392,6 +399,47 @@ func (w *folder) member(m *Member) {
 	default:
 		w.clean = false
 	}
+}
+
+// webClientMethods are methods of System.Net.WebClient, whose names no
+// property of it has.
+var webClientMethods = map[string]bool{
+	"downloadstring": true, "downloadfile": true, "downloaddata": true, "openread": true,
+	"uploadstring": true, "uploadfile": true, "uploaddata": true, "uploadvalues": true, "openwrite": true,
+}
+
+// isMethodInvoke reports (New-Object Net.WebClient).DownloadString.Invoke(…),
+// which calls the method with the same arguments. A sole argument has to be
+// a scalar, because Invoke takes an array for the whole list.
+func (w *folder) isMethodInvoke(m *Member) bool {
+	in, ok := m.X.(*Member)
+	if !ok || !m.Call || m.Static || in.Call || in.Static {
+		return false
+	}
+	if s, ok := w.literalName(m.Name); !ok || !strings.EqualFold(s, "invoke") {
+		return false
+	}
+	if s, ok := w.literalName(in.Name); !ok || !webClientMethods[strings.ToLower(s)] {
+		return false
+	}
+	c, ok := unparen(in.X).(*Command)
+	if !ok || len(c.Args) == 0 || !isTypeName(c.Args, len(c.Args)-1) {
+		return false
+	}
+	if s, ok := w.literalName(c.Name); !ok || !strings.EqualFold(s, "new-object") {
+		return false
+	}
+	typ := w.eval(c.Args[len(c.Args)-1])
+	if t := strings.ToLower(typ.S); typ.Kind != VStr && typ.Kind != VTypeName || t != "net.webclient" && t != "system.net.webclient" {
+		return false
+	}
+	if len(m.Args) == 1 {
+		if _, ok := m.Args[0].(*Str); ok {
+			return true
+		}
+		return scalarArg(w.eval(m.Args[0]))
+	}
+	return true
 }
 
 // literalName is the string a command or member name evaluates to.

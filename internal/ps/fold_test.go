@@ -115,6 +115,22 @@ func TestFoldLeavesUnknown(t *testing.T) {
 	)
 }
 
+// TestFoldMethodInvoke: a WebClient's method called through its Invoke is
+// written as the call it is. The name may as well be a property that holds
+// something to invoke, so other types are left alone.
+func TestFoldMethodInvoke(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`(New-Object ('Net.Web'+'Client')).("Down"+"loadString").Invoke('u')`, `(New-Object 'Net.WebClient').DownloadString('u')`},
+		{`(&('New-Ob'+'ject') System.Net.WebClient)."Download` + "`" + `File"."Invoke"('u','f')`, `(New-Object System.Net.WebClient).DownloadFile('u','f')`},
+		{`$u = 'x'+'y'; (New-Object Net.WebClient).DownloadString.Invoke($u)`, `$u = 'xy'; (New-Object Net.WebClient).DownloadString($u)`},
+		// Invoke takes the arguments as a list, so one array is all of them.
+		{`(New-Object ('Net.Web'+'Client')).DownloadFile.Invoke($a)`, `(New-Object 'Net.WebClient').DownloadFile.Invoke($a)`},
+		{`(New-Object ('Foo.B'+'ar')).DownloadFile.Invoke('u')`, `(New-Object 'Foo.Bar').DownloadFile.Invoke('u')`},
+		{`(New-Object ('Net.Web'+'Client')).Foo.Invoke('u')`, `(New-Object 'Net.WebClient').Foo.Invoke('u')`},
+		{`$w = 'a'+'b'; $w.DownloadString.Invoke('u')`, `$w = 'ab'; $w.DownloadString.Invoke('u')`},
+	})
+}
+
 // TestFoldGlue: a replacement reads as the value whatever stands next to it.
 func TestFoldGlue(t *testing.T) {
 	checkFold(t, []foldCase{
