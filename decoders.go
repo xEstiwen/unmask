@@ -178,47 +178,52 @@ func stripBackticks(s string) string {
 	return b.String()
 }
 
+// encodedCommand decodes the first -EncodedCommand in text that is text.
 func encodedCommand(text string) (string, string, bool) {
-	m := encCmdRe.FindStringSubmatch(text)
-	if m == nil {
-		return "", "", false
-	}
-	raw, err := base64.StdEncoding.DecodeString(m[1])
-	if err != nil || len(raw)%2 != 0 {
-		return "", "", false
-	}
-	s := utf16LE(raw)
-	if !printable([]byte(s), 0.9) {
-		return "", "", false
-	}
-	return s, "utf-16le", true
-}
-
-func base64Literal(text string) (string, string, bool) {
-	m := b64LitRe.FindStringSubmatch(text)
-	if m == nil {
-		return "", "", false
-	}
-	lit := m[1] + m[2]
-	lit = strings.Join(strings.Fields(lit), "")
-	raw, err := base64.StdEncoding.DecodeString(lit)
-	if err != nil || len(raw) == 0 {
-		return "", "", false
-	}
-	if strings.Contains(strings.ToLower(text), "compression") {
-		if inflated, kind, ok := inflate(raw); ok {
-			return string(inflated), kind, true
+	for _, m := range encCmdRe.FindAllStringSubmatch(text, -1) {
+		raw, err := base64.StdEncoding.DecodeString(m[1])
+		if err != nil || len(raw)%2 != 0 {
+			continue
 		}
-	}
-	if looksUTF16(raw) {
-		return utf16LE(raw), "utf-16le", true
-	}
-	if utf8.Valid(raw) && printable(raw, 0.9) {
-		return string(raw), "utf-8", true
+		if s := utf16LE(raw); printable([]byte(s), 0.9) {
+			return s, "utf-16le", true
+		}
 	}
 	return "", "", false
 }
 
+// base64Literal decodes the first base64 literal in text that is text, or
+// compressed text.
+func base64Literal(text string) (string, string, bool) {
+	left := 0 // what may still be inflated, in bytes
+	if strings.Contains(strings.ToLower(text), "compression") {
+		left = inflateLimit
+	}
+	for _, m := range b64LitRe.FindAllStringSubmatch(text, -1) {
+		raw, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(m[1]+m[2]), ""))
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		if left > 0 {
+			inflated, kind, ok := inflate(raw)
+			if ok {
+				return string(inflated), kind, true
+			}
+			left -= max(len(inflated), 4<<10) // to start costs something too
+		}
+		if looksUTF16(raw) {
+			if s := utf16LE(raw); isText(s) {
+				return s, "utf-16le", true
+			}
+		}
+		if utf8.Valid(raw) && printable(raw, 0.9) {
+			return string(raw), "utf-8", true
+		}
+	}
+	return "", "", false
+}
+
+// inflate returns what it read of raw even when ok is false.
 func inflate(raw []byte) ([]byte, string, bool) {
 	try := func(r io.Reader) ([]byte, bool) {
 		out, err := io.ReadAll(io.LimitReader(r, inflateLimit))
@@ -226,15 +231,24 @@ func inflate(raw []byte) ([]byte, string, bool) {
 	}
 	if len(raw) > 2 && raw[0] == 0x1f && raw[1] == 0x8b {
 		if zr, err := gzip.NewReader(bytes.NewReader(raw)); err == nil {
-			if out, ok := try(zr); ok {
-				return out, "gzip", true
-			}
+			out, ok := try(zr)
+			return out, "gzip", ok
 		}
 	}
-	if out, ok := try(flate.NewReader(bytes.NewReader(raw))); ok {
-		return out, "deflate", true
+	out, ok := try(flate.NewReader(bytes.NewReader(raw)))
+	return out, "deflate", ok
+}
+
+// isText reports that nearly all of s can be printed, in any script.
+func isText(s string) bool {
+	n, ok := 0, 0
+	for _, r := range s {
+		n++
+		if unicode.IsSpace(r) || unicode.IsPrint(r) && r != utf8.RuneError {
+			ok++
+		}
 	}
-	return nil, "", false
+	return ok*10 >= n*9
 }
 
 func looksUTF16(b []byte) bool {
