@@ -1991,6 +1991,7 @@ func TestNumberConversions(t *testing.T) {
 		`[Convert]::ToInt16('80000',16)`, `[Convert]::ToByte('100',16)`, `[Convert]::ToInt16('40000')`,
 		`[Convert]::ToInt32('12',3)`, `[Convert]::ToInt32('19',8)`, `[Convert]::ToInt32('',16)`, `[Convert]::ToInt32('-1',16)`,
 		`[Convert]::ToInt32(12,16)`, `[Convert]::ToInt32('x')`, `[Convert]::ToInt32('1.5')`, `[Convert]::ToInt32()`,
+		`[Convert]::ToInt32('0x10')`, `$null -as [string]`, `[Convert]::ToInt32([char[]]'ab')`,
 		`'x' -as [int]`, `(1,2) -as [int]`, `'a' -as [foo]`, `65 -as 'char'`, `1 - 'x'`, `1 + ''`, `1 + '1.5'`, `'0xFFFFFFFF' -bxor 1`,
 		`[char]'a' - 1`, `[char]'a' * 2`,
 	)
@@ -2011,6 +2012,7 @@ func TestVariableName(t *testing.T) {
 		`(gv '*Max*').Name`, `(gv '*').Name`, `(gv 'shell*').Name`, `(gv '*md[r]*').Name`, `(gv '?aximumDriveCount').Name`,
 		`$x = 'a'; (gv x).Name`, `(gv '*mdr*').Value`, `(gv '*mdr*')`, `foo; (gv '*mdr*').Name`, `(gv '*mdr*','x').Name`,
 		`$x = 'a'; $n = (gv '*mdr*'); $x`, `(gv nosuch*).Name`,
+		`rv MaximumDriveCount; (gv '*mdr*').Name`, `rv MaximumDriveCount; (gv MaximumDriveCount).Name`,
 	)
 	// Reading the name writes nothing.
 	checkExecStrs(t, []strCase{{`$x = 'a'; $n = (gv '*mdr*').Name; $x + $n[3]`, "ai"}})

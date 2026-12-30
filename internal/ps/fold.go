@@ -427,7 +427,7 @@ func (w *folder) isMethodInvoke(m *Member) bool {
 	if !ok || len(c.Args) == 0 || !isTypeName(c.Args, len(c.Args)-1) {
 		return false
 	}
-	if s, ok := w.literalName(c.Name); !ok || !strings.EqualFold(s, "new-object") {
+	if s, ok := w.literalName(c.Name); !ok || !strings.EqualFold(s, "new-object") || w.defines("new-object") {
 		return false
 	}
 	typ := w.eval(c.Args[len(c.Args)-1])

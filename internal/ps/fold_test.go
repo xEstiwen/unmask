@@ -140,6 +140,7 @@ func TestFoldMethodInvoke(t *testing.T) {
 		{`(New-Object ('Net.Web'+'Client')).DownloadFile.Invoke($a)`, `(New-Object 'Net.WebClient').DownloadFile.Invoke($a)`},
 		{`(New-Object ('Foo.B'+'ar')).DownloadFile.Invoke('u')`, `(New-Object 'Foo.Bar').DownloadFile.Invoke('u')`},
 		{`(New-Object ('Net.Web'+'Client')).Foo.Invoke('u')`, `(New-Object 'Net.WebClient').Foo.Invoke('u')`},
+		{`function New-Object { 'x'+'y' }; (New-Object Net.WebClient).DownloadString.Invoke('u')`, `function New-Object { 'xy' }; (New-Object Net.WebClient).DownloadString.Invoke('u')`},
 		{`$w = 'a'+'b'; $w.DownloadString.Invoke('u')`, `$w = 'ab'; $w.DownloadString.Invoke('u')`},
 	})
 }

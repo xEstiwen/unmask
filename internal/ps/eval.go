@@ -959,10 +959,10 @@ func (e *Env) cast(t string, x Value) Value {
 }
 
 // as is l -as r. Where the conversion fails PowerShell gives $null; that is
-// left Unknown, and so are arrays, which it converts by other rules than a
-// cast.
+// left Unknown, and so are arrays and $null, which it may convert by other
+// rules than a cast.
 func (e *Env) as(l, r Value) Value {
-	if r.Kind != VTypeName || l.Kind == VArray {
+	if r.Kind != VTypeName || l.Kind == VArray || l.Kind == VNull {
 		return unknown
 	}
 	switch r.S {
@@ -989,6 +989,9 @@ func (e *Env) convert(name string, args []Value) Value {
 			return unknown
 		}
 		n := e.cast("long", args[0])
+		if d, ok := parseDecimal(args[0].S); args[0].Kind == VStr && (!ok || n.I != d) {
+			return unknown // a cast reads more, such as 0x10
+		}
 		if n.Kind == VInt && n.I <= limit && (n.I >= 0 || name != "tobyte" && n.I >= -limit-1) {
 			return n
 		}
