@@ -290,6 +290,17 @@ func TestUnwrapHostile(t *testing.T) {
 		check(`powershell ` + strings.Repeat(h, size/len(h)))
 		check(`cmd /c ` + strings.Repeat(h, size/len(h)))
 	}
+	// Every reference to a large value, and every reader of a large pipe.
+	for _, h := range []string{"a", "é"} {
+		value := strings.Repeat(h, size/2/len(h))
+		for _, of := range []string{`%a%`, `%a:~1,1%`, `%a:~-1%`, `%a:~1%`, `%a:~1,-1%`, `%a:b=c%`, `%a:a=%`, `%a:*a=b%`} {
+			check(`set a=` + value + `& powershell -c Get-Date& powershell -c ` + strings.Repeat(of, size/2/len(of)))
+			check(`set a=` + value + `& powershell -c Get-Date` + strings.Repeat(`& powershell -c `+of, size/32/len(of)))
+		}
+		for _, reader := range []string{`powershell -`, `powershell iex $input`} {
+			check(`echo ` + value + `|(powershell -c Get-Date` + strings.Repeat(`& `+reader, size/2/(2+len(reader))) + `)`)
+		}
+	}
 	t.Logf("worst %v", worst)
 }
 

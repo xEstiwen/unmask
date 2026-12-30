@@ -77,7 +77,7 @@ func Open(s string, b ps.Budget) (r Result, ok bool) {
 		l.program(s, &shell{})
 	}
 	r.Steps = b.Steps - l.budget.Steps
-	if l.failed || len(l.found) == 0 {
+	if len(l.found) == 0 {
 		return r, false
 	}
 	r.Kind = l.found[0].kind
@@ -118,7 +118,6 @@ type line struct {
 	work   int // bytes that may still be read once more for a loop
 	fold   int // bytes that may still be folded
 	budget ps.Budget
-	failed bool
 	found  []script
 	rest   []part
 	dry    bool // only find out which variables the commands set
@@ -134,18 +133,21 @@ type part struct {
 	shown bool   // a script, or another part, holds value
 }
 
-func (l *line) add(text, kind string) {
+// add adds a script, and reports false when there may be no more of it.
+func (l *line) add(text, kind string) bool {
 	if text = strings.TrimSpace(text); text == "" {
-		return
+		return true
 	}
+	size := len(text)
 	if len(l.found) > 0 {
-		l.room-- // the line break between the two
+		size++ // the line break between the two
 	}
-	if l.room -= len(text); l.room < 0 {
-		l.failed = true
-		return
+	if size > l.room {
+		return false
 	}
+	l.room -= size
 	l.found = append(l.found, script{text, kind})
+	return true
 }
 
 // leave keeps text for Rest.
@@ -210,7 +212,7 @@ var programs = map[string]string{
 // program reads a command line as CreateProcess gets it, and adds the
 // scripts it has PowerShell run.
 func (l *line) program(s string, sh *shell) {
-	if sh.depth > maxNest || l.failed || l.dry {
+	if sh.depth > maxNest || l.dry {
 		return
 	}
 	name, rest := cutProgram(s)

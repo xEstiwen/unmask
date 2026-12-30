@@ -337,8 +337,7 @@ func beginsCode(text string) bool {
 
 // stdin adds the text piped to a PowerShell that runs its input.
 func (l *line) stdin(sh *shell) {
-	if sh.in != nil {
-		l.add(sh.in.text, kindStdin)
+	if sh.in != nil && l.add(sh.in.text, kindStdin) {
 		l.shown(sh.in, sh.in.text)
 	}
 }
@@ -383,7 +382,9 @@ func (l *line) run(code string, sh *shell) {
 			}
 		}
 	}
-	l.add(code, kindPS)
+	if !l.add(code, kindPS) {
+		l.leave(code, "")
+	}
 }
 
 // carried marks the parts whose text code has in it from a variable or the

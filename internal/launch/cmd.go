@@ -26,7 +26,9 @@ type variable struct {
 	// vague reports that value holds a variable the line does not set. cmd
 	// puts such a value in as a whole; what is where in it is not known.
 	vague bool
-	part  int // the index in line.rest of the command that sets it
+	part  int      // the index in line.rest of the command that sets it
+	ascii bool     // value is ASCII only
+	wide  []uint16 // value as cmd counts it, once needed and if not ascii
 }
 
 // input is text that the commands line.rest[from:to] print.
@@ -260,7 +262,7 @@ func (p *parser) list(nested bool) *string {
 	branch := -1  // the length of sh.log at the first if or for
 	pipe := false // the last operator was |
 	chain := -1   // the length of sh.log at the first && or || behind a command that may fail
-	for !p.l.failed {
+	for {
 		p.skip(" \t@,;=")
 		from, mark := len(p.l.rest), len(p.sh.log)
 		printed, _, loop := p.item(nested, pipe)
@@ -324,7 +326,7 @@ func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
 	switch {
 	case p.i < len(p.s) && p.s[p.i] == '(':
 		if p.depth >= maxNest {
-			p.l.failed = true
+			p.unread("", p.i)
 			return nil, true, false
 		}
 		p.i++
@@ -487,7 +489,7 @@ func (p *parser) loop(nested bool) bool {
 	return true
 }
 
-// unread leaves the line from the if or for before start as it is.
+// unread leaves the line from start, and the if or for before it, as it is.
 func (p *parser) unread(name string, start int) {
 	p.l.leave(name+p.s[start:], "")
 	p.i = len(p.s)
@@ -585,7 +587,7 @@ func (p *parser) variable(mark byte) (v string, end int, ok bool) {
 		return "", 0, false
 	}
 	if of, ok := strings.CutPrefix(how, "~"); ok {
-		v, ok = p.l.slice(set.value, of)
+		v, ok = p.l.slice(set, of)
 		return v, end, ok
 	}
 	old, by, ok := strings.Cut(how, "=")
@@ -596,22 +598,25 @@ func (p *parser) variable(mark byte) (v string, end int, ok bool) {
 	return v, end, ok
 }
 
-// spend takes n bytes of a value from what the line may have.
+// spend takes n bytes of a value from what the line may have. When there are
+// not as many, the reference stays in the text, as one to a variable that is
+// not known.
 func (l *line) spend(n int) bool {
 	if l.dry {
 		l.work -= n
 		return l.work >= 0
 	}
-	if l.expand -= n; l.expand < 0 {
-		l.failed = true
+	if l.expand < n {
 		return false
 	}
+	l.expand -= n
 	return true
 }
 
-// slice is %x:~of% for the value s: the offset, and the length. One below
-// zero counts from the end.
-func (l *line) slice(s, of string) (string, bool) {
+// slice is %x:~of% for the variable x: the offset, and the length. One below
+// zero counts from the end. It costs what it returns and not the whole value:
+// a script may be put together from an alphabet, a character at a time.
+func (l *line) slice(x *variable, of string) (string, bool) {
 	from, count, limited := strings.Cut(of, ",")
 	a, ok := number(from)
 	if !ok {
@@ -638,18 +643,27 @@ func (l *line) slice(s, of string) (string, bool) {
 		}
 		return a, min(max(b, a), n)
 	}
-	if !l.spend(len(s)) {
+	if x.ascii {
+		i, j := cut(len(x.value))
+		return x.value[i:j], l.spend(j - i)
+	}
+	if x.wide == nil {
+		x.wide = utf16.Encode([]rune(x.value))
+	}
+	i, j := cut(len(x.wide))
+	if !l.spend(j - i) {
 		return "", false
 	}
+	return string(utf16.Decode(x.wide[i:j])), true
+}
+
+func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 { // cmd counts UTF-16
-			u := utf16.Encode([]rune(s))
-			i, j := cut(len(u))
-			return string(utf16.Decode(u[i:j])), true
+		if s[i] >= 0x80 {
+			return false
 		}
 	}
-	i, j := cut(len(s))
-	return s[i:j], true
+	return true
 }
 
 func number(s string) (int, bool) {
@@ -856,7 +870,7 @@ func (l *line) setVar(s string, sh *shell) {
 	default:
 		last := len(l.rest) - 1
 		l.rest[last].value = strings.TrimSpace(v)
-		l.set(sh, name, &variable{value: v, vague: sh.unresolved(v), part: last})
+		l.set(sh, name, &variable{value: v, vague: sh.unresolved(v), part: last, ascii: isASCII(v)})
 	}
 }
 
