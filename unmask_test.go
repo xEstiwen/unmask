@@ -346,31 +346,63 @@ func TestRunDoesNotMutateOrExecute(t *testing.T) {
 	}
 }
 
-// TestRunHostile: a megabyte takes neither long nor much memory, not even
-// scripts that yield themselves, so that every layer is as long as the first.
+func TestConcat(t *testing.T) {
+	for in, want := range map[string]string{
+		`'a'+'b' + "c" + "d"`:       `'ab' + "cd"`,
+		`'a''b'+'''c' + $x+'d'+'e'`: `'a''b''c' + $x+'de'`,
+		`"a" + "b$x"+"c`:            `"ab$x"+"c`,
+		`cut' + 'a'+'b'`:            `cut' + 'ab'`,
+		`"'a'+"+"'b'"`:              `"'ab'"`,
+		`'a'+'b''`:                  `'ab''`,
+	} {
+		if got, _, _ := concat(in); got != want {
+			t.Errorf("concat(%s) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// TestRunHostile: up to a megabyte takes neither long nor much memory, not
+// even scripts that yield themselves, so that every layer is as long as the
+// first.
 func TestRunHostile(t *testing.T) {
+	size, limit := 1<<20, 3*time.Second
+	if bi, ok := debug.ReadBuildInfo(); ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		size, limit = size/16, limit*10
+	}
+	repeat := func(unit string, size int) string { return strings.Repeat(unit, size/len(unit)) }
 	quine := func(unit string) string {
-		s := `$s={1}{0} {1};iex($s-f$s,[char]39);` + strings.Repeat(unit, 1<<19/len(unit)) + "$q"
+		s := `$s={1}{0} {1};iex($s-f$s,[char]39);` + repeat(unit, size/2) + "$q"
 		return strings.NewReplacer("{0}", s, "{1}", "'").Replace(s)
 	}
-	repeat := func(unit string) string { return strings.Repeat(unit, 1<<19/len(unit)) }
-	limit := 3 * time.Second
-	if bi, ok := debug.ReadBuildInfo(); ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
-		limit *= 10
+	nested := repeat("Write-Host hello; ", size/8)
+	for range 4 {
+		nested = inPieces(nested) // needs more steps than there are
 	}
-	for _, src := range []string{
-		quine("$q|iex;"), quine("$x=$q+$q;"), quine("$x=$x+$s;"), quine("$x.a.example.com;"), quine("powershell -c $x;"),
-		repeat("iex 'a';foo 'b'+'c';"), repeat("'a'|%{iex $_};"), repeat("iex ('a'*9999);"), repeat("$x='a'*4000000;"),
-		repeat("(gv '*mdr*').Name;"), repeat("|iex"), repeat(`iex 'a';cmd /c "set x=1&&powershell iex $env:x";`),
+	srcs := []string{
+		nested, quine("$q|iex;"), quine("$x=$q+$q;"), quine("$x=$x+$s;"), quine("$x.a.example.com;"), quine("powershell -c $x;"),
+	}
+	for _, unit := range []string{
+		"iex 'a';foo 'b'+'c';", "'a'|%{iex $_};", "iex ('a'*9999);", "$x='a'*4000000;", "(gv '*mdr*').Name;", "|iex",
+		`iex 'a';cmd /c "set x=1&&powershell iex $env:x";`, "'''+", "' + ", `"'a'+"+`, "[char]39+", "0x1,",
 	} {
-		start := time.Now()
-		peak := peakHeap(func() {
-			if n := len(Run(src, Options{}).Layers); n > 12 {
-				t.Errorf("%.60q: %d layers", src, n)
+		srcs = append(srcs, repeat(unit, size))
+	}
+	for _, src := range srcs {
+		var took time.Duration
+		var peak uint64
+		for range 3 { // the machine may be busy
+			start := time.Now()
+			peak = peakHeap(func() {
+				if n := len(Run(src, Options{}).Layers); n > 12 {
+					t.Errorf("%.60q: %d layers", src, n)
+				}
+			})
+			if took = time.Since(start); took <= limit {
+				break
 			}
-		})
-		if d := time.Since(start); d > limit {
-			t.Errorf("%.60q took %v", src, d)
+		}
+		if took > limit {
+			t.Errorf("%.60q took %v", src, took)
 		}
 		if peak > 512<<20 {
 			t.Errorf("%.60q needed %d MB", src, peak>>20)

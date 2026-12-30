@@ -19,8 +19,6 @@ const inflateLimit = 4 << 20
 
 var (
 	charRe    = regexp.MustCompile(`(?i)\[char\]\s*(0x[0-9a-f]+|\d+)`)
-	singleRe  = regexp.MustCompile(`'((?:[^']|'')*)'\s*\+\s*'((?:[^']|'')*)'`)
-	doubleRe  = regexp.MustCompile("\"([^\"`]*)\"\\s*\\+\\s*\"([^\"`]*)\"")
 	encCmdRe  = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
 	b64LitRe  = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
 	arrayRe   = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
@@ -68,15 +66,89 @@ func charCodes(text string) (string, string, bool) {
 
 func concat(text string) (string, string, bool) {
 	out := stripBackticks(text)
-	for i := 0; i < 2000; i++ {
-		next := singleRe.ReplaceAllString(out, `'${1}${2}'`)
-		next = doubleRe.ReplaceAllString(next, `"${1}${2}"`)
+	// Joining strings inside a string may bring others together, but hardly
+	// more than a few times.
+	for range 8 {
+		next := joinStrings(joinStrings(out, '\''), '"')
 		if next == out {
 			break
 		}
 		out = next
 	}
 	return out, "", out != text
+}
+
+// joinStrings joins the strings in the quotes q that have nothing but a + in
+// between. Text may be cut off at either end, so what looks like a string may
+// be what stands between two: its closing quote is tried as an opening one.
+func joinStrings(text string, q byte) string {
+	var b strings.Builder
+	done := 0 // text up to here is in b
+	for i := 0; i < len(text); {
+		if text[i] != q {
+			i++
+			continue
+		}
+		end := stringEnd(text, i)
+		if end < 0 {
+			i++
+			continue
+		}
+		for {
+			next := skipSpace(text, end+1)
+			if next == len(text) || text[next] != '+' {
+				break
+			}
+			next = skipSpace(text, next+1)
+			if next == len(text) || text[next] != q {
+				break
+			}
+			e := stringEnd(text, next)
+			if e < 0 {
+				break
+			}
+			b.WriteString(text[done:end])
+			done, end = next+1, e
+		}
+		i = end
+	}
+	if done == 0 {
+		return text
+	}
+	b.WriteString(text[done:])
+	return b.String()
+}
+
+// stringEnd is the index of the quote that closes the string opened at i, or
+// -1. Two single quotes in a string are one, unless no other quote is left to
+// close it. A double-quoted string with a backtick in it is not taken.
+func stringEnd(text string, i int) int {
+	if text[i] == '"' {
+		end := strings.IndexAny(text[i+1:], "\"`")
+		if end < 0 || text[i+1+end] == '`' {
+			return -1
+		}
+		return i + 1 + end
+	}
+	pair := -1
+	for i++; i < len(text); i++ {
+		if text[i] != '\'' {
+			continue
+		}
+		if i+1 == len(text) || text[i+1] != '\'' {
+			return i
+		}
+		pair = i
+		i++
+	}
+	return pair
+}
+
+func skipSpace(text string, i int) int {
+	for i < len(text) && strings.IndexByte(" \t\r\n\f", text[i]) >= 0 {
+		i++
+	}
+	return i
 }
 
 // stripBackticks removes PowerShell's escape character in front of letters.
