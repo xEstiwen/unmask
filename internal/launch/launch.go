@@ -74,7 +74,7 @@ func Open(s string, b ps.Budget) (r Result, ok bool) {
 		return Result{}, false
 	}
 	l := &line{room: len(s), expand: 4 * len(s), work: 4*len(s) + 1<<16, fold: maxFold, budget: b}
-	if word, _ := firstWord(s); strings.Contains(word, "^") {
+	if isBatch(s) {
 		p := parser{l: l, s: s, sh: &shell{}}
 		p.list(false)
 	} else {
@@ -760,6 +760,88 @@ func (l *line) given(code string, sh *shell) map[string]string {
 }
 
 // ---- cmd
+
+// isBatch reports that s, which may have nothing of cmd in front, is a line
+// for cmd: from a batch file, or typed at its prompt.
+func isBatch(s string) bool {
+	if word, _ := firstWord(s); strings.Contains(word, "^") || strings.HasPrefix(s, "@") && len(s) > 1 && isLetter(s[1]) {
+		return true
+	}
+	for _, name := range []string{"echo", "set", "start", "call"} {
+		if _, ok := builtin(s, name); ok {
+			return true
+		}
+	}
+	// PowerShell has if ($x) and for ($i …).
+	if rest, ok := builtin(s, "if"); ok {
+		return !strings.HasPrefix(trimBlanks(rest), "(")
+	}
+	if rest, ok := builtin(s, "for"); ok {
+		rest = trimBlanks(rest)
+		return strings.HasPrefix(rest, "%") || strings.HasPrefix(rest, "/")
+	}
+	name, _ := cutProgram(s)
+	return name != "cmd" && hasBatchSyntax(s, name != "")
+}
+
+// hasBatchSyntax looks outside all quotes for what cmd reads and PowerShell
+// would not take: a caret in front of an operator or inside a word, or an &,
+// && or || that ends a command. PowerShell's & starts one, or stands in front
+// of a block, a string or a variable. Behind the & has to be a word; one that
+// starts PowerShell when s itself does not (launcher is false).
+func hasBatchSyntax(s string, launcher bool) bool {
+	var quote byte
+	last := byte(';')         // the last character that is no blank
+	assigns, size := false, 0 // the last word has a $ in it, and its length
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		before := byte(' ')
+		if i > 0 {
+			before = s[i-1]
+		}
+		switch {
+		case c == '\\' && quote != '\'':
+			if i++; i < len(s) {
+				c = s[i]
+			}
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' && !isLetter(before):
+			quote = c
+		case i+1 >= len(s):
+		case c == '^':
+			if launcher && (strings.IndexByte("|&<>^()", s[i+1]) >= 0 || isLetter(before) && isLetter(s[i+1])) {
+				return true
+			}
+		case c == '&' || c == '|' && s[i+1] == '|':
+			ends := strings.IndexByte(";{(|,&<>", last) < 0 && (last != '=' || size > 1 && !assigns) // -enc YQA=
+			double := s[i+1] == c
+			if double {
+				i++
+			}
+			if !ends {
+				break
+			}
+			next := trimBlanks(s[i+1 : min(i+1+128, len(s))])
+			program, _ := cutProgram(next)
+			if program != "" || launcher && next != "" && (isLetter(next[0]) || next[0] == '@') &&
+				(double || isBlank(before) || before == '"') {
+				return true
+			}
+		}
+		if isBlank(c) {
+			continue
+		}
+		if last = c; isBlank(before) {
+			assigns, size = false, 0
+		}
+		size++
+		assigns = assigns || c == '$'
+	}
+	return false
+}
 
 func (l *line) cmd(s string, sh *shell) {
 	sub := sh.child()

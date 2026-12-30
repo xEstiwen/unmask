@@ -243,7 +243,7 @@ var hostile = []string{
 	`'a'+`, `-nop `, `/node:a `, `iex $input;`, "\n", `echo a >a `, "set x=a&powershell iex $env:x&",
 	`if a==b `, `if a==b (`, `if 1 equ 2 echo a&`, `if a==b (set x=a) else `, `for %i in (a) do `, `for %i in (a) do set x=b&`, `for a `,
 	`(for %i in (a) do set y=a)&`, `%x:a=b%`, `!x:~1,2!`, `%x:~`, `set x=%x:a=aa%&`, `set x=%x:~1%b&`, `call set y=%x:*a=b%&`, `endlocal&`,
-	`set /a x=1,`, `set y=%os%&`,
+	`set /a x=1,`, `set y=%os%&`, `=&`, `a && `, `a & "`, `& cmd`, `'`, `^a`, `a;`, `is `, `(((`, `. `, `the a `,
 }
 
 func TestUnwrapHostile(t *testing.T) {
@@ -271,6 +271,7 @@ func TestUnwrapHostile(t *testing.T) {
 		}
 	}
 	for _, h := range hostile {
+		check(`echo a&` + strings.Repeat(h, 1<<20/len(h)))
 		check(`powershell ` + strings.Repeat(h, 1<<20/len(h)))
 		check(`cmd /c ` + strings.Repeat(h, 1<<20/len(h)))
 	}
