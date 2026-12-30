@@ -215,6 +215,33 @@ func TestFoldEveryday(t *testing.T) {
 	})
 }
 
+// TestFoldReadable: one operation on values that can be read hides nothing
+// as long as its result has no word that is not in one of them.
+func TestFoldReadable(t *testing.T) {
+	for _, src := range []string{
+		`if ($x -eq [string]::Empty) { foo }`, `$b = "$a"`, `$a = 'x y'; $b = "$a"`, `$a = 'x y.'; foo ($a+$a)`,
+		`$base='C:\x'; $ext='.txt'; Get-Content "$base$ext"`, `$base='C:\x'; $ext='.txt'; Get-Content ($base+$ext)`,
+		`foo ('a','b' -join ',')`, `$l = 'a','b' -join ', '`, `$p = 'C:\a'.Replace('\','/')`, `$p = 'C:\a' -replace '\\','/'`,
+		`foo ' ab '.Trim() 'Ab'.ToLower()`, `$n = 3; foo "$n"`,
+	} {
+		if out, _ := Fold(src, DefaultBudget()); out != src {
+			t.Errorf("Fold(%q) = %q", src, out)
+		}
+	}
+	checkFold(t, []foldCase{
+		{`$a='Wri'; $b='te-Host'; & "$a$b"`, `$a='Wri'; $b='te-Host'; Write-Host`},
+		{`$a='Wri'; $b='te-Host'; foo ($a+$b)`, `$a='Wri'; $b='te-Host'; foo 'Write-Host'`},
+		{`foo ('i','ex' -join '')`, `foo 'iex'`},
+		{`foo ('http://','a.example.com' -join '')`, `foo 'http://a.example.com'`},
+		{`foo 'Wr^ite'.Replace('^','')`, `foo 'Wr^ite'.Replace('^','')`}, // two arguments
+		{`foo ('Wr^ite'.Replace('^',''))`, `foo 'Write'`},
+		{`foo ('Wrixe' -replace 'x','t')`, `foo 'Write'`},
+		{`foo ('http:'+'//a.example.com')`, `foo 'http://a.example.com'`},
+		{`foo ("{1}{0}" -f 'a.example.com','http://')`, `foo 'http://a.example.com'`},
+		{`$p = 'C:\a'.Replace('\','/'); foo ('a'+'b')`, `$p = 'C:/a'; foo 'ab'`}, // all of it, once something is hidden
+	})
+}
+
 func checkSinks(t *testing.T, cases map[string][]string) {
 	t.Helper()
 	for src, want := range cases {

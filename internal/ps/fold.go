@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -246,7 +247,7 @@ func (w *folder) constant(n Node, v Value, at place) bool {
 			at = inArgs
 		}
 	}
-	return w.replace(pos, end, text, at, !everyday(n))
+	return w.replace(pos, end, text, at, w.hides(n, v))
 }
 
 // children folds the parts of n, which itself stays, in the order they are
@@ -389,10 +390,10 @@ func (w *folder) member(m *Member) {
 	} else if ok {
 		if pos, end := m.Name.Span(); identName(s) {
 			if w.src[pos:end] != s {
-				w.replace(pos, end, s, inBase, !everyday(m.Name) || strings.Contains(w.src[pos:end], "`"))
+				w.replace(pos, end, s, inBase, w.hides(m.Name, strV(s)) || strings.Contains(w.src[pos:end], "`"))
 			}
 		} else if _, lit := m.Name.(*Str); !lit {
-			w.replace(pos, end, quoteLit(s), inBase, !everyday(m.Name))
+			w.replace(pos, end, quoteLit(s), inBase, w.hides(m.Name, strV(s)))
 		}
 	} else {
 		w.node(m.Name, inExpr)
@@ -551,8 +552,8 @@ func isValueOnly(arg Node) bool {
 // needed, else as a string after it.
 func (w *folder) name(c *Command, s string) {
 	pos, end := c.Name.Span()
-	hidden := !everyday(c.Name)
-	if _, lit := c.Name.(*Str); lit {
+	hidden := w.hides(c.Name, strV(s))
+	if n, ok := c.Name.(*Str); ok && !n.Expand {
 		hidden = strings.Contains(w.src[pos:end], "`")
 	}
 	switch {
@@ -943,6 +944,119 @@ func everyday(n Node) bool {
 	}
 	var t turns
 	return t.add(n) && t.n > 1
+}
+
+// hides reports that n, which is to be replaced by its value v, does not
+// show it: neither is n everyday code nor can v be read in it.
+func (w *folder) hides(n Node, v Value) bool {
+	return !everyday(n) && !w.readable(n, v)
+}
+
+// readable reports one operation that puts no word together: every run of
+// letters and digits in v stands, in whatever case, in one of its operands.
+// The operands are literals and variables, and the operation is an
+// expandable string or a sum in which no two literals meet, a -join with a
+// separator, a -replace, or a property or method of one of them. A -f is
+// not one: it can put whole words in any order. Nor is a static method,
+// which may decode.
+func (w *folder) readable(n Node, v Value) bool {
+	var from []Node
+	n = unparen(n)
+	if b, ok := n.(*Binary); ok && b.Op != "+" {
+		sep, ok := unparen(b.R).(*Str)
+		switch b.Op {
+		case "join":
+			if !ok || sep.Expand || sep.Value == "" {
+				return false
+			}
+		case "replace", "ireplace", "creplace":
+		default:
+			return false
+		}
+		from = append(operands(b.L), operands(b.R)...)
+	} else if m, ok := n.(*Member); ok {
+		name, lit := m.Name.(*Str)
+		if !lit || name.Expand || m.Static && m.Call {
+			return false
+		}
+		from = append(from, m.X)
+		for _, a := range m.Args {
+			from = append(from, operands(a)...)
+		}
+	} else {
+		if from, ok = summands(n); !ok {
+			return false
+		}
+	}
+	words := map[string]bool{}
+	size := len(v.S)
+	for _, x := range from {
+		if _, ok := unparen(x).(*TypeLit); ok {
+			continue
+		}
+		if !plain(x) {
+			return false
+		}
+		s, ok := scalarStr(w.eval(x))
+		if size += len(s); !ok || !w.e.charge(1) || !w.e.bytes(len(s)) {
+			return false
+		}
+		for _, word := range wordsOf(s) {
+			words[word] = true
+		}
+	}
+	if !w.e.bytes(size) {
+		return false
+	}
+	return !slices.ContainsFunc(wordsOf(v.S), func(s string) bool { return !words[s] })
+}
+
+func wordsOf(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// operands is n, or the elements of a list.
+func operands(n Node) []Node {
+	if l, ok := unparen(n).(*ArrayLit); ok {
+		return l.Elems
+	}
+	return []Node{n}
+}
+
+// summands is what a sum or an expandable string is put together from. ok
+// is false when two literals meet or n is something else.
+func summands(n Node) (out []Node, ok bool) {
+	lit := false // the last one was a literal
+	add := func(n Node) bool {
+		_, isVar := unparen(n).(*Var)
+		meet := lit && !isVar
+		lit = !isVar
+		out = append(out, n)
+		return !meet && plain(n)
+	}
+	one := func(n Node) bool {
+		s, ok := unparen(n).(*Str)
+		if !ok || !s.Expand {
+			return add(n)
+		}
+		for i := len(s.Parts) - 1; i >= 0; i-- {
+			if !add(s.Parts[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	for {
+		b, ok := unparen(n).(*Binary)
+		if !ok {
+			ok := one(n)
+			return out, ok
+		}
+		if b.Op != "+" || !one(b.R) {
+			return nil, false
+		}
+		n = b.L
+	}
 }
 
 // everydayFormat reports '{0} … {1}' -f $a,$b: the arguments are variables

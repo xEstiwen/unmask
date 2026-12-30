@@ -362,3 +362,14 @@ func TestRunSelfReproducing(t *testing.T) {
 		t.Errorf("%d layers", n)
 	}
 }
+
+func TestEverydayCodeHasNoLayers(t *testing.T) {
+	for _, src := range []string{
+		`if ($x -eq [string]::Empty) { foo }`, `$base='C:\x'; $ext='.txt'; Get-Content "$base$ext"`,
+		`$a = 'x'; $b = "$a"`, `'a','b' -join ','`, `'C:\a'.Replace('\','/')`,
+	} {
+		if r := Run(src, Options{}); len(r.Layers) != 0 {
+			t.Errorf("Run(%q): %s", src, layersOf(r))
+		}
+	}
+}
