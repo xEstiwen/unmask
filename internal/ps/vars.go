@@ -1600,17 +1600,37 @@ func blockArg(cls cmdClass, args []Node) *Block {
 	return nil
 }
 
-// pipeline evaluates `input | ForEach-Object { … } | …`. Any other stage
-// is Unknown. Elements stream through the stages one at a time, as in
+// stage is a command of a pipeline that runs its block for each item, and
+// outputs what that does; or, for a Where-Object, the item if that is true.
+type stage struct {
+	*Block
+	filter bool
+}
+
+// stageOf is the stage st makes; one without a block for any other command.
+func (e *Env) stageOf(st Node) stage {
+	if b := e.forEachBlock(st); b != nil {
+		return stage{Block: b}
+	}
+	if c, ok := st.(*Command); ok && c.Invoke == "" {
+		if name, ok := staticName(c.Name); ok && e.classify(name, "") == clBlocks {
+			return stage{blockArg(clBlocks, c.Args), true}
+		}
+	}
+	return stage{}
+}
+
+// pipeline evaluates `input | ForEach-Object { … } | Where-Object { … } | …`.
+// Any other stage is Unknown. Elements stream through the stages one at a time, as in
 // PowerShell, so the side effects of the stages interleave as they would.
 func (e *Env) pipeline(p *Pipeline) Value {
-	var blocks []*Block
+	var stages []stage
 	for _, st := range p.Stages[1:] {
-		b := e.forEachBlock(st)
-		if b == nil || !e.charge(1) {
+		s := e.stageOf(st)
+		if s.Block == nil || !e.charge(1) {
 			return unknown
 		}
-		blocks = append(blocks, b)
+		stages = append(stages, s)
 	}
 	in := e.flat(e.eval(p.Stages[0]))
 	// $null runs a ForEach-Object block once, but an empty result
@@ -1621,7 +1641,7 @@ func (e *Env) pipeline(p *Pipeline) Value {
 	}
 	out := []Value{}
 	lastUnknown := false
-	if !e.feed(blocks, 0, elements(in), &out, &lastUnknown) {
+	if !e.feed(stages, 0, elements(in), &out, &lastUnknown) {
 		return unknown
 	}
 	e.markDone(p)
@@ -1642,7 +1662,7 @@ func (e *Env) pipeline(p *Pipeline) Value {
 // output to out. It reports false when the pipeline cannot go on exactly.
 // In Exec, an Unknown output of the last stage only makes the result
 // Unknown (lastUnknown): the side effects of later elements still run.
-func (e *Env) feed(stages []*Block, i int, in []Value, out *[]Value, lastUnknown *bool) bool {
+func (e *Env) feed(stages []stage, i int, in []Value, out *[]Value, lastUnknown *bool) bool {
 	if i == len(stages) {
 		if !e.arrOK(len(*out)+len(in)) || !e.elems(len(in)) {
 			return false
@@ -1664,6 +1684,13 @@ func (e *Env) feed(stages []*Block, i int, in []Value, out *[]Value, lastUnknown
 		cur := el
 		e.item = &cur
 		e.newGen()
+		if stages[i].filter {
+			keep, ok := e.holds(stages[i].Stmts)
+			if !ok || keep && !e.feed(stages, i+1, []Value{el}, out, lastUnknown) {
+				return false
+			}
+			continue
+		}
 		for _, st := range stages[i].Stmts {
 			vs, ok := e.stmtValues(st)
 			if !ok {
@@ -1679,6 +1706,19 @@ func (e *Env) feed(stages []*Block, i int, in []Value, out *[]Value, lastUnknown
 		}
 	}
 	return true
+}
+
+// holds reports whether what stmts output is true, as Where-Object asks.
+func (e *Env) holds(stmts []Node) (yes, ok bool) {
+	out := []Value{}
+	for _, st := range stmts {
+		vs, ok := e.stmtValues(st)
+		if !ok || !e.arrOK(len(out)+len(vs)) || !e.elems(len(vs)) {
+			return false, false
+		}
+		out = append(out, vs...)
+	}
+	return truth(arrV(out))
 }
 
 // ---- member special cases

@@ -544,6 +544,12 @@ func (e *Env) binary(op string, l Value, rn Node) Value {
 		return e.mul(l, r)
 	case "-", "/", "%", "bxor", "band", "bor":
 		return arith(op, l, r)
+	case "eq", "ieq", "ceq", "ne", "ine", "cne":
+		eq, ok := e.equal(l, r, op[0] == 'c')
+		if !ok {
+			return unknown
+		}
+		return boolV(eq == strings.HasSuffix(op, "eq"))
 	case "as":
 		return e.as(l, r)
 	case "f":
@@ -596,6 +602,30 @@ func truth(v Value) (bool, bool) {
 		return v.S != "" && v.S != "\x00", true
 	}
 	return false, false
+}
+
+// equal is l -eq r, or -ceq with cs, for two numbers or two strings of plain
+// text. How others compare depends on the culture and on conversions; with an
+// array on the left it filters.
+func (e *Env) equal(l, r Value, cs bool) (eq, ok bool) {
+	switch {
+	case l.Kind == VInt && r.Kind == VInt:
+		return l.I == r.I, true
+	case l.Kind != VStr || r.Kind != VStr || !e.bytes(len(l.S)+len(r.S)) || !printable(l.S) || !printable(r.S):
+		return false, false
+	case cs:
+		return l.S == r.S, true
+	}
+	return strings.EqualFold(l.S, r.S), true
+}
+
+func printable(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < ' ' || s[i] > '~' {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *Env) add(l, r Value) Value {
@@ -1318,7 +1348,7 @@ func (e *Env) static(t, name string, call bool, args []Value) Value {
 		return e.construct(t, args)
 	}
 	if t == "regex" && call && name == "matches" {
-		return e.charMatches(args)
+		return e.regexMatches(args)
 	}
 	if t == "environment" && call && name == "getenvironmentvariable" {
 		return e.environment(args)
@@ -1366,12 +1396,18 @@ func (e *Env) environment(args []Value) Value {
 	return e.get(varRef{kind: refEnv, name: strings.ToLower(args[0].S)})
 }
 
-// charMatches is [regex]::Matches(s, '.'), from the end with the option
-// 'RightToLeft': a match for every character but a line feed. No other
-// pattern is modelled.
-func (e *Env) charMatches(args []Value) Value {
-	if len(args) != 2 && len(args) != 3 || args[0].Kind != VStr || args[1].Kind != VStr || args[1].S != "." {
+// regexMatches is [regex]::Matches(s, pattern). Of the options only
+// 'RightToLeft' is modelled, for the pattern '.': a match for every character
+// but a line feed, from the end.
+func (e *Env) regexMatches(args []Value) Value {
+	if len(args) != 2 && len(args) != 3 || args[0].Kind != VStr || args[1].Kind != VStr {
 		return unknown
+	}
+	if args[1].S != "." {
+		if len(args) == 3 {
+			return unknown
+		}
+		return e.allMatches(args[0].S, args[1].S)
 	}
 	if len(args) == 3 && (args[2].Kind != VStr || !strings.EqualFold(args[2].S, "righttoleft")) {
 		return unknown
@@ -1392,6 +1428,27 @@ func (e *Env) charMatches(args []Value) Value {
 	}
 	if len(args) == 3 {
 		slices.Reverse(out)
+	}
+	return Value{Kind: VMatches, A: out}
+}
+
+// allMatches is [regex]::Matches(s, pat), which minds the case.
+func (e *Env) allMatches(s, pat string) Value {
+	rx := e.regex(pat, false)
+	if rx == nil {
+		return unknown
+	}
+	re := e.compiled(rx)
+	if re == nil {
+		return unknown
+	}
+	ms, ok := e.matches(rx, re, s, false, -1)
+	if !ok || !e.arrOK(len(ms)) || !e.elems(len(ms)) {
+		return unknown
+	}
+	out := make([]Value, len(ms))
+	for i, m := range ms {
+		out[i] = Value{Kind: VMatch, S: s[m[0]:m[1]]}
 	}
 	return Value{Kind: VMatches, A: out}
 }
@@ -2362,8 +2419,9 @@ func (e *Env) split(cs bool, l, r Value) Value {
 		return unknown
 	}
 	rx := e.regex(pat, !cs)
-	// Regex.Split puts captured groups into the result.
-	if rx == nil || rx.groups > 0 {
+	// Regex.Split puts the captured groups into the result, in an order of
+	// their own when some have names.
+	if rx == nil || rx.groups > maxGroups || rx.mixed {
 		return unknown
 	}
 	re := e.compiled(rx) // once for every element
@@ -2380,13 +2438,18 @@ func (e *Env) split(cs bool, l, r Value) Value {
 		if limit > 0 {
 			max = limit - 1
 		}
-		ms, ok := e.matches(rx, re, s, false, max)
-		if !ok || !e.arrOK(len(out)+len(ms)+1) || !e.elems(len(ms)+1) {
+		ms, ok := e.matches(rx, re, s, rx.groups > 0, max)
+		if n := len(ms)*(1+rx.groups) + 1; !ok || !e.arrOK(len(out)+n) || !e.elems(n) {
 			return unknown
 		}
 		prev := 0
 		for _, m := range ms {
 			out = append(out, strV(s[prev:m[0]]))
+			for g := 2; g < len(m); g += 2 {
+				if m[g] >= 0 { // else it took no part in the match
+					out = append(out, strV(s[m[g]:m[g+1]]))
+				}
+			}
 			prev = m[1]
 		}
 		out = append(out, strV(s[prev:]))

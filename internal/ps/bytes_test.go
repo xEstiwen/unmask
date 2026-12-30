@@ -142,3 +142,29 @@ func TestBytesBudget(t *testing.T) {
 		t.Errorf("an array of %d elements", 3<<18)
 	}
 }
+
+func TestHexStrings(t *testing.T) {
+	checkStrs(t, []strCase{
+		{`-join ('6162' -split '(..)' | ?{$_} | %{[char][convert]::ToInt32($_,16)})`, "ab"},
+		{`-join ('6162' -split '(..)' | Where-Object {$_ -ne ''} | ForEach-Object {[char][Convert]::ToByte($_,16)})`, "ab"},
+		{`-join ('6162' -split '(..)' | where -FilterScript {$_.Length} | %{[char][convert]::ToInt16($_,16)})`, "ab"},
+		{`-join ([regex]::Matches('6162','..') | %{[char][convert]::ToInt32($_.Value,16)})`, "ab"},
+		{`-join ([regex]::Matches('0x61,0X62','0x[0-9a-f]+') | %{$_.Value})`, "0x61"}, // case counts
+		{`[Text.Encoding]::ASCII.GetString([byte[]]('61-62' -split '-' | %{[byte]('0x'+$_)}))`, "ab"},
+		{`[Text.Encoding]::ASCII.GetString([byte[]]-split('6162' -replace '..','0x$& '))`, "ab"},
+		{`-join ('141,142'.Split(',') | %{[char][convert]::ToInt32($_,8)})`, "ab"},
+		{`-join ('1100001 1100010' -split ' ' | %{[char][convert]::ToInt32($_,2)})`, "ab"},
+		{`-join (1,0,2,$null,3 | ?{$_})`, "123"}, {`-join (1,2,3 | ?{$_ -ne 2})`, "13"}, {`-join ('a','B' | ? {$_ -eq 'b'})`, "B"},
+		{`-join (1,2 | ?{0,0})`, "12"}, {`-join (1,2 | ?{})`, ""}, {`-join (1,2 | ?{$_ -eq 1} | %{$_ + 1})`, "2"},
+	})
+	checkArray(t, `'a1b2c' -split '(\d)'`, "a", "1", "b", "2", "c")
+	checkArray(t, `'a1b2c' -split '(\d)',2`, "a", "1", "b2c")
+	checkArray(t, `'abc' -split '(b)|(x)'`, "a", "b", "c") // a group that took no part is left out
+	checkArray(t, `'abcd' -split '(..)'`, "", "ab", "", "cd", "")
+	checkUnknown(t,
+		`'a1b' -split '(?<x>1)|(b)'`, `1,2 | ?{$_ -eq 'é'}`, `1,2 | ?{$_ -gt 1}`, `1 | ?{$u}`, `1 | ?{[char]'a'}`, `1,2 | ? Length`,
+		`[regex]::Matches('ab','a','IgnoreCase')`, `[regex]::Matches('ab','a*')`, `'a' -eq "a`+"\u00ad"+`"`, `(1,2) -eq 1`, `$null -eq 1`,
+	)
+	checkExecStrs(t, []strCase{{`$n = 'q'; $x = 1,2 | ?{ $n = "$_"; $_ -eq 2 }; "$x$n"`, "22"}})
+	checkExecUnknown(t, `$n = 'q'; $x = 1,2 | ?{ $n = "$_"; $u }; $n`, `$n = 'q'; $x = 1,2 | ?{ foo }; $n`)
+}

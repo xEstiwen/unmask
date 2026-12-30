@@ -251,6 +251,7 @@ func TestSplitJoin(t *testing.T) {
 	checkArray(t, `'a b'.Split()`, "a", "b")
 	checkArray(t, `'a,b;c'.Split(',;')`, "a", "b", "c") // PS 5.1 splits at each character
 	checkArray(t, `'a-b}c'.Split('}-x')`, "a", "b", "c")
+	checkArray(t, `'a,b' -split '(,)'`, "a", ",", "b") // captures go into the result
 	checkArray(t, `-split ' a  b '`, "a", "b")
 	checkArray(t, `-split ''`, "")
 	checkArray(t, `('a,b','c') -split ','`, "a", "b", "c")
@@ -267,7 +268,6 @@ func TestSplitJoin(t *testing.T) {
 	})
 	checkUnknown(t,
 		`'a,;b'.Split(',;')`,  // PS 7 splits at the whole string
-		`'a,b' -split '(,)'`,  // captures go into the result
 		`'a,b' -split ',',-1`, // negative count is PS7 only
 		`(1,(2,3)) -join ','`, // nested array formats as its type name
 		`('a','b') -join ('x','y')`,
@@ -914,6 +914,15 @@ func hostileProbes() []hostileProbe {
 		"[byte[]] of numbers": `[byte[]](1..200+$n[0..60000])`, "[char[]] of bytes": `[char[]]$n`, "+= byte": `$n += 1`, "latin1": `[Text.Encoding]::GetEncoding(28591).GetString($h)`,
 	} {
 		ex("bytes, "+name, b64+`$b=`+from+`;$n=[Text.Encoding]::ASCII.GetBytes('a'*65000);$z=[byte[]](0,0,0,0)*9000;$h=[byte[]](,200*60000)`+"\n"+R(op+"\n", 20000))
+	}
+	h := `$h='` + R("61", 1<<19) + "'\n$s=$h.Substring(0,60000)\n"
+	for name, op := range map[string]string{
+		"-split (..)": `$s -split '(..)'`, "-split (..) of all": `$h -split '(..)'`, "-split with 32 groups": `$s -split '`+R("(6)?", 31)+`(1)'`,
+		"Matches": `[regex]::Matches($s,'..')`, "Matches of all": `[regex]::Matches($h,'..')`, "Matches, overrun": `[regex]::Matches($h,'6[^z]*z|6')`,
+		"hex to char": `$s -split '(..)' | ?{$_} | %{[char][convert]::ToInt32($_,16)}`, "0x$& ": `[byte[]]-split($h -replace '..','0x$& ')`,
+		"Where-Object": `1..60000 | ?{$_} | ?{$_}`, "-eq": `$h -eq $h`,
+	} {
+		ex("hex, "+name, h+R(op+"\n", 20000))
 	}
 	ex("base64 with blanks", `$s='`+R("Y W F h ", 1<<17)+"'\n"+R(from+"\n", 1000))
 	ex("65,536 elements through 10 stages", arr+R(` | % { $_ }`, 10))
@@ -2047,7 +2056,7 @@ func TestReverseMatches(t *testing.T) {
 		{`-join [regex]::Matches('','.')`, ""},
 	})
 	checkUnknown(t,
-		`[regex]::Matches('ab','a')`, `[regex]::Matches('ab','.','Singleline')`, `[regex]::Matches('ab','.',64)`, `[regex]::Matches('ab','.').Length`,
+		`[regex]::Matches('ab','.','Singleline')`, `[regex]::Matches('ab','.',64)`, `[regex]::Matches('ab','.').Length`,
 		`[string]::Join('',[regex]::Matches('ab','.'))`, `[string]::Concat([regex]::Matches('ab','.'))`,
 		`[regex]::Matches('ab','.')[-1]`, `[regex]::Matches('ab','.')+'c'`, `'c'+[regex]::Matches('ab','.')`, `[char[]][regex]::Matches('ab','.')`,
 		`([regex]::Matches('ab','.') | % { $_.Index })`, `-join ([regex]::Matches('ab','.') | % { $_ + 'x' })`, `-join [regex]::Matches('a`+"\U0001F600"+`','.')`,
