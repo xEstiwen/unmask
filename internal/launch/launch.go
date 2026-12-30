@@ -114,7 +114,7 @@ func manyLines(s string) bool {
 // line is one call of Open.
 type line struct {
 	room   int // bytes of script there may still be: they are no longer than the line, together
-	expand int // bytes of %x% and !x! that may still be filled in
+	expand int // bytes of %x%, !x! and piped commands that may still be read
 	work   int // bytes that may still be read once more for a loop
 	fold   int // bytes that may still be folded
 	budget ps.Budget

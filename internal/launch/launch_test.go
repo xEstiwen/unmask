@@ -297,7 +297,7 @@ func TestUnwrapHostile(t *testing.T) {
 			check(`set a=` + value + `& powershell -c Get-Date& powershell -c ` + strings.Repeat(of, size/2/len(of)))
 			check(`set a=` + value + `& powershell -c Get-Date` + strings.Repeat(`& powershell -c `+of, size/32/len(of)))
 		}
-		for _, reader := range []string{`powershell -`, `powershell iex $input`} {
+		for _, reader := range []string{`powershell -`, `cmd`, `powershell iex $input`} {
 			check(`echo ` + value + `|(powershell -c Get-Date` + strings.Repeat(`& `+reader, size/2/(2+len(reader))) + `)`)
 		}
 	}

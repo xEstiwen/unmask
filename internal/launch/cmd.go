@@ -191,8 +191,9 @@ func (l *line) cmd(s string, sh *shell) {
 	for {
 		s = trimBlanks(s)
 		if len(s) < 2 || s[0] != '/' {
-			// Without a command cmd runs what is piped in.
-			if s == "" && sh.in != nil {
+			// Without a command cmd runs what is piped in. As with a variable,
+			// many may read the same text.
+			if s == "" && sh.in != nil && l.spend(len(sh.in.text)) {
 				sub.in, sub.piped = nil, false
 				for text := range strings.Lines(sh.in.text) {
 					p := parser{l: l, s: strings.TrimSuffix(text, "\n"), sh: sub}
