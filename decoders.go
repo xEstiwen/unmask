@@ -185,7 +185,7 @@ func encodedCommand(text string) (string, string, bool) {
 		if err != nil || len(raw)%2 != 0 {
 			continue
 		}
-		if s := utf16LE(raw); printable([]byte(s), 0.9) {
+		if s := unmarked(utf16LE(raw)); printable([]byte(s), 0.9) {
 			return s, "utf-16le", true
 		}
 	}
@@ -207,17 +207,17 @@ func base64Literal(text string) (string, string, bool) {
 		if left > 0 {
 			inflated, kind, ok := inflate(raw)
 			if ok {
-				return string(inflated), kind, true
+				return unmarked(string(inflated)), kind, true
 			}
 			left -= max(len(inflated), 4<<10) // to start costs something too
 		}
 		if looksUTF16(raw) {
-			if s := utf16LE(raw); isText(s) {
+			if s := unmarked(utf16LE(raw)); isText(s) {
 				return s, "utf-16le", true
 			}
 		}
-		if utf8.Valid(raw) && printable(raw, 0.9) {
-			return string(raw), "utf-8", true
+		if s := unmarked(string(raw)); utf8.ValidString(s) && isText(s) {
+			return s, "utf-8", true
 		}
 	}
 	return "", "", false
@@ -239,6 +239,11 @@ func inflate(raw []byte) ([]byte, string, bool) {
 	return out, "deflate", ok
 }
 
+// unmarked is s without a byte order mark and the NULs that end a C string.
+func unmarked(s string) string {
+	return strings.TrimRight(strings.TrimPrefix(s, "\ufeff"), "\x00")
+}
+
 // isText reports that nearly all of s can be printed, in any script.
 func isText(s string) bool {
 	n, ok := 0, 0
@@ -248,7 +253,7 @@ func isText(s string) bool {
 			ok++
 		}
 	}
-	return ok*10 >= n*9
+	return n > 0 && ok*10 >= n*9
 }
 
 func looksUTF16(b []byte) bool {
@@ -306,8 +311,9 @@ func byteArray(text string) (string, string, bool) {
 		}
 		raw = append(raw, byte(n)^byte(key)) //nolint:gosec // n and key are checked to be at most 255
 	}
-	if len(raw) < 4 || !printable(raw, 0.9) {
+	s := unmarked(string(raw))
+	if len(raw) < 4 || !printable([]byte(s), 0.9) {
 		return "", "", false
 	}
-	return string(raw), detail, true
+	return s, detail, true
 }

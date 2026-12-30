@@ -6,8 +6,10 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func TestByteArrayDeclines(t *testing.T) {
@@ -107,4 +109,55 @@ func deflated(t *testing.T, b []byte) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
+}
+
+// numbers writes s as a list of numbers, each xored with key.
+func numbers(s string, key byte) string {
+	out := make([]string, len(s))
+	for i := range len(s) {
+		out[i] = strconv.Itoa(int(s[i] ^ key))
+	}
+	return strings.Join(out, ",")
+}
+
+func utf16Base64(s string) string {
+	var b []byte
+	for _, u := range utf16.Encode([]rune(s)) {
+		b = append(b, byte(u), byte(u>>8))
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func TestTextWithMarks(t *testing.T) {
+	lit := func(b64 string) string {
+		return "[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + b64 + "'))"
+	}
+	plain := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	for src, want := range map[string]string{
+		"foo $q " + lit(utf16Base64("\ufeffcls")):                          "cls",
+		"foo $q " + lit(utf16Base64("dir\x00")):                            "dir",
+		"foo $q " + lit(utf16Base64("cmd.exe\x00")):                        "cmd.exe",
+		"foo $q " + lit(utf16Base64("a.example.com\x00\x00")):              "a.example.com",
+		"foo $q " + lit(plain("\ufeffcls")):                                "cls",
+		"foo $q " + lit(plain("dir\x00\x00")):                              "dir",
+		"foo $q " + lit(plain("http://a.example.com/x\x00")):               "http://a.example.com/x",
+		"foo -enc " + utf16Base64("\ufeffcls;dir"):                         "cls;dir",
+		"foo -enc " + utf16Base64("cmd.exe\x00"):                           "cmd.exe",
+		"try{foo ((" + numbers("dir c:\x00", 0) + ")|%{[char]$_})}catch{}": "dir c:",
+	} {
+		r := Run(src, Options{})
+		if last(r) != want {
+			t.Errorf("Run(%q)\n%s\nwant %q", src, layersOf(r), want)
+		}
+		for _, i := range r.IOCs {
+			if strings.ContainsAny(i.Value, "\x00\ufeff") {
+				t.Errorf("Run(%q): indicator %q", src, i.Value)
+			}
+		}
+	}
+	for _, src := range []string{"foo $q " + lit(utf16Base64("\x00\x00\x00")), "foo -enc " + utf16Base64("\ufeff\x00\x00\x00")} {
+		if r := Run(src, Options{}); len(r.Layers) != 0 {
+			t.Errorf("Run(%q): %s", src, layersOf(r))
+		}
+	}
 }
