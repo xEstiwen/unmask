@@ -26,7 +26,7 @@ func main() {
 
 // table renders one row per technique, sorted by id: the id, the
 // Invoke-Obfuscation menu path that made the samples, how many samples unmask
-// decoded, and that as a percentage.
+// decoded, and that as a percentage. The last row is all of them together.
 func table(data map[string][]bench.Sample) string {
 	ids := make([]string, 0, len(data))
 	for id := range data {
@@ -36,6 +36,7 @@ func table(data map[string][]bench.Sample) string {
 
 	var b strings.Builder
 	b.WriteString("| Technique | Invoke-Obfuscation | Decoded | Rate |\n|---|---|---|---|\n")
+	allPassed, all := 0, 0
 	for _, id := range ids {
 		samples := data[id]
 		var menu string
@@ -44,7 +45,10 @@ func table(data map[string][]bench.Sample) string {
 		}
 		passed, total := bench.Score(samples)
 		fmt.Fprintf(&b, "| %s | %s | %d/%d | %s |\n", id, menu, passed, total, percent(passed, total))
+		allPassed += passed
+		all += total
 	}
+	fmt.Fprintf(&b, "| **Total** | | %d/%d | %s |\n", allPassed, all, percent(allPassed, all))
 	return b.String()
 }
 

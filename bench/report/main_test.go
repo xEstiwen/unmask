@@ -25,7 +25,8 @@ func TestTable(t *testing.T) {
 		"|---|---|---|---|\n" +
 		"| compress-1 | `Compress\\1` | 1/1 | 100% |\n" +
 		"| string-1 |  | 0/0 | 0% |\n" +
-		"| token-all | `Token\\All\\1` | 1/3 | 33% |\n"
+		"| token-all | `Token\\All\\1` | 1/3 | 33% |\n" +
+		"| **Total** | | 2/4 | 50% |\n"
 	if got := table(data); got != want {
 		t.Errorf("table:\n%s\nwant:\n%s", got, want)
 	}
