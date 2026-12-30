@@ -10,7 +10,7 @@ import (
 	"github.com/xEstiwen/unmask/bench"
 )
 
-// The fuzzing build is some ten times slower than a normal one, and its
+// The fuzzing build is some five times slower than a normal one, and its
 // workers share the machine. With the default limits, sixteen bytes that make
 // a megabyte of code take seconds there without anything being wrong, so
 // FuzzRun has lower ones. TestRunHostile is the test for large scripts.
@@ -24,7 +24,7 @@ const (
 )
 
 // FuzzRun: whatever the input, Run returns soon, and its layers keep to the
-// limits and are all different. A limit of 0 stands for the highest one.
+// limits and are all different. 0 stands for fuzzDepth and fuzzOutput.
 func FuzzRun(f *testing.F) {
 	for _, s := range benchSamples(f) {
 		f.Add(s, uint8(0), uint16(0))
