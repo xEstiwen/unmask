@@ -307,7 +307,9 @@ func (p *parser) skipOne() {
 }
 
 // atStmtEnd reports whether a statement may end here.
-func (p *parser) atStmtEnd() bool { return !p.more() || p.atNewline() || p.at(";") }
+func (p *parser) atStmtEnd() bool {
+	return !p.more() || p.atNewline() && !p.toks[p.i].Joined || p.at(";")
+}
 
 // skipStmt consumes tokens up to the end of the statement.
 func (p *parser) skipStmt() {
@@ -451,10 +453,23 @@ func (p *parser) keywordStatement() Node {
 	switch kw {
 	case "return", "throw", "exit", "break", "continue", "using":
 		p.skipStmt() // they take the rest of the statement
+	case "elseif", "else", "catch", "finally", "until":
+		p.skipStmt() // a command: the real ones are part of the statement they continue
+	case "begin", "process", "end", "clean", "dynamicparam":
+		if p.punctAt(p.nextSig(p.i), "{") {
+			p.skipCompound(kw)
+		} else {
+			p.skipStmt() // a command
+		}
+	case "function", "filter", "workflow", "class", "enum":
+		p.skipNewlines() // the name may be on the next line
+		p.skipCompound(kw)
 	case "param":
 		if j := p.nextSig(p.i); p.punctAt(j, "(") {
 			p.i = j
 			p.skipOne()
+		} else {
+			p.skipStmt() // a command of that name
 		}
 	default:
 		p.skipCompound(kw)
@@ -467,6 +482,8 @@ func (p *parser) skipCompound(kw string) {
 	for p.more() {
 		if needBlock {
 			switch {
+			case p.atNewline() && p.toks[p.i].Joined:
+				p.i++
 			case p.atNewline():
 				// A block or condition may start on the next line.
 				j := p.nextSig(p.i)
@@ -644,6 +661,9 @@ func (p *parser) arg() Node {
 	t := p.toks[p.i]
 	switch {
 	case t.Kind == Param:
+		if prev := p.toks[p.i-1]; prev.Kind == Param && strings.HasSuffix(prev.Text, ":") {
+			return nil // -a:-b passes the text -b to -a
+		}
 		p.i++
 		return &ParamArg{Extent{t.Pos, t.End}, t.Value}
 	case isRedirect(t):
@@ -731,8 +751,8 @@ func (p *parser) mergeable() bool {
 func (p *parser) redirect(start int) Node {
 	t := p.toks[p.i]
 	p.i++
-	if !isMerge(t) && !p.atArgsEnd() && !isRedirect(p.toks[p.i]) && p.toks[p.i].Kind != Param {
-		if p.argValue() == nil {
+	if !isMerge(t) && !p.atArgsEnd() && !isRedirect(p.toks[p.i]) {
+		if p.argValue() == nil { // also for > -a, a file of that name
 			return nil
 		}
 	}
@@ -1100,8 +1120,8 @@ func (p *parser) expandString(t Token) Node {
 
 // expansion parses one $name, ${…} or $(…) of an expandable string from
 // its source text, with spans in the original source. In a "…" string
-// (doubled) PowerShell reads each pair of double quotes in it as one before
-// it parses the code.
+// (doubled) PowerShell takes the escapes of double quotes out of the code
+// before it parses it.
 func (p *parser) expansion(part Part, doubled bool) Node {
 	e := Extent{p.src.of(part.Pos), p.src.of(part.End)}
 	lit := part.Lit
@@ -1117,7 +1137,7 @@ func (p *parser) expansion(part Part, doubled bool) Node {
 				at[k] = k
 			}
 			if doubled {
-				code, at = singleQuotes(code)
+				code, at = unescapeQuotes(code)
 			}
 			for k := range at {
 				at[k] = p.src.of(part.Pos + 2 + at[k])
@@ -1154,24 +1174,32 @@ func (o offsets) of(k int) int {
 	return o.off + k
 }
 
-// singleQuotes makes each pair of double quotes in code one. at maps the
-// offsets of the result to code, the quote to the start of its pair.
-func singleQuotes(code string) (out string, at []int) {
+// unescapeQuotes returns code as PowerShell parses it when it stands in a
+// "…" string: each pair of double quotes is one, and a backtick right before
+// a double quote is dropped. at maps the offsets of the result to code, a
+// quote to the start of its pair or escape.
+func unescapeQuotes(code string) (out string, at []int) {
 	var b strings.Builder
 	at = make([]int, 0, len(code)+1)
 	for i := 0; i < len(code); {
-		q := doubleQuoteAt(code, i)
-		if q2 := doubleQuoteAt(code, i+q); q > 0 && q2 > 0 {
-			for k := i + q; k < i+q+q2; k++ {
-				b.WriteByte(code[k])
-				at = append(at, i)
-			}
-			i += q + q2
-			continue
+		size := 1
+		skip := doubleQuoteAt(code, i)
+		if code[i] == '`' {
+			skip = 1
 		}
-		b.WriteByte(code[i])
-		at = append(at, i)
-		i++
+		if q := doubleQuoteAt(code, i+skip); skip > 0 && q > 0 {
+			size = q
+		} else {
+			skip = 0
+		}
+		for k := i + skip; k < i+skip+size; k++ {
+			b.WriteByte(code[k])
+			at = append(at, i)
+			if skip == 0 {
+				at[len(at)-1] = k
+			}
+		}
+		i += skip + size
 	}
 	return b.String(), append(at, len(code))
 }
@@ -1204,6 +1232,9 @@ func parseNumber(text string) (int64, bool) {
 			base = 2
 		}
 		u, ok := parseUint(digits, base)
+		if digits == "" && base == 16 {
+			ok = true // 0x is 0
+		}
 		if !ok {
 			return 0, false
 		}

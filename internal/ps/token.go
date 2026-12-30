@@ -4,6 +4,7 @@ package ps
 import (
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -49,6 +50,7 @@ type Token struct {
 	Value    string
 	Pos, End int
 	Parts    []Part // ExpandString only: its literal text and expansions, in order
+	Joined   bool   // Newline only: the statement before it goes on after it
 }
 
 // Part is one piece of an expandable string. A run of literal text is one
@@ -94,12 +96,15 @@ func tokenize(src string, inner bool) []Token {
 type mode uint8
 
 const (
-	modeStart mode = iota // start of a statement or pipeline element
-	modeExpr              // inside an expression: -x is an operator
-	modeArgs              // a command's arguments: -x is a parameter
-	modeLabel             // after break or continue: a label, or a new statement
-	modeValue             // inside a label that is a value: it ends the statement
-	modeName              // after data: its name, or its parameters
+	modeStart  mode = iota // start of a statement or pipeline element
+	modeExpr               // inside an expression: -x is an operator
+	modeArgs               // a command's arguments: -x is a parameter
+	modeCall               // after & or .: what to call, then arguments
+	modeCalled             // after a quoted "--%" to call: its members, then verbatim text
+	modeQuoted             // after a quoted "--%" argument: verbatim text may follow a parameter
+	modeLabel              // after break or continue: a label, or a new statement
+	modeValue              // after a label that is a value: its members, then a new statement
+	modeName               // after data: its name, or its parameters
 )
 
 // frameKind is what an open bracket holds.
@@ -135,6 +140,7 @@ type frame struct {
 	value  bool  // the group is a value: a "." or "[" right after it applies to it
 	member bool  // the group is a member name: a "(" right after it is a call
 	list   bool  // the [ ] is a list of type arguments, as in [a[b,c]]
+	args   bool  // the ( ) holds arguments: a comma in it starts another expression
 	stmt   group // the statement block it is, if any
 
 	// What a keyword before them makes of the next "(" and "{" in this
@@ -143,6 +149,18 @@ type frame struct {
 	paren, block group
 	begun        bool // neither param( ) nor begin { } can come any more
 	params       bool // a param( ) was seen
+
+	// The expression the frame is in.
+	ternary int  // how many "?" still lack their ":"
+	broken  bool // a line ended while one did: only a ":" goes on with the expression
+	chained bool // it has got past an operator, a cast or a comma
+	signed  bool // it is a label with an operator or a type before it
+}
+
+// start sets the mode a statement or pipeline element begins in.
+func (f *frame) start(m mode) {
+	f.mode = m
+	f.ternary, f.broken, f.chained, f.signed = 0, false, false, false
 }
 
 // group is the bracket a keyword expects.
@@ -182,6 +200,7 @@ type scanner struct {
 	redir  bool  // it is a redirection: its target follows, as an argument
 	leads  bool  // that redirection starts a command
 	header bool  // it is a keyword
+	prefix bool  // it is an operator that a value must follow
 	closed group // the statement block it closed, if any
 }
 
@@ -205,11 +224,16 @@ func (s *scanner) emitParts(k Kind, end int, value string, parts []Part) {
 	default:
 		s.gap, s.member, s.redir, s.header, s.called = false, false, false, false, false
 		s.closed = groupNone
+		s.prefix = k == Operator && !(s.value && (value == "--" || s.src[s.pos:end] == "++"))
 		s.value = k == Variable || k == StringLit || k == ExpandString || k == Number || k == Type
 		s.typed = k == Type
+		if k == Operator || k == Type {
+			s.top().chained = true
+		}
 	}
 	text := s.src[s.pos:end]
-	if k != Opaque && !utf8.ValidString(text) {
+	value = joinSurrogates(value)
+	if k != Opaque && !(utf8.ValidString(text) && utf8.ValidString(value)) {
 		k = Opaque
 	}
 	if k == Opaque || (value == "" && !hasValue(k)) {
@@ -242,7 +266,7 @@ func (s *scanner) top() *frame { return &s.stack[len(s.stack)-1] }
 // statement an expression.
 func (s *scanner) operand() {
 	if f := s.top(); f.mode == modeStart {
-		f.mode = modeExpr
+		f.start(modeExpr)
 	}
 }
 
@@ -289,7 +313,9 @@ func (s *scanner) close(c byte) {
 		if f.closer == c {
 			s.emit(Punct, s.pos+1, "")
 			s.value, s.called, s.closed = f.value, f.member, f.stmt
-			s.typed = f.kind == frameType
+			if s.typed = f.kind == frameType; s.typed {
+				s.top().chained = true
+			}
 			return
 		}
 	}
@@ -301,9 +327,9 @@ func (s *scanner) openParen() {
 	fr := frame{closer: ')', kind: framePipe, value: true, member: s.member}
 	switch {
 	case s.called:
-		fr.kind = frameExpr
+		fr.kind, fr.args = frameExpr, true
 	case f.kind == frameType: // an attribute, which is no value
-		fr.kind, fr.value, f.value = frameExpr, false, false
+		fr.kind, fr.args, fr.value, f.value = frameExpr, true, false, false
 	case f.paren != groupNone:
 		fr.value = false
 		switch f.paren {
@@ -314,7 +340,7 @@ func (s *scanner) openParen() {
 		}
 		f.paren, f.mode = groupNone, modeStart
 	case f.kind == frameClass && s.prevSig.Kind == Word: // a method, or : base(…)
-		fr.kind, fr.value = frameExpr, false
+		fr.kind, fr.args, fr.value = frameExpr, true, false
 		f.block = groupBody
 	default:
 		s.operand()
@@ -365,7 +391,26 @@ func (s *scanner) openIndex() {
 // end, and starts the next one.
 func (s *scanner) next(end int, m mode) {
 	s.emit(Punct, end, "")
-	s.top().mode = m
+	s.top().start(m)
+}
+
+// postfix reports whether the text at i goes on with the value before it,
+// in the arguments of a command.
+func (s *scanner) postfix(i int) bool {
+	src := s.src
+	switch {
+	case s.member:
+		return true
+	case !s.afterOperand():
+		return false
+	case src[i] == '(' || src[i] == '{':
+		return s.called
+	case src[i] == '[' || strings.HasPrefix(src[i:], "?.") || strings.HasPrefix(src[i:], "?["):
+		return true
+	case src[i] == '.':
+		return !blankAt(src, i+1) && src[i+1] != '.'
+	}
+	return strings.HasPrefix(src[i:], "::") && !blankAt(src, i+2)
 }
 
 func (s *scanner) step() {
@@ -373,6 +418,12 @@ func (s *scanner) step() {
 	c := src[i]
 	r, _ := utf8.DecodeRuneInString(src[i:])
 
+	if f := s.top(); f.mode == modeCalled && newlineLen(src, i) == 0 && !s.postfix(i) && (s.gap || !strings.HasPrefix(src[i:], "<#")) {
+		f.mode = modeArgs
+		if s.scanVerbatim(); s.pos > i {
+			return
+		}
+	}
 	switch {
 	case isSpace(r) || c == '`' && blankAfter(src, i+1):
 		s.scanSpace()
@@ -407,44 +458,138 @@ func (s *scanner) step() {
 		return
 	}
 
-	switch f := s.top(); f.mode {
+	f := s.top()
+	if f.broken {
+		if f.broken = false; c != ':' {
+			f.start(f.kind.base())
+		} else {
+			for k := len(s.toks) - 1; s.toks[k].Kind == Newline || s.toks[k].Kind == Space || s.toks[k].Kind == Comment; k-- {
+				s.toks[k].Joined = s.toks[k].Kind == Newline
+			}
+		}
+	}
+	switch f.mode {
 	case modeName:
 		f.mode = modeArgs
 		if isLetter(r) || r == '_' {
 			s.emitName(identEnd(src, i))
 			return
 		}
+	case modeCall:
+		f.mode = modeArgs
+		if s.scanToken(i, r); s.quotedVerbatim() {
+			f.mode = modeCalled
+		}
+		return
+	case modeArgs:
+		whole := !s.member && s.argument()
+		if s.scanToken(i, r); whole && s.quotedVerbatim() {
+			f.mode = modeQuoted
+		}
+		return
+	case modeQuoted:
+		// a '--%' -b takes the text after -b as it is; a '--%' b does not.
+		if s.prefix || s.postfix(i) {
+			break
+		}
+		f.mode = modeArgs
+		if s.scanToken(i, r); s.prev.Kind == Param {
+			s.toks[len(s.toks)-1].Kind = Opaque // no parameter then, but text
+			s.scanVerbatim()
+		}
+		return
 	case modeLabel:
-		f.mode = modeStart
-		if isLetter(r) || r == '_' {
+		switch op := labelOp(src, i); {
+		case !f.signed && (isLetter(r) || r == '_'):
+			f.start(modeStart)
 			s.emitName(identEnd(src, i))
 			return
-		}
-		s.scanValue(i, r)
-		return
-	case modeValue:
-		if s.member || s.afterOperand() && (c == '.' || c == '[' || c == ':' || c == '?' || c == '(' && s.called) {
-			f.mode = modeExpr
-			s.scanValue(i, r)
+		case op > 0:
+			f.signed = true
+			s.emit(Operator, op, "")
 			return
+		case c == '[' && (s.typed || endsWord(src, i+1)):
+			f.signed = true // a type, maybe to cast the value after it
+		case s.typed && c != '[' && s.postfix(i), s.labelValue(i):
+			f.mode = modeValue
+		default:
+			f.start(modeStart)
 		}
-		f.mode = modeStart
+	case modeValue:
+		switch {
+		case s.member && labelOp(src, i) > 0:
+			f.mode, f.signed = modeLabel, true
+			s.emit(Operator, labelOp(src, i), "")
+			return
+		case !s.postfix(i):
+			f.start(modeStart)
+			if op := labelOp(src, i); op > i+1 && dashAt(src, i) != op-i { // $a.b++
+				s.emit(Operator, op, "")
+				return
+			}
+		}
 	}
 	s.scanToken(i, r)
 }
 
-// scanValue scans a token of a break's label that is no plain name. The
-// label is a single value, and what follows it is a new statement: the b of
-// break 'a' b is a command.
-func (s *scanner) scanValue(i int, r rune) {
-	depth := len(s.stack)
-	s.scanToken(i, r)
-	if len(s.stack) < depth {
-		return
+// PowerShell reads the label of a break or continue as an argument of a
+// command, not as an expression: a name, or one value with its members and
+// the operators and [ type ]s that stand alone beside it. What follows is a
+// new statement: the b#c of break 'a'b#c is a command, and so is the *2 of
+// break $a.b*2. If no such value is there, as in break 1*2, there is no
+// label, and the new statement starts right away.
+
+// labelOp returns the end of an operator that stands alone at i, or 0. A
+// member name can start with one too.
+func labelOp(src string, i int) int {
+	j := i
+	if d := dashAt(src, i); d > 0 {
+		j += d
+		j += dashAt(src, j)
+	} else if strings.HasPrefix(src[i:], "++") {
+		j += 2
+	} else if src[i] == '+' || src[i] == '!' {
+		j++
 	}
-	if f := &s.stack[depth-1]; f.mode == modeExpr && s.prevSig.Kind != Operator && s.prevSig.Text != "," {
-		f.mode = modeValue
+	if j == i || !endsWord(src, j) {
+		return 0
 	}
+	return j
+}
+
+// labelValue reports whether a label's value starts at i.
+func (s *scanner) labelValue(i int) bool {
+	src := s.src
+	switch src[i] {
+	case '(', '{':
+		return true
+	case '$', '@':
+		if i+1 < len(src) && (src[i+1] == '(' || src[i] == '@' && src[i+1] == '{') {
+			return true
+		}
+	}
+	if src[i] == '@' {
+		q := singleQuoteAt(src, i+1) + doubleQuoteAt(src, i+1)
+		return q > 0 && hereStart(src, i+1+q) > 0
+	}
+	if singleQuoteAt(src, i) > 0 || doubleQuoteAt(src, i) > 0 {
+		return true
+	}
+	if end, _, ok := scanVariable(src, i); src[i] == '$' {
+		return end > 0 && (!ok || s.argEnds(i, end))
+	}
+	if s.top().signed {
+		if d := dashAt(src, i); d > 0 {
+			i += d
+		} else if src[i] == '+' {
+			i++
+		}
+	}
+	if i >= len(src) || !isASCIIDigit(src[i]) && src[i] != '.' {
+		return false
+	}
+	end := scanNumber(src, i)
+	return end > 0 && endsWord(src, end)
 }
 
 // scanToken scans a token that is neither trivia nor a label.
@@ -468,6 +613,7 @@ func (s *scanner) scanToken(i int, r rune) {
 	case ',':
 		s.operand()
 		s.emit(Punct, i+1, "")
+		f.chained = !f.args
 		return
 	case ';':
 		f.paren, f.block, f.begun = groupNone, groupNone, true
@@ -486,7 +632,7 @@ func (s *scanner) scanToken(i int, r rune) {
 			s.next(i+2, modeStart)
 		case f.mode == modeStart: // call operator: a command name follows
 			f.begun = true
-			s.next(i+1, modeArgs)
+			s.next(i+1, modeCall)
 		default: // background operator
 			s.next(i+1, modeStart)
 		}
@@ -517,7 +663,7 @@ func (s *scanner) scanToken(i int, r rune) {
 	}
 
 	switch {
-	case s.redir || f.mode == modeArgs:
+	case s.redir || f.mode == modeArgs || f.mode == modeCalled || f.mode == modeQuoted || f.mode == modeValue:
 		s.scanArg(i, r)
 	case f.mode == modeExpr:
 		s.scanExpr(i, r)
@@ -534,7 +680,8 @@ func (s *scanner) named(scan func()) {
 	s.called = member
 }
 
-// scanNewline ends a statement, unless what precedes it is unfinished.
+// scanNewline ends a statement, unless what precedes it is unfinished. A
+// ternary may be, and the next token tells.
 func (s *scanner) scanNewline() {
 	j := s.pos
 	for j < len(s.src) && (s.src[j] == '\r' || s.src[j] == '\n') {
@@ -544,14 +691,20 @@ func (s *scanner) scanNewline() {
 	unfinished := s.header || s.member
 	switch p := s.prevSig; p.Kind {
 	case Punct:
-		unfinished = unfinished || p.Text == "," || p.Text == "|" || p.Text == "||" || p.Text == "&&"
+		unfinished = unfinished || p.Text == "," || p.Text == "|" || p.Text == "||" || p.Text == "&&" || p.Text == ":" && f.chained
 	case Operator:
-		unfinished = unfinished || p.Text != "++" && p.Value != "--"
+		unfinished = unfinished || s.prefix
 	}
+	joined := unfinished && !s.header
 	s.emit(Newline, j, "")
+	s.toks[len(s.toks)-1].Joined = joined
 	s.redir, s.header = false, false
-	if !unfinished {
-		f.mode = f.kind.base()
+	switch {
+	case unfinished:
+	case f.ternary > 0 && f.mode == modeExpr:
+		f.broken = true
+	default:
+		f.start(f.kind.base())
 	}
 }
 
@@ -631,7 +784,7 @@ func (s *scanner) scanStart(i int, r rune) {
 		s.close(c)
 	case '.':
 		if next == '$' || next == '\'' || next == '"' || endsWord(src, i+1) {
-			s.next(i+1, modeArgs) // dot-source operator: a command name follows
+			s.next(i+1, modeCall) // dot-source operator: a command name follows
 			return
 		}
 		s.command(i)
@@ -784,6 +937,12 @@ func (s *scanner) scanArg(i int, r rune) {
 		s.emitName(identEnd(src, i))
 		s.value, s.called = true, true
 		return
+	case s.member && labelOp(src, i) > 0: // $a.- 'b'
+		if f := s.top(); f.mode == modeCalled {
+			f.mode = modeQuoted
+		}
+		s.emit(Operator, labelOp(src, i), "")
+		return
 	case c >= '1' && c <= '6' && next == '>': // 2>&1, 2>file
 		s.emit(Number, i+1, "")
 		return
@@ -902,7 +1061,7 @@ func (s *scanner) scanExpr(i int, r rune) {
 		s.emit(Opaque, i+1, "")
 		return
 	case s.member && (isLetter(r) || r == '_' || c == '`'):
-		end, v := s.identWord(i)
+		end, v := identWord(src, i)
 		s.emit(Word, end, v)
 		s.value, s.called = true, true
 		return
@@ -915,7 +1074,7 @@ func (s *scanner) scanExpr(i int, r rune) {
 		return
 	case c != '.' || !s.afterOperand():
 		end := s.numberAt(i)
-		if end == 0 && s.inTernary() {
+		if end == 0 && f.chained { // the first number of an expression runs on through "?" and ":"
 			if end = scanNumber(src, i); end < 0 || end >= len(src) || src[end] != '?' && src[end] != ':' {
 				end = 0
 			}
@@ -957,6 +1116,7 @@ func (s *scanner) scanExpr(i int, r rune) {
 	case ':':
 		if next != ':' {
 			s.emit(Punct, i+1, "")
+			f.ternary, f.chained = max(f.ternary-1, 0), true
 			return
 		}
 		member := s.afterOperand()
@@ -968,7 +1128,7 @@ func (s *scanner) scanExpr(i int, r rune) {
 			return
 		}
 		attributed := s.typed
-		end, v := s.identWord(i)
+		end, v := identWord(src, i)
 		s.emit(Word, end, v)
 		s.value = true
 		switch {
@@ -979,18 +1139,6 @@ func (s *scanner) scanExpr(i int, r rune) {
 			s.value = false
 		}
 	}
-}
-
-// inTernary reports whether "?" and ":" end a number here. They do anywhere
-// but at the start of an expression, where 1?2:3 is a word.
-func (s *scanner) inTernary() bool {
-	switch p := s.prevSig; p.Kind {
-	case Operator:
-		return !isAssignOp(p)
-	case Punct:
-		return s.typed || p.Text == ":" || p.Text == "," && s.top().kind != frameExpr
-	}
-	return s.typed
 }
 
 // opaqueWord makes a word PowerShell has no use for in an expression one
@@ -1130,7 +1278,7 @@ func (s *scanner) scanSymbolOperator(i int) {
 	case c == '?' && next == '.' && s.afterOperand():
 		s.emit(Operator, i+2, "")
 		s.member = true
-	case c == '?' && next == '[' && s.afterOperand():
+	case c == '?' && next == '[' && s.afterOperand() && !s.typed: // no index follows a type
 		s.push(i+2, frame{closer: ']', kind: frameExpr, value: true})
 	case c == '?' && next == '?', c == '+' && next == '+':
 		s.emit(Operator, i+2, "")
@@ -1142,6 +1290,9 @@ func (s *scanner) scanSymbolOperator(i int) {
 		s.assigned()
 	default:
 		s.emit(Operator, i+1, "")
+		if c == '?' {
+			s.top().ternary++
+		}
 	}
 }
 
@@ -1150,8 +1301,9 @@ func (s *scanner) scanSymbolOperator(i int) {
 func (s *scanner) assigned() {
 	switch f := s.top(); f.kind {
 	case frameExpr, frameType, frameClass:
+		f.start(f.mode)
 	default:
-		f.mode = modeStart
+		f.start(modeStart)
 	}
 }
 
@@ -1244,8 +1396,8 @@ func scanNumber(src string, i int) int {
 		return k - j
 	}
 	switch {
-	case len(src)-j > 2 && src[j] == '0' && (src[j+1]|0x20) == 'x' && isHexDigit(src[j+2]):
-		j += 2
+	case len(src)-j >= 2 && src[j] == '0' && (src[j+1]|0x20) == 'x':
+		j += 2 // 0x alone is a number too: 0
 		j += digits(isHexDigit)
 	case len(src)-j > 2 && src[j] == '0' && (src[j+1]|0x20) == 'b' && (src[j+2] == '0' || src[j+2] == '1'):
 		j += 2
@@ -1328,6 +1480,9 @@ func (s *scanner) emitVariable(end int, name string, ok bool) {
 		k = Opaque
 	}
 	member := s.member
+	if name = joinSurrogates(name); !utf8.ValidString(name) {
+		k = Opaque // before ToLower, which would make it valid
+	}
 	s.emit(k, end, strings.ToLower(name))
 	s.called = member
 }
@@ -1534,7 +1689,7 @@ func (p *partList) expr(text string, pos, end int) {
 
 func (p *partList) flush() {
 	if p.open && len(p.lit) > 0 {
-		p.parts = append(p.parts, Part{Lit: string(p.lit), Pos: p.pos, End: p.end})
+		p.parts = append(p.parts, Part{Lit: joinSurrogates(string(p.lit)), Pos: p.pos, End: p.end})
 	}
 	p.lit, p.open = p.lit[:0], false
 }
@@ -1592,7 +1747,7 @@ func decodeEscape(b *strings.Builder, src string, i int) int {
 		b.WriteByte('\v')
 	case 'u':
 		if r, end := unicodeEscape(src, i+2); end > 0 {
-			b.WriteRune(r)
+			writeUnit(b, r)
 			return end
 		}
 		b.WriteByte('u')
@@ -1602,6 +1757,47 @@ func decodeEscape(b *strings.Builder, src string, i int) int {
 		return i + 1 + size
 	}
 	return i + 2
+}
+
+// writeUnit appends r, which may be half of a surrogate pair. Such a half
+// takes the three bytes UTF-8 would give it if it allowed any.
+func writeUnit(b *strings.Builder, r rune) {
+	if r >= 0xd800 && r <= 0xdfff {
+		b.Write([]byte{0xe0 | byte(r>>12), 0x80 | byte(r>>6)&0x3f, 0x80 | byte(r)&0x3f})
+		return
+	}
+	b.WriteRune(r)
+}
+
+// joinSurrogates makes each surrogate pair writeUnit left in v the character
+// it stands for. A half with no counterpart, which a Go string cannot hold,
+// stays and makes v invalid UTF-8.
+func joinSurrogates(v string) string {
+	unit := func(i int, half byte) (rune, bool) {
+		if i+3 > len(v) || v[i] != 0xed || v[i+1]&0xf0 != half {
+			return 0, false
+		}
+		return 0xd000 | rune(v[i+1]&0x3f)<<6 | rune(v[i+2]&0x3f), true
+	}
+	var b strings.Builder
+	from := 0
+	for i := strings.IndexByte(v, 0xed); i >= 0 && i < len(v); i++ {
+		high, ok := unit(i, 0xa0)
+		if !ok {
+			continue
+		}
+		if low, ok := unit(i+3, 0xb0); ok {
+			b.WriteString(v[from:i])
+			b.WriteRune(utf16.DecodeRune(high, low))
+			from = i + 6
+			i += 5
+		}
+	}
+	if from == 0 {
+		return v
+	}
+	b.WriteString(v[from:])
+	return b.String()
 }
 
 // unicodeEscape parses "{XXXX}" (1-6 hex digits) at i.
@@ -1615,7 +1811,7 @@ func unicodeEscape(src string, i int) (rune, int) {
 		r = r<<4 | rune(hexVal(src[j]))
 		j++
 	}
-	if j == i+1 || j >= len(src) || src[j] != '}' || r > unicode.MaxRune || (r >= 0xd800 && r <= 0xdfff) {
+	if j == i+1 || j >= len(src) || src[j] != '}' || r > unicode.MaxRune {
 		return 0, -1
 	}
 	return r, j + 1
@@ -1727,13 +1923,24 @@ func (s *scanner) word(i int) bareWord {
 	if !w.exact || member {
 		k = Opaque
 	}
-	p := s.prevSig
-	verbatim := w.exact && w.value == "--%" && (!s.redir || s.leads) && p.Text != "," && !(p.Kind == Param && strings.HasSuffix(p.Text, ":"))
+	verbatim := w.exact && w.value == "--%" && s.argument()
 	s.emit(k, w.end, w.value)
 	if verbatim {
 		s.scanVerbatim()
 	}
 	return w
+}
+
+// argument reports whether the next token starts an argument of its own, and
+// not a redirection's target, the value of a -Name: or more of a list.
+func (s *scanner) argument() bool {
+	p := s.prevSig
+	return (!s.redir || s.leads) && p.Text != "," && !(p.Kind == Param && strings.HasSuffix(p.Text, ":"))
+}
+
+// quotedVerbatim reports whether the last token is a string that reads --%.
+func (s *scanner) quotedVerbatim() bool {
+	return (s.prev.Kind == StringLit || s.prev.Kind == ExpandString) && s.prev.Value == "--%"
 }
 
 // scanWord reads a command name or bare argument. It runs to whitespace or
@@ -1845,12 +2052,11 @@ func skipTrivia(src string, i int) int {
 
 // identWord scans a member name or other bareword in an expression: letters,
 // digits, "_" and backtick escapes.
-func (s *scanner) identWord(i int) (int, string) {
-	src := s.src
+func identWord(src string, i int) (int, string) {
 	var b strings.Builder
 	for i < len(src) {
 		if src[i] == '`' {
-			if i+1 >= len(src) || newlineLen(src, i+1) > 0 {
+			if i+1 >= len(src) || blankAt(src, i+1) {
 				break
 			}
 			_, size := utf8.DecodeRuneInString(src[i+1:])

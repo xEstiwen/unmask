@@ -1881,6 +1881,102 @@ func TestCommandWords(t *testing.T) {
 	)
 }
 
+// TestSurrogateEscapes: `u{D800} to `u{DFFF} are escapes like any other. A
+// high and a low one side by side are one character; a Go string cannot hold
+// half of one, so what contains it is Unknown.
+func TestSurrogateEscapes(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{"\"a`u{D83D}`u{DE00}\"", "a😀"},
+		{"\"`u{d83d}`u{de00}`u{D83D}`u{DE00}b\"", "😀😀b"},
+		{"@\"\n`u{D83D}`u{DE00}\n\"@", "😀"},
+		{"$x='a'; \"$x`u{D83D}`u{DE00}$x\"", "a😀a"},
+		{"\"`u{DBFF}`u{DFFF}\"", "\U0010FFFF"},
+		{"sv x a`u{D83D}`u{DE00}; $x", "a😀"},
+		{"sv x `u{D83D}\"`u{DE00}\"b; $x", "😀b"},
+		{"\"`u{D7FF}`u{E000}\"", "\uD7FF\uE000"},
+		{"\"퟿퀀\"", "퟿퀀"}, // next to the surrogates in UTF-8
+	})
+	checkExecUnknown(t,
+		"\"`u{D83D}\"",
+		"\"`u{DE00}`u{D83D}\"",
+		"\"`u{D83D}`u{D83D}`u{DE00}\"",
+		"\"😀`u{DE00}\"",
+		"\"`u{D83D}😀\"",
+		"$x='a'; \"`u{D83D}$x`u{DE00}\"",
+		"\"`u{D83D}\" + \"`u{DE00}\"",
+		"@\"\n`u{D83D}\n\"@",
+		"sv x a`u{D83D}; $x",
+		"sv x `u{D83D}'b'`u{DE00}; $x",
+		"${a`u{D83D}}='b'; ${a`u{D83D}}",
+		"${a`u{D83D}}='b'; ${a\ufffd}",
+	)
+}
+
+// TestQuoteEscapesInSubexpressions: in a "…" string PowerShell takes "" and
+// `" for one double quote inside $( ) as well, before it parses the code. In
+// a here-string it does not.
+func TestQuoteEscapesInSubexpressions(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{"\"$('say `\"hi`\"')\"", `say "hi"`},
+		{"\"$('`\"\"')\"", `""`},
+		{"\"$('a``\"b')\"", "a`\"b"},
+		{"\"$('a``\"\"b')\"", "a`\"\"b"},
+		{"\"$('a```\"b')\"", "a``\"b"},
+		{"\"$('a`\"`\"b')\"", `a""b`},
+		{"\"$('a\"\"`\"b')\"", `a""b`},
+		{"\"$(`\"a`\")\"", "a"},
+		{"\"$('a`\u201cb')\"", "a\u201cb"},
+		{"\"$('a`\u201c\u201db')\"", "a\u201c\u201db"},
+		{"\"$('a\u201e\"b')\"", `a"b`},
+		{"\"$('a`\u201fb')\"", "a`\u201fb"}, // no double quote to PowerShell
+		{"\"$('a`nb')\"", "a`nb"},
+		{"\"$(\"\"$('a``\"\"b')\"\")\"", `a""b`},
+		{"\"$(\"\"$('a```\"b')\"\")\"", "a`\"b"},
+		{"\u201c$('a`\u201eb')\u201d", "a\u201eb"},
+		{"@\"\n$('a`\"b')\n\"@", "a`\"b"},
+		{"@\"\n$('a\"\"b')\n\"@", `a""b`},
+		{"@\"\n$(\"$('a`\"b')\")\n\"@", `a"b`},
+	})
+}
+
+// TestBareHexPrefix: 0x with no digits is the number 0.
+func TestBareHexPrefix(t *testing.T) {
+	for _, src := range []string{"0x", "0xl", "0xkb", "0Xmb", "0xLKB", "sv x 0x; $x", "$x = 0xl; $x", "(1,2)[0x] - 1"} {
+		if v := execSrc(t, src); v.Kind != VInt || v.I != 0 {
+			t.Errorf("%q = %v %q %d, want Int 0", src, v.Kind, v.S, v.I)
+		}
+	}
+	checkExecStrs(t, []strCase{{"'a' + 0x", "a0"}, {"sv x 0b; $x", "0b"}, {"sv x 0x_; $x", "0x_"}, {"sv x 0x.b; $x", "0x.b"}})
+	checkExecUnknown(t, "0xu", "0xs", "0xn") // types the evaluator does not model
+}
+
+// TestStatementsEndWherePowerShellEndsThem: what is left of a statement the
+// parser does not model is no statement of its own.
+func TestStatementsEndWherePowerShellEndsThem(t *testing.T) {
+	for src, want := range map[string]int{
+		"$t ? 1 : 2 *\n3+4":        1,
+		"$t ? 1\n:'a'+'b'":         1,
+		"$t ? 1\n#k\n\n:\n'a'+'b'": 1,
+		"($t ? 1\n:2); 'a'":        2,
+		"$t ? 1 : 2\n'a'+'b'":      2,
+		"param 'a'+'b'":            1,
+		"else a{1}'a'+'b'":         1,
+		"function\nf{1}\n'a'":      2,
+		"break $a.b*2":             1,
+		"$a++\n'a'+'b'":            2,
+		"++\n$a":                   1,
+		"a &&\nb":                  1,
+	} {
+		if s := Parse(src); len(s.Stmts) != want {
+			t.Errorf("%q: %d statements, want %d", src, len(s.Stmts), want)
+		}
+	}
+	checkExecUnknown(t,
+		"$x='a'; sv x -Value:-Force b; $x", // -Force is the value, and b too many
+		"$x='a'; sv y 'c' > -Force; $x",
+	)
+}
+
 // TestHoistWordsInPayload: the words turn up by chance in base64. A large
 // payload in a string must not cost the script its folds.
 func TestHoistWordsInPayload(t *testing.T) {
