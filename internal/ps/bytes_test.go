@@ -171,3 +171,17 @@ func TestHexStrings(t *testing.T) {
 	checkExecStrs(t, []strCase{{`$n = 'q'; $x = 1,2 | ?{ $n = "$_"; $_ -eq 2 }; "$x$n"`, "22"}})
 	checkExecUnknown(t, `$n = 'q'; $x = 1,2 | ?{ $n = "$_"; $u }; $n`, `$n = 'q'; $x = 1,2 | ?{ foo }; $n`)
 }
+
+// What the evaluator does not work out is left to the decoders that look for
+// a literal: a known variable is written out for them.
+func TestFoldDecoderArgument(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`$b='YWI=';$x=foo ([Convert]::FromBase64String($b))`, `$b='YWI=';$x=foo ([Convert]::FromBase64String('YWI='))`},
+		{`$b='YWI=';$x=[Convert]::FromBase64String("$b")`, `$b='YWI=';$x=[Convert]::FromBase64String('YWI=')`},
+		{`$b='YW';$x=[System.Convert]::FromBase64String( $b+'I=' ).Length`, `$b='YW';$x=[System.Convert]::FromBase64String( 'YWI=' ).Length`},
+		{`$b='it''s';$x=[Convert]::FromBase64String($b)`, `$b='it''s';$x=[Convert]::FromBase64String('it''s')`},
+	})
+	checkUnfolded(t, `$x=[Convert]::FromBase64String($b)`, `$x=[Convert]::FromBase64String('YWI=')`, `foo;$x=[Convert]::FromBase64String($b)`,
+		`$b='YWI=';foo;$x=[Convert]::FromBase64String($b)`, `$b='YWI=';if(1){$x=[Convert]::FromBase64String($b)}`, `$b='YWI=';$x=[Foo]::FromBase64String($b)`,
+		`$b='YWI=';$x=$c.FromBase64String($b)`, `$b='YWI=';$x=[Convert]::FromBase64String($b,1)`, `$b=1;$x=[Convert]::FromBase64String($b)`)
+}

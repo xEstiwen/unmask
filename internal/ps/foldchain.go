@@ -96,7 +96,9 @@ func (w *folder) member(m *Member) {
 		return
 	}
 	start := w.clean
-	w.nodes(m.Args, inExpr)
+	if !w.writeOut(m) {
+		w.nodes(m.Args, inExpr)
+	}
 	if w.isMethodInvoke(m) {
 		_, pos := m.X.Span()
 		_, end := m.Name.Span()
@@ -118,6 +120,25 @@ func (w *folder) member(m *Member) {
 	default:
 		w.clean = false
 	}
+}
+
+// writeOut writes the known string that is given to FromBase64String in its
+// place, also where that is only a variable: what the call is part of has no
+// known value, but a decoder that looks for a literal may still make sense of
+// it.
+func (w *folder) writeOut(m *Member) bool {
+	if name, ok := w.literalName(m.Name); !ok || !m.Static || len(m.Args) != 1 || !strings.EqualFold(name, "frombase64string") {
+		return false
+	}
+	if s, ok := unparen(m.Args[0]).(*Str); ok && !s.Expand || w.eval(m.X).S != "convert" {
+		return false
+	}
+	v := w.eval(m.Args[0])
+	if v.Kind != VStr || w.read {
+		return false
+	}
+	pos, end := m.Args[0].Span()
+	return w.replace(pos, end, quoteLit(v.S), inExpr, true)
 }
 
 // webClientMethods are methods of System.Net.WebClient, whose names no
