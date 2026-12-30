@@ -68,8 +68,8 @@ func TestEncodedCommand(t *testing.T) {
 
 func TestNestedLayers(t *testing.T) {
 	r := Run(encodedCommandScript(xorScript("evil.example.com", 0x21)), Options{})
-	if len(r.Layers) != 2 {
-		t.Fatalf("%d layers, want 2: %+v", len(r.Layers), r.Layers)
+	if len(r.Layers) != 3 { // the launcher, its base64, the byte array
+		t.Fatalf("%d layers, want 3: %+v", len(r.Layers), r.Layers)
 	}
 	if last(r) != "evil.example.com" || !hasIOC(r, "domain", "evil.example.com") {
 		t.Errorf("final=%q iocs=%+v", last(r), r.IOCs)
@@ -203,6 +203,26 @@ func TestRunFoldThenIex(t *testing.T) {
 		`iex ('a '+'1'); iex ('b '+'2')`:         `[fold: "iex 'a 1'; iex 'b 2'"][iex: "a 1\nb 2"]`,
 	} {
 		if got := layersOf(Run(in, Options{})); got != want {
+			t.Errorf("Run(%q)\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
+func TestRunLauncher(t *testing.T) {
+	enc := strings.Fields(encodedCommandScript("iex ('Write-'+'Host ok')"))
+	b64 := enc[len(enc)-1]
+	for in, want := range map[string]string{
+		`powershell -nop -c "iex ('Write-'+'Host ok')"`:             `[launcher (ps): "iex ('Write-'+'Host ok')"][iex: "Write-Host ok"]`,
+		`cmd /c "set x=Write-Host ok&& powershell iex $env:x"`:      `[launcher (var): "Write-Host ok"]`,
+		`cmd /c "echo Write-Host ok | powershell -"`:                `[launcher (stdin): "Write-Host ok"]`,
+		`cmd /c powershell -c powershell -c Get-Date`:               `[launcher (cmd): "powershell -c Get-Date"][launcher (ps): "Get-Date"]`,
+		`iex 'powershell -c Get-Date'`:                              `[iex: "powershell -c Get-Date"][launcher (ps): "Get-Date"]`,
+		"\ufeffpowershell -c Get-Date":                              `[launcher (ps): "Get-Date"]`,
+		`powershell -e ` + b64:                                      `[launcher (ps): "-enc ` + b64 + `"][encoded-command (utf-16le): "iex ('Write-'+'Host ok')"][iex: "Write-Host ok"]`,
+		`schtasks /create /tn a /tr "powershell -enc ` + b64 + ` "`: `[encoded-command (utf-16le): "iex ('Write-'+'Host ok')"][iex: "Write-Host ok"]`,
+		`powershell -c ` + strings.Repeat("a", 100):                 ``,
+	} {
+		if got := layersOf(Run(in, Options{MaxOutput: 99})); got != want {
 			t.Errorf("Run(%q)\n got %s\nwant %s", in, got, want)
 		}
 	}

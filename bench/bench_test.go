@@ -106,11 +106,11 @@ func TestScoreNeedsALayer(t *testing.T) {
 // A layer must be the payload, not the whole wrapper around it: the last
 // layer may be at most len(plaintext)*3/2 + 16 long, both in canonical form.
 func TestScoreLayerIsThePayload(t *testing.T) {
-	// A cosmetic layer: unmask only removes a backtick, so the launcher
-	// wrapper is still in the output around the plaintext.
+	// A cosmetic layer: unmask only removes a backtick, so the wrapper, a
+	// program it does not know, is still in the output around the plaintext.
 	wrapped := Sample{
 		Plaintext:  "Write-Host 'hi'",
-		Obfuscated: "cmd /c \"set x=Write-Host 'hi'&& powershell -NoProfile -WindowStyle `Hidden -ExecutionPolicy Bypass -Command iex %x%\"",
+		Obfuscated: "runner /c \"set x=Write-Host 'hi'&& powershell -NoProfile -WindowStyle `Hidden -ExecutionPolicy Bypass -Command iex %x%\"",
 	}
 	res := unmask.Run(wrapped.Obfuscated, unmask.Options{})
 	if len(res.Layers) == 0 {

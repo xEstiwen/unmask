@@ -3,6 +3,7 @@ package unmask
 import (
 	"strings"
 
+	"github.com/xEstiwen/unmask/internal/launch"
 	"github.com/xEstiwen/unmask/internal/ps"
 )
 
@@ -47,7 +48,10 @@ var decoders = []decoder{
 // Run peels obfuscation layers off input until nothing more decodes. It
 // only reads text; nothing is executed or fetched.
 //
-// Each step folds the constant expressions of the current text. When the
+// A command line that starts PowerShell (powershell -Command …, or cmd, wmic
+// or rundll32 in front of it) is replaced by the script it hands over.
+//
+// Any other step folds the constant expressions of the current text. When the
 // script then runs constant strings as code (iex 'code'), those strings are
 // the next layer, one per line in the order the script runs them. If they are
 // not all the script does, the folded script comes first as a layer of its
@@ -73,7 +77,9 @@ func Run(input string, o Options) Result {
 	spent := false
 	for len(res.Layers) < o.MaxDepth {
 		var layers []Layer
-		if !spent {
+		if script, kind, ok := launch.Unwrap(current); ok && len(script) <= o.MaxOutput {
+			layers = []Layer{{Technique: "launcher (" + kind + ")", Output: script}}
+		} else if !spent {
 			layers, spent = foldLayers(current, budget)
 		}
 		if len(layers) == 0 {
