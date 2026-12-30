@@ -249,6 +249,8 @@ func TestSplitJoin(t *testing.T) {
 	checkArray(t, `'a,b,c' -split ',',2`, "a", "b,c")
 	checkArray(t, `'a,b;c'.Split((',',';'))`, "a", "b", "c")
 	checkArray(t, `'a b'.Split()`, "a", "b")
+	checkArray(t, `'a,b;c'.Split(',;')`, "a", "b", "c") // PS 5.1 splits at each character
+	checkArray(t, `'a-b}c'.Split('}-x')`, "a", "b", "c")
 	checkArray(t, `-split ' a  b '`, "a", "b")
 	checkArray(t, `-split ''`, "")
 	checkArray(t, `('a,b','c') -split ','`, "a", "b", "c")
@@ -264,7 +266,7 @@ func TestSplitJoin(t *testing.T) {
 		{`('a,b' -split ',') -join ''`, "ab"},
 	})
 	checkUnknown(t,
-		`'a,b'.Split(',;')`,   // multi-char string: PS5 and PS7 differ
+		`'a,;b'.Split(',;')`,  // PS 7 splits at the whole string
 		`'a,b' -split '(,)'`,  // captures go into the result
 		`'a,b' -split ',',-1`, // negative count is PS7 only
 		`(1,(2,3)) -join ','`, // nested array formats as its type name

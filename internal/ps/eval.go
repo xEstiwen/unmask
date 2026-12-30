@@ -1330,9 +1330,7 @@ type runeSet [0x10000 / 64]uint64
 func (rs *runeSet) has(r rune) bool { return r < 0x10000 && rs[r/64]&(1<<(r%64)) != 0 }
 
 // charSet reads a .Split/.Trim separator argument: a char, a one-char
-// string, or an array of those. A longer string converts differently in
-// PowerShell 5 (to char[]) and 7 (to a string overload), so it is not
-// modelled.
+// string, or an array of those. For a longer string see strSplit.
 func (e *Env) charSet(args []Value) (*runeSet, bool) {
 	if len(args) != 1 {
 		return nil, false
@@ -1438,9 +1436,27 @@ func (e *Env) strReplace(s string, args []Value) Value {
 }
 
 // strSplit is .Split() on whitespace or .Split(chars). Empty entries are
-// kept, as .NET does.
+// kept, as .NET does. Windows PowerShell, whose automatic variables are
+// modelled too, turns one longer string into its characters; PowerShell 7
+// splits at the whole string. Where s holds that whole string the two give
+// different pieces, and the result is Unknown. Where it does not, PowerShell
+// 7 would split nothing, which is not what a script that calls Split is for.
 func (e *Env) strSplit(s string, args []Value) Value {
 	in := unicode.IsSpace
+	if len(args) == 1 && args[0].Kind == VStr && len(args[0].S) > 1 {
+		cs, ok := chars(args[0].S)
+		if !ok || !e.bytes(len(s)+len(args[0].S)) || !e.elems(len(cs)) {
+			return unknown
+		}
+		if len(cs) > 1 && strings.Contains(s, args[0].S) {
+			return unknown
+		}
+		set := make([]Value, len(cs))
+		for i, c := range cs {
+			set[i] = Value{Kind: VChar, S: string(c)}
+		}
+		args = []Value{arrV(set)}
+	}
 	if len(args) > 0 {
 		set, ok := e.charSet(args)
 		if !ok {
