@@ -357,6 +357,9 @@ func (e *Env) stmtValues(s Node) ([]Value, bool) {
 		return nil, false
 	case VArray, VMatches:
 		return v.A, true
+	case VBytes:
+		v = e.flat(v)
+		return v.A, !isUnknown(v)
 	}
 	return []Value{v}, !noSuchType(v)
 }
@@ -695,7 +698,7 @@ func scalarArg(v Value) bool {
 // in one is Unknown from here on. Any other call is left to the walk, which
 // kills.
 func (e *Env) reverse(m *Member, a Value) {
-	if !e.exec || e.dead || e.item != nil || a.Kind != VArray || !e.elems(len(a.A)+len(e.vars)) {
+	if !e.exec || e.dead || e.item != nil || a.Kind != VArray && a.Kind != VBytes || !e.elems(len(a.A)+len(e.vars)) || !e.bytes(4*len(a.S)) {
 		return
 	}
 	var r varRef
@@ -716,17 +719,23 @@ func (e *Env) reverse(m *Member, a Value) {
 	if r.kind != refVar || r.name == "null" || !writable(r) {
 		return
 	}
-	if v := e.get(r); v.Kind != VArray || len(v.A) != len(a.A) || len(a.A) > 0 && &v.A[0] != &a.A[0] {
+	if v := e.get(r); v.Kind != a.Kind || v.S != a.S || len(v.A) != len(a.A) || len(a.A) > 0 && &v.A[0] != &a.A[0] {
 		return // not this variable's array
 	}
 	for n, v := range e.vars {
-		if v.Kind == VArray {
+		if v.Kind == VArray || v.Kind == VBytes {
 			e.vars[n] = unknown
 		}
 	}
-	out := slices.Clone(a.A)
-	slices.Reverse(out)
-	e.set(r, arrV(out))
+	if a.Kind == VBytes {
+		b := []byte(a.S)
+		slices.Reverse(b)
+		e.set(r, bytesV(string(b)))
+	} else {
+		out := slices.Clone(a.A)
+		slices.Reverse(out)
+		e.set(r, arrV(out))
+	}
 	e.markDone(m)
 }
 
@@ -1350,7 +1359,7 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 	switch cls {
 	case clGetVar, clGetItem, clGetChildItem:
 	case clSetVar, clNewVar, clClearVar, clRemoveVar, clSetItem, clInert:
-		if !e.exec {
+		if !e.exec && (name != "new-object" || !e.makes(c.Args)) {
 			return unknown, false, false
 		}
 	default:
@@ -1372,6 +1381,9 @@ func (e *Env) runCommand(c *Command, obj bool) (out Value, none, isObj bool) {
 	}
 	if e.exec {
 		defer e.markDone(c)
+	}
+	if name == "new-object" {
+		return e.newObject(c.Args, vals), false, false
 	}
 	if cls == clInert {
 		return unknown, false, false
@@ -1415,7 +1427,7 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj b
 		v := e.get(r)
 		e.objRef = r
 		if valueOnly {
-			if v.Kind == VArray && len(v.A) < 2 {
+			if v.Kind == VArray && len(v.A) < 2 || v.Kind == VBytes && len(v.S) < 2 {
 				// Whether -ValueOnly enumerates an array value is not
 				// modelled; that makes a difference here.
 				return unknown, false, false
@@ -1600,7 +1612,7 @@ func (e *Env) pipeline(p *Pipeline) Value {
 		}
 		blocks = append(blocks, b)
 	}
-	in := e.eval(p.Stages[0])
+	in := e.flat(e.eval(p.Stages[0]))
 	// $null runs a ForEach-Object block once, but an empty result
 	// (AutomationNull, which $() also gives) runs it zero times; Null
 	// stands for both, so it is not modelled.

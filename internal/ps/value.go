@@ -5,8 +5,8 @@ import (
 	"unicode/utf8"
 )
 
-// VKind is the kind of a Value. The set is open: kinds such as bytes or
-// hashtables are added when a technique needs them.
+// VKind is the kind of a Value. The set is open: kinds such as hashtables
+// are added when a technique needs them.
 type VKind int
 
 const (
@@ -23,9 +23,11 @@ const (
 	VTypeName // S is the canonical name, or the name as written when it is not a modelled type; see canonType
 	VMatch    // S: a regular expression match, an object that converts to the text it matched
 	VMatches  // A holds VMatch values: a MatchCollection, which is enumerated like an array but is none
+	VBytes    // S: a byte array, one byte of S an element. See bytes.go
+	VEncoding // S: a text encoding, by the name it has here
 )
 
-var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName", "Match", "Matches"}
+var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName", "Match", "Matches", "Bytes", "Encoding"}
 
 func (k VKind) String() string {
 	if k >= 0 && int(k) < len(vkindNames) {
@@ -84,6 +86,10 @@ var systemTypes = map[string]string{
 	"system.array": "array", "system.type": "type",
 	"system.convert": "convert", "system.math": "math", "system.environment": "environment",
 	"system.text.encoding":                     "text.encoding",
+	"system.text.utf8encoding":                 "text.utf8encoding",
+	"system.text.asciiencoding":                "text.asciiencoding",
+	"system.text.unicodeencoding":              "text.unicodeencoding",
+	"system.text.utf32encoding":                "text.utf32encoding",
 	"system.management.automation.scriptblock": "scriptblock",
 	"system.text.regularexpressions.regex":     "regex",
 }

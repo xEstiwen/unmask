@@ -55,6 +55,9 @@ var payloadDecoders = slices.Concat(literalDecoders, []decoder{
 	{name: "byte-array", run: byteArray}, // its key may be anywhere in the script
 })
 
+// byteDecoders name what the bytes were that a script makes a string of.
+var byteDecoders = []decoder{{name: "byte-array", run: byteArray}, {name: "base64", run: base64Literal}}
+
 // literalDecoders need no more than the statement the payload is in.
 var literalDecoders = []decoder{
 	{name: "encoded-command", run: encodedCommand},
@@ -321,11 +324,13 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 			folded[i] = text
 		}
 		changed = changed || folded[i] != text
-		// A script that only works out one string from an array of bytes is
-		// that array, and its key is worth naming.
-		if len(scripts) == 1 && f.Out != text && !f.Whole {
-			if out, detail, ok := byteArray(text); ok && out == f.Result {
-				return []Layer{{Technique: "byte-array (" + detail + ")", Output: out}}, []string{out}, false
+		// A script that only works out one string from bytes written in it is
+		// that string, and its key or encoding is worth naming.
+		if len(scripts) == 1 && f.Out != text && !f.Whole && f.Result != "" {
+			for _, d := range byteDecoders {
+				if out, detail, ok := d.run(text); ok && out == f.Result {
+					return []Layer{{Technique: d.name + " (" + detail + ")", Output: out}}, []string{out}, false
+				}
 			}
 		}
 	}

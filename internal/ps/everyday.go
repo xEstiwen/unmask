@@ -57,7 +57,7 @@ func everyday(n Node) bool {
 // show it: neither is n everyday code nor can v be read in it, or v holds an
 // indicator that n does not show.
 func (w *folder) hides(n Node, v Value) bool {
-	return !everyday(n) && !w.readable(n, v) || w.hidesIndicator(n, v)
+	return !everyday(n) && !w.readable(n, v) || w.decodes(n) || w.hidesIndicator(n, v)
 }
 
 // scanCost is how much more it takes to look for indicators in a string than

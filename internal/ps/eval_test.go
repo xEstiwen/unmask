@@ -322,7 +322,7 @@ func TestChars(t *testing.T) {
 		`[char]'ab'`,   // not one char
 		`[char]65+1`,   // char arithmetic not modelled
 		`[byte]300`,
-		`[int]'0x10'`,   // only plain decimal strings are modelled
+		`[int]'1.5'`, `[byte]'0x100'`, `[int]'0xFFFFFFFF'`, `[int]' 1'`,
 		`[datetime]'x'`, // unmodelled type
 	)
 }
@@ -904,6 +904,18 @@ func hostileProbes() []hostileProbe {
 	ex("ForEach-Object over 65,536 with an if", `$s=''; `+arr+` | % { if ($c) { $s += $_ } }`)
 	ex("deep string subexpressions in an if", `if ($c) { "`+R(`$("`, 90)+`x`+R(`")`, 90)+`" }`)
 	ex("100,000 Write-Host -ov", R("Write-Host a -ov x\n", 100000))
+	// Bytes: every operation over and over on the largest input.
+	const from, utf8 = `[Convert]::FromBase64String($s)`, `[Text.Encoding]::UTF8`
+	b64 := `$s='` + R("YWFh", 1<<18) + "'\n"
+	for name, op := range map[string]string{
+		"FromBase64String": from, "GetString": utf8 + `.GetString($b)`, "GetString of UTF-16": `[Text.Encoding]::Unicode.GetString($b)`,
+		"GetString of UTF-32": `[Text.Encoding]::UTF32.GetString($z)`, "GetString of a part": utf8 + `.GetString($b,1,2)`, "GetBytes of UTF-16": `[Text.Encoding]::Unicode.GetBytes($s)`,
+		"Reverse": `[array]::Reverse($b)`, "a byte of many": `$b[1]`, "bytes as numbers": `$n -join ''`, "bytes in a pipeline": `$n | % { $_ -bxor 1 }`,
+		"[byte[]] of numbers": `[byte[]](1..200+$n[0..60000])`, "[char[]] of bytes": `[char[]]$n`, "+= byte": `$n += 1`, "latin1": `[Text.Encoding]::GetEncoding(28591).GetString($h)`,
+	} {
+		ex("bytes, "+name, b64+`$b=`+from+`;$n=[Text.Encoding]::ASCII.GetBytes('a'*65000);$z=[byte[]](0,0,0,0)*9000;$h=[byte[]](,200*60000)`+"\n"+R(op+"\n", 20000))
+	}
+	ex("base64 with blanks", `$s='`+R("Y W F h ", 1<<17)+"'\n"+R(from+"\n", 1000))
 	ex("65,536 elements through 10 stages", arr+R(` | % { $_ }`, 10))
 	return ps
 }

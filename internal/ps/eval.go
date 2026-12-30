@@ -312,6 +312,7 @@ func scalarStr(v Value) (string, bool) {
 // toStr converts v to a string as PowerShell does; an array becomes its
 // elements joined with $OFS, and so does a MatchCollection.
 func (e *Env) toStr(v Value) (string, bool) {
+	v = e.flat(v)
 	if v.Kind != VArray && v.Kind != VMatches {
 		return scalarStr(v)
 	}
@@ -532,8 +533,8 @@ func (e *Env) binary(op string, l Value, rn Node) Value {
 		}
 		return boolV(rt)
 	}
-	r := e.eval(rn)
-	if isUnknown(r) {
+	l, r := e.flat(l), e.flat(e.eval(rn))
+	if isUnknown(l) || isUnknown(r) {
 		return unknown
 	}
 	switch op {
@@ -585,17 +586,20 @@ func truth(v Value) (bool, bool) {
 		case 0:
 			return false, true
 		case 1:
-			if v.A[0].Kind == VArray {
+			if v.A[0].Kind == VArray || v.A[0].Kind == VBytes {
 				return false, false
 			}
 			return truth(v.A[0])
 		}
 		return true, true
+	case VBytes:
+		return v.S != "" && v.S != "\x00", true
 	}
 	return false, false
 }
 
 func (e *Env) add(l, r Value) Value {
+	l, r = e.flat(l), e.flat(r)
 	switch l.Kind {
 	case VStr, VChar:
 		// PowerShell concatenates when the left side is a string. A char
@@ -630,6 +634,7 @@ func (e *Env) add(l, r Value) Value {
 }
 
 func (e *Env) mul(l, r Value) Value {
+	l = e.flat(l)
 	n, ok := int32Of(r)
 	switch {
 	case l.Kind == VStr && ok:
@@ -673,12 +678,18 @@ func operand(v Value) (int64, bool) {
 	if v.Kind != VStr {
 		return int32Of(v)
 	}
-	if hex, ok := strings.CutPrefix(strings.ToLower(v.S[:min(len(v.S), 10)]), "0x"); ok && len(hex) <= 7 {
+	n, ok := numberOf(v.S)
+	return n, ok && n >= math.MinInt32 && n <= math.MaxInt32
+}
+
+// numberOf is the number PowerShell converts the string s to: 0x and up to
+// seven hex digits (eight may be a negative number), or decimal digits.
+func numberOf(s string) (int64, bool) {
+	if hex, ok := strings.CutPrefix(strings.ToLower(s[:min(len(s), 10)]), "0x"); ok && len(hex) <= 7 {
 		u, ok := parseUint(hex, 16)
 		return int64(u), ok //nolint:gosec // seven hex digits
 	}
-	n, ok := parseDecimal(v.S)
-	return n, ok && n >= math.MinInt32 && n <= math.MaxInt32
+	return parseDecimal(s)
 }
 
 // charCode is the code of a [char].
@@ -732,7 +743,7 @@ func arith(op string, l, r Value) Value {
 }
 
 func (e *Env) unary(n *Unary) Value {
-	x := e.eval(n.X)
+	x := e.flat(e.eval(n.X))
 	if isUnknown(x) {
 		return unknown
 	}
@@ -825,6 +836,7 @@ func (e *Env) rangeV(n *Range) Value {
 func (e *Env) index(x, i Value) Value {
 	var elems []Value
 	var cs []rune
+	var b string
 	switch x.Kind {
 	case VStr:
 		var ok bool
@@ -836,10 +848,12 @@ func (e *Env) index(x, i Value) Value {
 		}
 	case VArray:
 		elems = x.A
+	case VBytes:
+		b = x.S
 	default:
 		return unknown
 	}
-	n := int64(len(elems) + len(cs))
+	n := int64(len(elems) + len(cs) + len(b))
 	at := func(k int64) (Value, bool) {
 		if k < 0 {
 			k += n
@@ -850,9 +864,12 @@ func (e *Env) index(x, i Value) Value {
 		if cs != nil {
 			return charV(cs[k]), true
 		}
+		if b != "" {
+			return intV(int64(b[k])), true
+		}
 		return elems[k], true
 	}
-	switch i.Kind {
+	switch i = e.flat(i); i.Kind {
 	case VInt:
 		if v, ok := at(i.I); ok {
 			return v
@@ -889,8 +906,23 @@ func (e *Env) cast(t string, x Value) Value {
 		default:
 			return unknown
 		}
+		if el == "byte" {
+			if x.Kind == VNull {
+				return unknown
+			}
+			if x.Kind != VBytes {
+				x = arrV(items(x))
+			}
+			if b, ok := e.toBytes(x); ok {
+				return bytesV(b)
+			}
+			return unknown
+		}
+		x = e.flat(x)
 		src := items(x)
 		switch {
+		case isUnknown(x):
+			return unknown
 		case x.Kind == VNull:
 			return unknown
 		case el == "char" && x.Kind == VStr:
@@ -946,6 +978,9 @@ func (e *Env) cast(t string, x Value) Value {
 		if x.Kind == VNull {
 			return unknown
 		}
+		if x.Kind == VBytes {
+			return x
+		}
 		return arrV(items(x))
 	case "string":
 		s, ok := e.toStr(x)
@@ -974,7 +1009,7 @@ func (e *Env) cast(t string, x Value) Value {
 			n = 0
 		case VStr:
 			var ok bool
-			if n, ok = parseDecimal(x.S); !ok {
+			if n, ok = numberOf(x.S); !ok {
 				return unknown
 			}
 		default:
@@ -999,7 +1034,7 @@ func (e *Env) cast(t string, x Value) Value {
 // left Unknown, and so are arrays and $null, which it may convert by other
 // rules than a cast.
 func (e *Env) as(l, r Value) Value {
-	if r.Kind != VTypeName || l.Kind == VArray || l.Kind == VNull {
+	if r.Kind != VTypeName || l.Kind == VArray || l.Kind == VBytes || l.Kind == VNull {
 		return unknown
 	}
 	switch r.S {
@@ -1226,6 +1261,14 @@ func (e *Env) member(m *Member, x Value) Value {
 		return e.static(x.S, name, m.Call, args)
 	}
 	switch x.Kind {
+	case VBytes:
+		if !m.Call && (name == "length" || name == "count") {
+			return intV(int64(len(x.S)))
+		}
+	case VEncoding:
+		if m.Call {
+			return e.encodingMember(x.S, name, args)
+		}
 	case VStr:
 		return e.strMember(x.S, name, m.Call, args)
 	case VArray:
@@ -1258,7 +1301,21 @@ func (e *Env) member(m *Member, x Value) Value {
 // static is [type]::name or [type]::name(args).
 func (e *Env) static(t, name string, call bool, args []Value) Value {
 	if t == "convert" && call {
+		if name == "frombase64string" && len(args) == 1 && args[0].Kind == VStr {
+			return e.fromBase64(args[0].S)
+		}
 		return e.convert(name, args)
+	}
+	if t == "text.encoding" {
+		if !call {
+			return encodingV(encodingProps[name])
+		}
+		if name == "getencoding" {
+			return getEncoding(args)
+		}
+	}
+	if call && name == "new" {
+		return e.construct(t, args)
 	}
 	if t == "regex" && call && name == "matches" {
 		return e.charMatches(args)
