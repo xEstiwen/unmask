@@ -1978,6 +1978,19 @@ func TestBareHexPrefix(t *testing.T) {
 	checkExecUnknown(t, "0xu", "0xs", "0xn") // types the evaluator does not model
 }
 
+// TestExponentDash: the sign of an exponent may be any PowerShell dash.
+func TestExponentDash(t *testing.T) {
+	for _, dash := range []string{"-", "\u2013", "\u2014", "\u2015"} {
+		num := "1e" + dash + "1"
+		if toks := Tokenize("sv x " + num); toks[len(toks)-1].Kind != Number || toks[len(toks)-1].Text != num {
+			t.Errorf("%q is not read as a number: %+v", num, toks[len(toks)-1])
+		}
+		checkExecUnknown(t, "sv x "+num+"; $x", num) // a double
+		// Not an exponent without a digit after the sign.
+		checkExecStrs(t, []strCase{{"sv x 1e" + dash + "z; $x", "1e" + dash + "z"}})
+	}
+}
+
 // TestStatementsEndWherePowerShellEndsThem: what is left of a statement the
 // parser does not model is no statement of its own.
 func TestStatementsEndWherePowerShellEndsThem(t *testing.T) {

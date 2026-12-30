@@ -1426,8 +1426,10 @@ func scanNumber(src string, i int) int {
 		}
 		if j < len(src) && (src[j]|0x20) == 'e' {
 			k := j + 1
-			if k < len(src) && (src[k] == '+' || src[k] == '-') {
+			if k < len(src) && src[k] == '+' {
 				k++
+			} else {
+				k += dashAt(src, k)
 			}
 			if k < len(src) && isASCIIDigit(src[k]) {
 				j = k
