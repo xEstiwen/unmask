@@ -56,7 +56,7 @@ type Env struct {
 	writes  int             // counts variable writes
 	item    *Value          // $_ in a ForEach-Object block
 	noOut   bool            // the last command or pipeline wrote nothing
-	objRef  varRef          // the variable it is
+	objRef  varRef          // the variable that Get-Variable, Get-Item or Get-ChildItem last read
 	objName string          // the name of the variable object last read, when its spelling is known
 	done    map[Node]uint64 // node -> execution instance in which its side effects were accounted for
 	gen     uint64          // the current execution instance
