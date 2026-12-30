@@ -1408,7 +1408,9 @@ func (l *line) wmic(s string, sh *shell) {
 	if end >= 0 {
 		s, after = s[:end], s[end+1:]
 	}
-	if strings.HasPrefix(s, `\"`) {
+	// Inside the text \" is a quote; but "\" is how Invoke-Obfuscation writes
+	// one that is to be escaped again for PowerShell.
+	if !strings.Contains(s, `"\"`) {
 		s = strings.ReplaceAll(s, `\"`, `"`)
 	}
 	l.program(s, sh.child())

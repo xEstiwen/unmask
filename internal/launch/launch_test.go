@@ -166,6 +166,8 @@ func TestUnwrapWmicRundll(t *testing.T) {
 		{`wmic path win32_process call create "cmd /c powershell -c Get-Date", "C:\"`, "wmic", `Get-Date`},
 		{`wmic process call create "\"C:\a b\powershell.exe\" -c \"Get-Date\""`, "wmic", `Get-Date`},
 		{`wmic process call create "powershell -c Write-Host "\"a b"\" c"`, "wmic", `Write-Host "a b" c`},
+		{`wmic /node:10.0.0.5 process call create "cmd.exe /c powershell -nop -c \"IEX ('Write-'+'Host hi')\""`, "wmic", `IEX ('Write-'+'Host hi')`},
+		{`wmic process call create "powershell -w hidden -c \"Write-Host 'a  b'\" 1", "C:\"`, "wmic", `Write-Host 'a  b' 1`},
 		{`rundll32 shell32,ShellExec_RunDLLA powershell -c Get-Date`, "rundll", `Get-Date`},
 		{`rundll32.exe C:\Windows\System32\shell32.dll,ShellExec_RunDLL "cmd.exe" /c "powershell -c Get-Date"`, "rundll", `Get-Date`},
 	})
