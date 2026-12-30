@@ -387,6 +387,21 @@ func TestRunHostile(t *testing.T) {
 	} {
 		srcs = append(srcs, repeat(unit, size))
 	}
+	// Command lines: many processes, much beside them, loops, replacements.
+	long := strings.Repeat("a", 4000)
+	for _, l := range []struct{ head, unit string }{
+		{`cmd /c `, `powershell iex 'a'&`}, {`cmd /c `, `powershell -c $x='b'+'c';foo $x&`}, {`cmd /c powershell a&`, `mshta ('a'+'b')&`},
+		{`cmd /c powershell a&`, `echo iex 'a';b&`}, {`cmd /c powershell a&`, `reg add x /d "powershell -c ('a'+'b')"&`},
+		{`cmd /v /c set x=` + long + `&powershell a&`, `echo !x:a=b!&`}, {`cmd /v /c set x=` + long + `&powershell a&`, `set x=!x:~1!&`},
+		{`cmd /c powershell a&`, `for %i in (a) do set x=b&`}, {`cmd /c powershell a&`, `if a==b (echo a) else `},
+		{`cmd /c powershell a&`, `if a==b set x=a&`}, {`cmd /c set x=iex 'a'&`, `powershell iex $env:x;foo&`},
+		{`cmd /c `, `echo iex 'a'|powershell iex $input;foo&`}, {`cmd /c `, `start /min "" powershell a&`},
+		{`powershell a&`, `powershell a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a&`}, {`echo a|`, `powershell -|`},
+		{`wmic process call create "powershell -c `, `\" `}, {`powershell `, `a; `}, {``, `iex 'a';cmd /c "foo 'b'+'c'&powershell a";`},
+		{`cmd /c powershell -enc YQA=&`, `foo -enc YQA=&`}, {`cmd /c powershell a&`, `echo a.b.example.com&`},
+	} {
+		srcs = append(srcs, l.head+repeat(l.unit, size))
+	}
 	for _, src := range srcs {
 		var took time.Duration
 		var peak uint64
