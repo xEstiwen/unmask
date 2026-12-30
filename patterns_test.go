@@ -69,6 +69,17 @@ var patterns = []pattern{
 	{"gzip-copyto", `$b='{GZ}';$i=New-Object IO.MemoryStream(,[Convert]::FromBase64String($b));$o=New-Object IO.MemoryStream;$g=New-Object IO.Compression.GzipStream $i,([IO.Compression.CompressionMode]::Decompress);$g.CopyTo($o);iex([Text.Encoding]::UTF8.GetString($o.ToArray()))`, ""},
 	{"gzip-start-process", `cmd /c powershell -nop -w hidden -c $b='{GZ}';$s=New-Object IO.MemoryStream(,[Convert]::FromBase64String($b));iex (New-Object IO.StreamReader(New-Object IO.Compression.GzipStream($s,[IO.Compression.CompressionMode]::Decompress))).ReadToEnd();`, ""},
 
+	// behind the lines that a script often begins with
+	{"after-preference", `$ErrorActionPreference='SilentlyContinue';$ProgressPreference='SilentlyContinue';$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-execution-policy", `Set-ExecutionPolicy Bypass -Scope Process -Force;$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-tls", `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-tls-number", `[Net.ServicePointManager]::SecurityProtocol = [Enum]::ToObject([Net.SecurityProtocolType], 3072);$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-add-type", `Add-Type -AssemblyName System.IO.Compression;$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-strict-mode", `Set-StrictMode -Version Latest;$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-sleep", `Start-Sleep -s 5;$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-function", `function Get-Id($a){$a+1};$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+	{"after-param", `param($u,$n=1);$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
+
 	// a script in the bytes that is obfuscated itself, and is not run as it stands
 	{"two-stage-try", `$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{E8}'));try{iex $t}catch{}`, ""},
 	{"two-stage-if", `$b='{E8}';$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b));if($t){iex $t}`, ""},

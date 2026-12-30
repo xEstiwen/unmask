@@ -71,6 +71,8 @@ type Env struct {
 	last    inflated
 	trapSrc string // the source last checked for trap statements
 
+	strict bool // Set-StrictMode: what would be $null may be an error
+
 	made origin // what the last Eval made characters of
 }
 
@@ -941,6 +943,9 @@ func (e *Env) index(x, i Value) Value {
 		if v, ok := at(i.I); ok {
 			return v
 		}
+		if e.strict {
+			return unknown
+		}
 		return nullV
 	case VArray:
 		if !e.elems(len(i.A)) {
@@ -953,6 +958,8 @@ func (e *Env) index(x, i Value) Value {
 			}
 			if v, ok := at(k.I); ok {
 				out = append(out, v)
+			} else if e.strict {
+				return unknown
 			}
 		}
 		return arrV(out)

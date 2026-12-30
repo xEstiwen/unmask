@@ -20,7 +20,8 @@ import (
 //     parameters the model handles;
 //   - ForEach-Object and Where-Object with a literal block, & { … } and
 //     . { … }, whose bodies are held to the same rules;
-//   - the inert commands, which write no variable, and New-Object.
+//   - the inert commands, which write no variable, and New-Object;
+//   - as statements of the script itself, the few of harmless.go.
 //
 // Anything else kills the Env (die): from then on no variable is known,
 // for good, and only constants ($null, $true, $false, $ShellId, $PSHome)
@@ -132,6 +133,9 @@ func (e *Env) get(r varRef) Value {
 			return v
 		}
 		if e.gone[n] {
+			if e.strict {
+				return unknown
+			}
 			return nullV
 		}
 		return autoVars[n].v // Unknown when not predefined, and for an enum
@@ -158,12 +162,11 @@ func (e *Env) isInput(n Node) bool {
 }
 
 // enumName is the name of an enum-valued predefined variable, which is
-// what its .ToString() returns. A script cannot change one without
-// killing the Env.
+// what its .ToString() returns, as long as the script has not set it.
 func (e *Env) enumName(name string) (string, bool) {
 	r := parseRef(name)
 	a, ok := autoVars[r.name]
-	if r.kind != refVar || !ok || a.enum == "" || e.dead {
+	if _, set := e.vars[r.name]; r.kind != refVar || !ok || a.enum == "" || e.dead || set {
 		return "", false
 	}
 	return a.enum, true
@@ -295,6 +298,9 @@ func (e *Env) Exec(s *Script) {
 		}
 		if len(e.done) > 1<<16 {
 			e.done = map[Node]uint64{}
+		}
+		if e.harmless(st) {
+			continue
 		}
 		e.newGen()
 		e.depth = 0
@@ -2044,7 +2050,8 @@ func hoistHits(src string) []hit {
 		if i > 0 && wordByte(src[i-1]) {
 			continue
 		}
-		if end := wordAt(src, i, w); end > 0 {
+		// [Enum] is a type: no statement goes on with a bracket.
+		if end := wordAt(src, i, w); end > 0 && !strings.HasPrefix(src[end:], "]") {
 			hits = append(hits, hit{span{i, end}, w})
 		}
 	}
