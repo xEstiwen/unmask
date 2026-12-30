@@ -525,6 +525,7 @@ func TestFoldHostile(t *testing.T) {
 }
 
 func FuzzFold(f *testing.F) {
+	addBenchSamples(f)
 	for _, s := range everydayScripts {
 		f.Add(s)
 	}

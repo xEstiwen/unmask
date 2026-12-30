@@ -741,6 +741,7 @@ func TestParseNeverPanics(t *testing.T) {
 }
 
 func FuzzParse(f *testing.F) {
+	addBenchSamples(f)
 	for _, s := range robustInputs {
 		f.Add(s)
 	}

