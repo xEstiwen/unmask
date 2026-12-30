@@ -1834,7 +1834,7 @@ func TestHoistInLiteralText(t *testing.T) {
 	var folds []strCase
 	for _, text := range []string{
 		"this class is used to trap errors", "the enum: a, b", "trap; class; enum; using", "using the class of", "a class (see below) {",
-		"trap the signal {", "trap [int] overflow", "trap [a, b] and [c] {", "a trap", "using modules", "class='b' {", "class: a", "enum 'E' {", "entrap {", "using",
+		"trap the signal {", "trap [int] overflow", "trap [a, b] and [c] {", "a trap", "using modules", "download using command line tools", "using type a", "using command x = y", "class='b' {", "class: a", "enum 'E' {", "entrap {", "using",
 	} {
 		folds = append(folds,
 			strCase{"$x='a'; # " + text + "\n$x", "a"},

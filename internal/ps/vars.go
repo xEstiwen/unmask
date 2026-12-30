@@ -1717,7 +1717,8 @@ const maxTrapType = 1024
 
 // defines reports whether the source after h reads like the definition its
 // word starts: trap and a block, with at most a [type] between them; class
-// or enum, a name, and a block or a base; using and what it uses.
+// or enum, a name, and a block or a base; using and what it uses. PowerShell
+// reads using type and using command too, but refuses both.
 // Whitespace, line breaks and comments may stand between them. Where it
 // cannot tell, it reports true.
 func (l *lookahead) defines(h hit) bool {
@@ -1739,7 +1740,7 @@ func (l *lookahead) defines(h hit) bool {
 		j = l.skip(j)
 		return l.left < 0 || l.at(j, "{") || l.at(j, ":")
 	case "using":
-		for _, w := range []string{"namespace", "module", "assembly", "type", "command"} {
+		for _, w := range []string{"namespace", "module", "assembly"} {
 			if wordAt(l.src, i, w) > 0 {
 				return true
 			}
