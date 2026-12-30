@@ -247,7 +247,8 @@ func isEncoded(s string) bool {
 // It reads as a sentence if it begins with a word like "is" or "the" and
 // another word; if three words or more at its start are plain, the first may
 // be a cmdlet, and one of them is a word like "you" or "that"; or if "cmdlet",
-// "is", "and" or the like comes right behind a command. The words of a
+// "is", "and" or the like comes right behind a command; or if a word does
+// behind a command and one word in parentheses, IWR(alias) runs. The words of a
 // command that prints them do not count.
 
 const (
@@ -258,12 +259,13 @@ const (
 
 var (
 	codeRe = regexp.MustCompile(`(?i)^(?:\$[\w{(]|\[[\w.]+\s*[\]\[(,]|['"]|@['"({]|[a-z]:\\|\.{1,2}[\\/]|[^\s;]+\.(?:ps1|exe|bat|cmd)\b|` +
-		`\d+(?:\.\.|\s*[-+*/%|])|(?:` + cmdletName + `|` + aliasName + `)(?:[\s;|)}]|$)|` +
+		`\d+(?:\.\.|\s*[-+*/%|])|(?:` + cmdletName + `|` + aliasName + `)(?:[\s;|)}({'"$]|$)|` +
 		`(?:if|foreach|for|while|switch|try|do|function|param|trap)\s*(?:[({]|[\w-]+\s*[({]))`)
 	groupRe   = regexp.MustCompile(`^(?:[({\s]|[&.]\s*[({'"$]|[&.]\s+)*`)
 	operandRe = regexp.MustCompile(`(?i)^(?:-(?:join|split|not|bnot)\b|[-+!]|\d)`)
 	proseRe   = regexp.MustCompile(`(?i)^(?:` + functional + `|an?|with|to|parameter|option|switch|flag|argument)\s+[a-z]|` +
-		`^[({]*(?:` + cmdletName + `|` + aliasName + `)[)}]*\s+(?:cmdlets?|` + functional + `)(?:[\s.,;]|$)|^\([\w-]+\)\s+[a-z]`)
+		`^[({]*(?:` + cmdletName + `|` + aliasName + `)[)}]*\s+(?:cmdlets?|` + functional + `)(?:[\s.,;]|$)|^\([\w-]+\)\s+[a-z]|` +
+		`^(?:` + cmdletName + `|` + aliasName + `)(?:\(s\)|'s\s|\([\w-]*\)\s+[a-z])`)
 	splitRe  = regexp.MustCompile(`([A-Za-z])(?:''|"")+\b`)
 	printsRe = regexp.MustCompile(`(?i)^(?:write|out)-|^(?:echo|write)\s`)
 	cmdletRe = regexp.MustCompile(`(?i)^` + cmdletName + `$`)
