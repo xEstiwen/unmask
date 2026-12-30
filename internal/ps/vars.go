@@ -213,23 +213,47 @@ func (e *Env) set(r varRef, v Value) {
 	if r.name == "null" {
 		return // $null = … discards
 	}
-	if t, ok := e.types[r.name]; ok {
+	if t := e.types[r.name]; t == unsureType {
+		v = unknown
+	} else if t != "" {
 		v = e.cast(t, v) // where it fails, the variable stays as it was
 	}
 	e.vars[r.name] = v
 	delete(e.gone, r.name)
 }
 
-// giveType notes the type in front of the assignment n to the variable r. It
-// kills the Env where that is no plain variable.
-func (e *Env) giveType(n *Assign, r varRef) {
-	switch {
-	case n.Type == "":
-	case r.kind != refVar || !writable(r):
+const unsureType = "?"
+
+// setTyped is set for the assignment n, which has a type in front. It kills
+// the Env where r is no plain variable.
+//
+// The variable keeps the type if n is a statement of the script itself and
+// the conversion succeeds. Any other n may run in another scope or not at all.
+func (e *Env) setTyped(n *Assign, r varRef, v Value) {
+	if r.kind != refVar || !writable(r) {
 		e.die()
-	case r.name != "null":
-		e.types[r.name] = canonType(n.Type)
+		return
 	}
+	if r.name == "null" {
+		return
+	}
+	t := canonType(n.Type)
+	delete(e.types, r.name)
+	v = e.cast(t, v)
+	e.set(r, v)
+	if n != e.top || isUnknown(v) {
+		t = unsureType
+	}
+	e.types[r.name] = t
+}
+
+// markType is mark where the type that r may have been given is no longer
+// certain either.
+func (e *Env) markType(r varRef) {
+	if r.kind == refVar && e.types[r.name] != "" {
+		e.types[r.name] = unsureType
+	}
+	e.mark(r)
 }
 
 // mark makes the variable r names Unknown from here on.
@@ -319,7 +343,7 @@ func (e *Env) Exec(s *Script) {
 			continue
 		}
 		e.newGen()
-		e.depth = 0
+		e.depth, e.top = 0, st
 		e.stmtValues(st)
 	}
 }
@@ -430,12 +454,13 @@ func (e *Env) assign(n *Assign) Value {
 			v = unknown
 		}
 	}
-	e.giveType(n, r)
-	e.set(r, v)
-	e.markDone(n)
 	if n.Type != "" {
-		return unknown // the value before or after it is converted
+		e.setTyped(n, r, v)
+		v = unknown // the value before or after it is converted
+	} else {
+		e.set(r, v)
 	}
+	e.markDone(n)
 	return v
 }
 
@@ -547,11 +572,13 @@ func (e *Env) taint(n Node) {
 			push(x.Stages...)
 		case *Assign:
 			effects = true
-			if x.Op == "??=" {
+			switch r := e.ref(x.Target.Name); {
+			case x.Op == "??=":
 				e.die()
-			} else {
-				e.giveType(x, e.ref(x.Target.Name))
-				e.mark(e.ref(x.Target.Name)) // kills when the target is not writable
+			case x.Type != "":
+				e.setTyped(x, r, unknown)
+			default:
+				e.mark(r) // kills when the target is not writable
 			}
 			push(x.X)
 		case *OpaqueNode:
@@ -1057,7 +1084,7 @@ func (e *Env) cmdEffect(c *Command, push func(...Node)) {
 			return
 		}
 		for _, t := range ts {
-			e.mark(t.r)
+			e.markType(t.r)
 		}
 	}
 	push(c.Args...)
@@ -1557,7 +1584,7 @@ func (e *Env) writeVar(cls cmdClass, bound map[string]Value, st bindStatus) (Val
 		r := t.r
 		switch {
 		case t.markOnly:
-			e.mark(r)
+			e.markType(r)
 		case cls == clSetVar || cls == clSetItem:
 			if !hasValue {
 				e.mark(r)
@@ -1573,7 +1600,7 @@ func (e *Env) writeVar(cls cmdClass, bound map[string]Value, st bindStatus) (Val
 				break
 			}
 			if exists, sure := e.exists(r.name); force && e.types[r.name] != "" {
-				e.mark(r) // whether it keeps its type is not modelled
+				e.markType(r) // whether it keeps its type is not modelled
 			} else if force || sure && !exists {
 				e.set(r, value)
 			} else if !sure {

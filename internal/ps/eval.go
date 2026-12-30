@@ -74,8 +74,10 @@ type Env struct {
 	strict bool // Set-StrictMode: what would be $null may be an error
 
 	// types are the canonical names of the types that variables have been given:
-	// [int]$x converts whatever $x is set to from then on.
+	// [int]$x converts whatever $x is set to from then on. unsureType is one
+	// that the variable may not have.
 	types map[string]string
+	top   Node // the statement that Exec runs
 
 	made origin // what the last Eval made characters of
 }

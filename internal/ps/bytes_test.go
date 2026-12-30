@@ -210,6 +210,23 @@ func TestTypedAssign(t *testing.T) {
 	checkFold(t, []foldCase{{`[string]${b}='a'+'b';foo $b`, `[string]$b='ab';foo $b`}, {`[Foo]$b='a'+'b';foo $b`, `[Foo]$b='ab';foo $b`}})
 }
 
+// TestTypeMayNotHold: a type given in another scope, on a condition or by a
+// conversion that fails may not be there when the variable is set again.
+func TestTypeMayNotHold(t *testing.T) {
+	for _, first := range []string{
+		`&{[int]$x=1}`, `.{[int]$x=1}`, `$env:u|%{[int]$x=1}`, `$z=$env:u -and $([int]$x=1)`, `$u|%{[int]$x=1}`, `$z=$u -and $([int]$x=1)`, `$z=$([int]$x=1;'a')`, `[int]$x='q'`, `[int]$x=$env:u`,
+		`[string]$x='a';[int]$x='q'`, `[int]$x=1;&{[string]$x='a'}`, `[int]$x=1;&{Remove-Variable x}`, `[int]$x=1;$z=$env:u -and $(rv x)`,
+		`[int]$x=1;New-Variable x 1 -Force`,
+	} {
+		checkExecUnknown(t, first+`;$x='07';$x+'1'`, first+`;Set-Variable x '07';$x+'1'`)
+		checkExecStrs(t, []strCase{{first + `;[string]$x='07';$x+'1'`, "071"}, {first + `;[string]$x='07';$x=1;$x+'1'`, "11"}})
+	}
+	checkExecUnknown(t, `&{[string]$s='ab'};$s=[char]72,[char]105;-join $s`)
+	checkSinks(t, map[string][]string{`&{[string]$s='ab'};$s=[char]72,[char]105;iex (-join $s)`: nil})
+	// What it holds until then is known where it was.
+	checkExecStrs(t, []strCase{{`1|%{[string]$x=5};$x+'1'`, "51"}, {`[int]$x=1;$x='07';"$x"`, "7"}, {`[int]$x=1;Remove-Variable x;$x='07';$x+'1'`, "071"}})
+}
+
 func TestUnsignedAndStringOfChars(t *testing.T) {
 	checkStrs(t, []strCase{
 		{`-join('61-62' -split '-'|%{[char][convert]::ToUInt32($_,16)})`, "ab"}, {`"$([convert]::ToUInt16('ffff',16))"`, "65535"}, {`"$([convert]::ToUInt32('5'))"`, "5"},
