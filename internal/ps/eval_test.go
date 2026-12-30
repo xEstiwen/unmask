@@ -935,6 +935,20 @@ func hostileProbes() []hostileProbe {
 	ex("many small streams", small+R(fmt.Sprintf(unzip+"\n"+unzip+"\n", "z", "y"), 20000))
 	ex("streams over 1 MB", b64+"$z="+from+"\n"+R("$m=[IO.MemoryStream]::new($z);$r=[IO.StreamReader]::new($m);$t=$r.ReadToEnd();$r.Close()\n", 20000))
 	ex("base64 with blanks", `$s='`+R("Y W F h ", 1<<17)+"'\n"+R(from+"\n", 1000))
+	// Statements that change next to nothing, and variables with a type.
+	proto := "[Net.ServicePointManager]::SecurityProtocol = "
+	for name, op := range map[string]string{
+		"protocol": proto + "3072", "long protocol": proto + R("1 -bor ", 60) + "1", "nested protocol": proto + R("(", 230) + "1" + R(")", 230), "wrong protocol": proto + R("1,", 220) + "foo",
+		"preference": "$ErrorActionPreference='Stop'", "execution policy": "Set-ExecutionPolicy Bypass -Scope Process -Force", "strict mode": "Set-StrictMode -Version 2.0",
+		"many assemblies": "Add-Type -AssemblyName a" + R(",a", 200), "function": "function f {}", "other opaque": "if(1){" + R("a;", 240) + "}",
+	} {
+		ex("harmless, "+name, "$x='a'\n"+R(op+"\n", 1<<20/len(op)))
+	}
+	ex("harmless, param", "param("+R("$a,", 1<<18)+"$a)\n$x='a'")
+	ex("harmless, long function", "$x='a'\nfunction f {"+R("a;", 1<<19)+"}")
+	ex("typed bytes", b64+"$b="+from+"\n"+R("[byte[]]$c=$b\n", 50000))
+	ex("typed numbers", "$n=1..60000\n[string]$c=''\n"+R("$c=$n\n", 50000))
+	ex("typed string", "[string]$c='a'\n"+R("$c+=$c\n", 50000))
 	ex("65,536 elements through 10 stages", arr+R(` | % { $_ }`, 10))
 	return ps
 }

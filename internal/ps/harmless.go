@@ -25,7 +25,7 @@ func (e *Env) harmless(st Node) bool {
 	case *Assign:
 		return e.setsPreference(n)
 	case *Command:
-		return len(src) <= maxHarmless && e.charge(callSteps) && e.setsUp(n)
+		return len(src) <= maxHarmless && e.charge(callSteps+len(src)/4) && e.setsUp(n)
 	case *OpaqueNode:
 		if m := functionRe.FindStringSubmatch(src[:min(len(src), maxHarmless)]); m != nil {
 			// A function does nothing before it is called, and to call it kills,
@@ -34,7 +34,7 @@ func (e *Env) harmless(st Node) bool {
 			_, modelled := cmdClasses[strings.ToLower(m[1])]
 			return !modelled && strings.HasSuffix(src, "}")
 		}
-		return len(src) <= maxHarmless && e.bytes(16*len(src)) && (setsProtocol(src) || e.declares(src, pos))
+		return len(src) <= maxHarmless && e.bytes(16*len(src)) && (e.setsProtocol(src) || e.declares(src, pos))
 	}
 	return false
 }
@@ -157,9 +157,9 @@ var protocolRe = regexp.MustCompile(`(?i)^\[(?:system\.)?net\.servicepointmanage
 
 // setsProtocol reports [Net.ServicePointManager]::SecurityProtocol = …, which
 // is about how web requests are encrypted.
-func setsProtocol(src string) bool {
+func (e *Env) setsProtocol(src string) bool {
 	left := protocolRe.FindString(src)
-	if left == "" {
+	if left == "" || !e.charge(len(src)) {
 		return false
 	}
 	s := Parse(src[len(left):])
