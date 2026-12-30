@@ -32,10 +32,10 @@ Nothing is executed or downloaded. Indicators are defanged by default, so they a
 `unmask` reads PowerShell the way PowerShell does, but only computes what is constant.
 
 1. **Launchers.** If the text starts PowerShell through `powershell`, `cmd`, `wmic` or `rundll32`, the script is taken out of the command line, following the quoting rules of each program. This includes scripts passed through an environment variable or standard input.
-2. **Folding.** The script is tokenized and parsed. Expressions whose value is fixed are replaced by that value: concatenation, `-f`, `-join`, `-split`, `-replace`, `-bxor`, indexing and reversal, `[char]`, string methods, base64, gzip and deflate, and variables that are known at that point.
+2. **Folding.** The script is tokenized and parsed. Expressions whose value is fixed are replaced by that value: concatenation, `-f`, `-join`, `-split`, `-replace`, `-bxor`, indexing and reversal, `[char]`, string methods, byte arrays and text encodings, base64, gzip and deflate streams, and variables that are known at that point.
 3. **Code from strings.** When a constant string is run as code (`iex`, `& ('i'+'ex')`, `| iex`), it becomes the next layer, and the steps start again.
 
-Regular expression decoders for encoded commands, base64, XOR byte arrays and character codes take over where folding finds nothing, for example in a log line that was cut off.
+Simpler decoders for encoded commands, base64, XOR byte arrays and character codes take over where folding finds nothing: inside `try`, `if` and functions, or in a log line that was cut off. They show a text only when the script leaves no doubt about how it is decoded.
 
 What cannot be known stays as it was written. A command's output, an environment variable of the machine or a loop is never guessed, and neither is anything computed from it.
 
@@ -68,7 +68,11 @@ The tokenizer is checked against PowerShell's own parser on 5,000 generated scri
 
 Ten scripts, shaped like real download cradles, were obfuscated five times each with every technique of [Invoke-Obfuscation](https://github.com/danielbohannon/Invoke-Obfuscation) listed here. A sample counts as decoded when the last layer holds the original script and little else; case, spacing, quotes, backticks and parentheses are ignored in the comparison. [bench/gen/README.md](bench/gen/README.md) describes how the samples were made, and a test fails if any technique drops below its recorded rate.
 
-All samples come from one generator, so read the table as coverage of these techniques. It does not say how `unmask` does on malware in the wild, which has not been measured.
+All samples come from one generator, so read the table as coverage of these techniques.
+
+A second test, [patterns_test.go](patterns_test.go), holds 91 command lines written after the shapes that malware reports and public tools describe: a base64 string in a variable, gzip through a `StreamReader`, hex strings, XOR loops, an AMSI bypass in front. 86 decode. The other five are marked there with the reason, and the test fails when that list is no longer true.
+
+Neither says how `unmask` does on malware in the wild, which has not been measured.
 
 ## Install
 
@@ -126,10 +130,11 @@ When a limit is reached, the expression in question stays as it was written and 
 ## Limits
 
 - **Not decoded:** SecureString (`Encoding\5`), special characters (`Encoding\7`) and whitespace (`Encoding\8`) encoding, the CLIP and MSHTA launchers of Invoke-Obfuscation, and text that a loop builds, in PowerShell or in `cmd`.
+- **Code that may not run:** variables are not followed inside `if`, `try`, loops and functions, nor behind a statement whose effect is not known. Common first lines such as `$ErrorActionPreference = 'SilentlyContinue'` or `Set-ExecutionPolicy` are known. What still decodes there is constant expressions, a base64 string that a variable is given once, and lists of character codes.
 - **Large payloads:** a script split into very many pieces can use up its steps. Three nested layers of 140 KB decode; three of 200 KB do not.
 - **PowerShell versions:** where Windows PowerShell 5.1 and PowerShell 7 differ, 5.1 wins, because that is what the samples target. The comparison with PowerShell's parser was made with 7.7.1, and the behaviour of `cmd`, `wmic` and `rundll32` follows their documented rules. Neither was run on Windows.
 - **Definitions in strings:** variables are not followed in a script that contains a class or function definition inside a string, such as C# code for `Add-Type`.
-- **Indicators are a heuristic.** Domains are recognised by a list of top-level domains, minus common .NET namespaces such as `System.Net`. A version number put together from parts can show up as an IP address, and a file such as `deploy.sh` as a domain.
+- **Indicators are a heuristic.** They come from every layer, so one that is only half decoded can add a wrong name beside the right one; trust the last layer most. Domains are recognised by a list of top-level domains, minus common .NET namespaces such as `System.Net`. A version number put together from parts can show up as an IP address, and a file such as `deploy.sh` as a domain.
 - **Binary payloads are not shown.** A layer is only accepted if it looks like text.
 - `unmask` does not say whether a command is malicious. Treat a result as a lead, not a verdict.
 
