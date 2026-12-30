@@ -34,21 +34,37 @@ const (
 	foldSteps = 50_000
 )
 
-// Unwrap returns the script that the command line s has PowerShell run, and
-// the kind of launcher s is. The script is the text of -Command; the code
-// itself when that only runs what a variable or the pipe carries; or
-// "-enc <base64>" for an encoded command, for the decoder of those. Where
-// a cmd line starts PowerShell more than once the scripts follow one
-// another, a line each. What else the line does is not in inner.
-//
-// ok is false when s is anything but such a line. inner is never longer
-// than s.
+// Result is what a command line that starts PowerShell holds.
+type Result struct {
+	// Kind is the launcher the first script came from.
+	Kind string
+	// Scripts are the scripts the line has PowerShell run, one for each
+	// process, in the order of the line. A script is the text of -Command;
+	// the code itself when that only runs what a variable or the pipe
+	// carries; or "-enc <base64>" for an encoded command, for the decoder of
+	// those. Two processes share no variables, so they are not one text.
+	Scripts []string
+	// Rest is what else the line holds, a command each, with the carets
+	// taken out and the variables filled in as cmd does it. What a script
+	// already shows, like the value of a variable that it runs, is left out.
+	Rest []string
+}
+
+// Unwrap is Open for a caller that wants one text: the scripts, a line
+// each. inner is never longer than s.
 func Unwrap(s string) (inner, kind string, ok bool) {
+	r, ok := Open(s)
+	return strings.Join(r.Scripts, "\n"), r.Kind, ok
+}
+
+// Open reads s as a command line that starts PowerShell. ok is false when it
+// is anything else.
+func Open(s string) (r Result, ok bool) {
 	s = strings.TrimSpace(s)
 	if manyLines(s) {
-		return "", "", false
+		return Result{}, false
 	}
-	l := &line{max: len(s), expand: len(s), fold: maxFold}
+	l := &line{room: len(s), expand: len(s), fold: maxFold}
 	if word, _ := firstWord(s); strings.Contains(word, "^") {
 		p := parser{l: l, s: s, sh: &shell{}}
 		p.list(false)
@@ -56,19 +72,18 @@ func Unwrap(s string) (inner, kind string, ok bool) {
 		l.program(s, &shell{})
 	}
 	if l.failed || len(l.found) == 0 {
-		return "", "", false
+		return Result{}, false
 	}
-	var b strings.Builder
-	for i, f := range l.found {
-		if i > 0 {
-			b.WriteByte('\n')
+	r.Kind = l.found[0].kind
+	for _, f := range l.found {
+		r.Scripts = append(r.Scripts, f.text)
+	}
+	for _, p := range l.rest {
+		if !p.shown {
+			r.Rest = append(r.Rest, p.text)
 		}
-		b.WriteString(f.text)
 	}
-	if b.Len() > l.max {
-		return "", "", false
-	}
-	return b.String(), l.found[0].kind, true
+	return r, true
 }
 
 // manyLines reports a line break outside double quotes: a script, not one
@@ -90,32 +105,75 @@ func manyLines(s string) bool {
 	return false
 }
 
-// line is one call of Unwrap.
+// line is one call of Open.
 type line struct {
-	max    int // the length of the input
+	room   int // bytes of script there may still be: they are no longer than the line, together
 	expand int // bytes of %x% and !x! that may still be filled in
 	fold   int // bytes that may still be folded
 	failed bool
 	found  []script
+	rest   []part
 }
 
 type script struct{ text, kind string }
 
+// part is a command, or a piece of one, that is not handed to PowerShell.
+type part struct {
+	text  string
+	value string // what it stores in a variable or prints
+	shown bool   // a script, or another part, holds value
+}
+
 func (l *line) add(text, kind string) {
+	if text = strings.TrimSpace(text); text == "" {
+		return
+	}
+	if len(l.found) > 0 {
+		l.room-- // the line break between the two
+	}
+	if l.room -= len(text); l.room < 0 {
+		l.failed = true
+		return
+	}
+	l.found = append(l.found, script{text, kind})
+}
+
+// leave keeps text for Rest.
+func (l *line) leave(text, value string) {
 	if text = strings.TrimSpace(text); text != "" {
-		l.found = append(l.found, script{text, kind})
+		l.rest = append(l.rest, part{text: text, value: strings.TrimSpace(value)})
 	}
 }
 
 // shell is what a program is started with.
 type shell struct {
 	parent  *shell
-	vars    map[string]*string // set by this cmd, by lower-case name; nil is not known, or not set
-	delayed bool               // cmd /v:on: !x! is filled in as well
-	in      *string            // the text piped in, when known
-	piped   bool               // something is piped in
-	words   bool               // ShellExec_RunDLL: one quoted argument may hold several
+	vars    map[string]*variable // set by this cmd, by lower-case name; nil is not known, or not set
+	delayed bool                 // cmd /v:on: !x! is filled in as well
+	in      *input               // the text piped in, when known
+	piped   bool                 // something is piped in
+	words   bool                 // ShellExec_RunDLL: one quoted argument may hold several
 	depth   int
+}
+
+type variable struct {
+	value string
+	part  int // the index in line.rest of the command that sets it
+}
+
+// input is text that the commands line.rest[from:to] print.
+type input struct {
+	text     string
+	from, to int
+}
+
+// shown marks the parts whose text the script text took from the pipe.
+func (l *line) shown(in *input, text string) {
+	for ; in.from < in.to; in.from++ {
+		if p := &l.rest[in.from]; p.value != "" && strings.Contains(text, p.value) {
+			p.shown = true
+		}
+	}
 }
 
 // child is the shell of a program sh starts.
@@ -123,7 +181,7 @@ func (sh *shell) child() *shell {
 	return &shell{parent: sh, in: sh.in, piped: sh.piped, depth: sh.depth + 1}
 }
 
-func (sh *shell) lookup(name string) *string {
+func (sh *shell) lookup(name string) *variable {
 	name = strings.ToLower(name)
 	for ; sh != nil; sh = sh.parent {
 		if v, ok := sh.vars[name]; ok {
@@ -133,9 +191,9 @@ func (sh *shell) lookup(name string) *string {
 	return nil
 }
 
-func (sh *shell) set(name string, v *string) {
+func (sh *shell) set(name string, v *variable) {
 	if sh.vars == nil {
-		sh.vars = map[string]*string{}
+		sh.vars = map[string]*variable{}
 	}
 	sh.vars[strings.ToLower(name)] = v
 }
@@ -289,6 +347,9 @@ func (a *argv) arg() (arg string, quoted, ok bool) {
 	return arg, quoted, true
 }
 
+// left is the text of the arguments that are left.
+func (a *argv) left() string { return strings.Join(a.next, " ") + a.s }
+
 // rest is all arguments that are left, with a space between two.
 func (a *argv) rest() (text string, quoted bool) {
 	a.split = false
@@ -411,12 +472,14 @@ func (l *line) powershell(name, rest string, sh *shell) {
 		case paramOne:
 			if text, _, ok := a.arg(); ok {
 				l.run(text, sh)
+				l.leave(a.left(), "")
 			}
 			return
 		case paramEncoded:
 			if text, _, ok := a.arg(); ok {
 				if text = strings.Join(strings.Fields(text), ""); isEncoded(text) {
 					l.add("-enc "+text, kindPS)
+					l.leave(a.left(), "")
 				}
 			}
 			return
@@ -470,7 +533,8 @@ func isCode(text string) bool {
 // stdin adds the text piped to a PowerShell that runs its input.
 func (l *line) stdin(sh *shell) {
 	if sh.in != nil {
-		l.add(*sh.in, kindStdin)
+		l.add(sh.in.text, kindStdin)
+		l.shown(sh.in, sh.in.text)
 	}
 }
 
@@ -491,13 +555,29 @@ func (l *line) run(code string, sh *shell) {
 			} else if !slices.Equal(runs, sinks(nil)) {
 				kind = kindVar
 			}
-			if text := strings.Join(runs, "\n"); kind != "" && len(text) <= l.max {
+			if text := strings.Join(runs, "\n"); kind != "" && len(text) <= l.room {
 				l.add(text, kind)
+				l.carried(text, sh)
 				return
 			}
 		}
 	}
 	l.add(code, kindPS)
+}
+
+// carried marks the parts whose text code has in it from a variable or the
+// pipe.
+func (l *line) carried(code string, sh *shell) {
+	if sh.in != nil {
+		l.shown(sh.in, code)
+	}
+	for ; sh != nil; sh = sh.parent {
+		for _, v := range sh.vars {
+			if v != nil && strings.Contains(code, strings.TrimSpace(v.value)) {
+				l.rest[v.part].shown = true
+			}
+		}
+	}
 }
 
 // given is what code can read of the line: the variables cmd has set and
@@ -507,7 +587,7 @@ func (l *line) given(code string, sh *shell) map[string]string {
 	size := 256 + len(code)
 	if sh.in != nil {
 		// How $input reads as one string is only plain for one line.
-		if text := strings.TrimSuffix(*sh.in, "\n"); !strings.Contains(text, "\n") {
+		if text := strings.TrimSuffix(sh.in.text, "\n"); !strings.Contains(text, "\n") {
 			given["input"] = text
 			size += len(text)
 		}
@@ -519,8 +599,8 @@ func (l *line) given(code string, sh *shell) map[string]string {
 		}
 		for name, v := range of.vars {
 			if !seen[name] && v != nil {
-				given["env:"+name] = *v
-				size += len(*v)
+				given["env:"+name] = v.value
+				size += len(v.value)
 			}
 			seen[name] = true
 		}
@@ -543,10 +623,11 @@ func (l *line) cmd(s string, sh *shell) {
 			// Without a command cmd runs what is piped in.
 			if s == "" && sh.in != nil {
 				sub.in, sub.piped = nil, false
-				for text := range strings.Lines(*sh.in) {
+				for text := range strings.Lines(sh.in.text) {
 					p := parser{l: l, s: strings.TrimSuffix(text, "\n"), sh: sub}
 					p.list(false)
 				}
+				l.shown(sh.in, sh.in.text)
 			}
 			return
 		}
@@ -608,7 +689,8 @@ func (p *parser) list(nested bool) *string {
 	for !p.l.failed {
 		p.skip(" \t@,;=")
 		var printed *string
-		var text string
+		var text, files string
+		from := len(p.l.rest)
 		group := p.i < len(p.s) && p.s[p.i] == '('
 		if group {
 			if p.depth >= maxNest {
@@ -619,20 +701,25 @@ func (p *parser) list(nested bool) *string {
 			p.depth++
 			printed = p.list(true)
 			p.depth--
-			p.scan(nested) // redirections
+			_, files = p.scan(nested)
+			p.l.leave(files, "")
 		} else {
-			text = p.scan(nested)
+			text, files = p.scan(nested)
 			if _, ok := builtin(text, "rem"); ok {
-				p.i = len(p.s) // all of the line is the remark
+				text += files + p.s[p.i:] // all of the line is the remark
+				p.i, files = len(p.s), ""
 			}
 		}
 		op := p.operator(nested)
 		if !group {
-			printed = p.l.command(text, p.sh, pipe || op == "|")
+			printed = p.l.command(text, files, p.sh, pipe || op == "|")
 		}
 		pipe = op == "|"
 		if pipe {
-			p.sh.in, p.sh.piped = printed, true
+			p.sh.in, p.sh.piped = nil, true
+			if printed != nil {
+				p.sh.in = &input{*printed, from, len(p.l.rest)}
+			}
 			continue
 		}
 		p.sh.in, p.sh.piped = in, piped
@@ -673,9 +760,9 @@ func (p *parser) operator(nested bool) string {
 }
 
 // scan reads one command: carets are taken out and variables filled in as
-// cmd does it, and redirections dropped.
-func (p *parser) scan(nested bool) string {
-	var b []byte
+// cmd does it, and redirections put into files.
+func (p *parser) scan(nested bool) (text, files string) {
+	var b, to []byte
 	quoted := false
 	for p.i < len(p.s) {
 		c := p.s[p.i]
@@ -698,19 +785,24 @@ func (p *parser) scan(nested bool) string {
 			}
 			continue
 		case c == '&' || c == '|' || c == ')' && nested:
-			return string(b)
+			return string(b), string(to)
 		case c == '<' || c == '>':
 			// A digit of its own in front is the stream redirected.
 			if n := len(b); n > 0 && b[n-1] >= '0' && b[n-1] <= '9' && (n == 1 || isBlank(b[n-2])) {
+				to = append(to, ' ', b[n-1])
 				b = b[:n-1]
+			} else {
+				to = append(to, ' ')
 			}
+			start := p.i
 			p.redirection()
+			to = append(to, p.s[start:p.i]...)
 			continue
 		}
 		b = append(b, c)
 		p.i++
 	}
-	return string(b)
+	return string(b), string(to)
 }
 
 // variable is the value of the %x% or !x! at p.i, if the line has set x.
@@ -723,11 +815,12 @@ func (p *parser) variable(mark byte) (v string, end int, ok bool) {
 	if set == nil {
 		return "", 0, false
 	}
-	if p.l.expand -= len(*set); p.l.expand < 0 {
+	if p.l.expand -= len(set.value); p.l.expand < 0 {
 		p.l.failed = true
 		return "", 0, false
 	}
-	return *set, p.i + n + 2, true
+	p.l.rest[set.part].shown = true
+	return set.value, p.i + n + 2, true
 }
 
 // redirection skips >file, >>file, <file or >&1.
@@ -758,9 +851,10 @@ func builtin(s, name string) (rest string, ok bool) {
 	return rest, rest == "" || strings.IndexByte(" \t/\\.:,;=+([]\"", rest[0]) >= 0
 }
 
-// command runs one command of a cmd line and returns what it prints, nil
-// when that is not known. In a pipe, set changes another process.
-func (l *line) command(s string, sh *shell, piped bool) *string {
+// command runs one command of a cmd line, whose redirections are files, and
+// returns what it prints, nil when that is not known. In a pipe, set changes
+// another process.
+func (l *line) command(s, files string, sh *shell, piped bool) *string {
 	none := ""
 	for {
 		s = strings.TrimLeft(s, " \t@,;=")
@@ -773,9 +867,18 @@ func (l *line) command(s string, sh *shell, piped bool) *string {
 		}
 	}
 	if s == "" {
+		l.leave(files, "")
 		return &none
 	}
 	if rest, ok := builtin(s, "echo"); ok {
+		value := ""
+		if files == "" && rest != "" {
+			value = rest[1:]
+		}
+		l.leave(strings.TrimRight(s, " \t")+files, value)
+		if files != "" {
+			return nil // some of it goes to a file
+		}
 		switch strings.ToLower(strings.TrimSpace(rest)) {
 		case "":
 			return nil // prints whether echo is on
@@ -786,20 +889,29 @@ func (l *line) command(s string, sh *shell, piped bool) *string {
 		return &rest
 	}
 	if rest, ok := builtin(s, "set"); ok {
+		l.leave(strings.TrimRight(s, " \t")+files, "")
 		if !piped {
-			setVar(rest, sh)
+			l.setVar(rest, sh)
 		}
 		return &none
 	}
 	if _, ok := builtin(s, "rem"); ok {
+		l.leave(s, "")
 		return &none
 	}
+	found, rest := len(l.found), len(l.rest)
 	l.program(s, sh.child())
+	if len(l.found) == found && len(l.rest) == rest {
+		l.leave(strings.TrimRight(s, " \t")+files, "")
+	} else {
+		l.leave(files, "")
+	}
 	return nil
 }
 
-// setVar is cmd's set: set x=text, or set "x=text".
-func setVar(s string, sh *shell) {
+// setVar is cmd's set: set x=text, or set "x=text". Its command is the last
+// part of the rest.
+func (l *line) setVar(s string, sh *shell) {
 	s = trimBlanks(s)
 	if strings.HasPrefix(s, "/") { // set /a x=1+1, set /p x=text
 		if name, _, ok := strings.Cut(trimBlanks(s[min(2, len(s)):]), "="); ok {
@@ -819,7 +931,9 @@ func setVar(s string, sh *shell) {
 	case v == "":
 		sh.set(name, nil)
 	default:
-		sh.set(name, &v)
+		last := len(l.rest) - 1
+		l.rest[last].value = strings.TrimSpace(v)
+		sh.set(name, &variable{v, last})
 	}
 }
 
@@ -873,11 +987,11 @@ func (l *line) wmic(s string, sh *shell) {
 	if s == "" || s[0] != '"' && s[0] != '\'' {
 		return
 	}
-	quote := s[0]
+	found, quote := len(l.found), s[0]
 	s = s[1:]
 	// The text ends at a quote with a comma behind it, else at the last
 	// quote: Invoke-Obfuscation puts more of them inside.
-	end := strings.LastIndexByte(s, quote)
+	end, after := strings.LastIndexByte(s, quote), ""
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' {
 			i++
@@ -887,12 +1001,15 @@ func (l *line) wmic(s string, sh *shell) {
 		}
 	}
 	if end >= 0 {
-		s = s[:end]
+		s, after = s[:end], s[end+1:]
 	}
 	if strings.HasPrefix(s, `\"`) {
 		s = strings.ReplaceAll(s, `\"`, `"`)
 	}
 	l.program(s, sh.child())
+	if len(l.found) > found {
+		l.leave(strings.TrimLeft(after, " \t,"), "")
+	}
 }
 
 // rundll32 is rundll32 shell32.dll,ShellExec_RunDLL program arguments. The
