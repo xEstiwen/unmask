@@ -202,6 +202,9 @@ var hostile = []string{
 	`"`, `^`, `\`, `&`, `|`, `(`, `)`, `%`, `!`, `%x%`, `!x!`, `>`, `x 1>a `, `\"`, `""`, `" `, `a `, `@`, `-c `, `call `, `start `, `/c `, `,`,
 	`cmd /c `, `echo a|`, `echo a&`, `set x=a&`, `set x=%x%%x%&`, `(echo a&`, `powershell iex $env:x&`, `powershell -c a&`, `$env:x;`,
 	`'a'+`, `-nop `, `/node:a `, `iex $input;`, "\n", `echo a >a `, "set x=a&powershell iex $env:x&",
+	`if a==b `, `if a==b (`, `if 1 equ 2 echo a&`, `if a==b (set x=a) else `, `for %i in (a) do `, `for %i in (a) do set x=b&`, `for a `,
+	`(for %i in (a) do set y=a)&`, `%x:a=b%`, `!x:~1,2!`, `%x:~`, `set x=%x:a=aa%&`, `set x=%x:~1%b&`, `call set y=%x:*a=b%&`, `endlocal&`,
+	`set /a x=1,`, `set y=%os%&`,
 }
 
 func TestUnwrapHostile(t *testing.T) {
@@ -221,7 +224,7 @@ func TestUnwrapHostile(t *testing.T) {
 	}
 	for _, head := range []string{
 		``, `powershell `, `powershell -c `, `p^owershell -c `, `cmd `, `cmd /c `, `cmd /c "`, `cmd /v /c set x=aaaaaaaa&`,
-		`cmd /c set x=a&powershell -c iex $env:x;`, `cmd /c echo a|powershell -c `, `wmic `, `wmic process call create `,
+		`cmd /c set x=a&powershell -c iex $env:x;`, `cmd /v /c set x=aaaaaaaa&for %i in (a) do `, `cmd /c echo a|powershell -c `, `wmic `, `wmic process call create `,
 		`wmic process call create "powershell -c `, `rundll32 `, `rundll32 shell32,ShellExec_RunDLL powershell `,
 	} {
 		for _, h := range hostile {
@@ -240,6 +243,7 @@ func FuzzUnwrap(f *testing.F) {
 		`cmd /v:on /c "set x=iex 'a'&& (echo !x!%x%& echo b^|c) | powershell -c $input ^| iex 2>nul"`,
 		`wmic /node:h process call create "\"powershell\" -c \"a\"", "C:\"`,
 		`rundll32 SHELL32.DLL,, ShellExec_RunDLL "powershell" " -w 1 " "-c" "iex \"a\""`,
+		`cmd /v /c "set x=ab&& for /l %i in (1,-1,0) do set y=!y!!x:~%i,1!& if /i not a == b (call set x=%x:*a=c%) else powershell iex $env:x"`,
 		`cmd /c "set x=a&&powershell -nop -c iex (gi env:x).value"`,
 		`p^owershell -enc ` + enc("Get-Date"), `%comspec% /c start "" /d x powershell iex $x`,
 	} {

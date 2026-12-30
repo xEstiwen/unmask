@@ -2,6 +2,7 @@ package launch
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -35,7 +36,7 @@ func TestOpenRest(t *testing.T) {
 		{`cmd /c "echo powershell -enc ` + b + ` > a.bat & powershell -c .\a.bat"`, "cmd",
 			list{`.\a.bat`}, list{`echo powershell -enc ` + b + ` > a.bat`}},
 		{`cmd /c "if not exist x powershell -enc ` + b + ` & powershell -c Get-Host"`, "cmd",
-			list{"Get-Host"}, list{`if not exist x powershell -enc ` + b}},
+			list{"-enc " + b, "Get-Host"}, list{`if not exist x`}},
 		{`cmd /c "powershell -c Get-Date & mshta ('ht'+'tp://example.com/2')"`, "cmd", list{"Get-Date"}, list{`mshta ('ht'+'tp://example.com/2')`}},
 		{`cmd /c "set u=('ht'+'tp://example.com/3')& powershell -c Get-Date"`, "cmd", list{"Get-Date"}, list{`set u=('ht'+'tp://example.com/3')`}},
 		{`cmd /c "powershell -c Get-Date & rem x & powershell -enc ` + b + `"`, "cmd", list{"Get-Date"}, list{`rem x & powershell -enc ` + b}},
@@ -76,4 +77,110 @@ func TestOpenOtherStatements(t *testing.T) {
 		{`cmd /c "set x=Write-Host a&& powershell iex $env:x"`, "var", list{`Write-Host a`}, nil},
 		{`cmd /c "echo Write-Host a | powershell -c iex $input"`, "stdin", list{`Write-Host a`}, nil},
 	})
+}
+
+// The value of a variable is known only where the line leaves no doubt.
+func TestOpenUnknownValues(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		rest list
+	}{
+		{`cmd /v:on /c "set y=Write-Host a&& for %i in (1 2) do set y=!y!b&& powershell iex $env:y"`,
+			list{`set y=Write-Host a`, `for %i in (1 2) do`, `set y=!y!b`}},
+		{`cmd /v:on /c "set r=x&& set s=ih tsoH&& for /L %i in (9,-1,0) do set r=!r!!s:~%i,1!&& powershell iex $env:y"`,
+			list{`set r=x`, `set s=ih tsoH`, `for /L %i in (9,-1,0) do`, `set r=!r!!s:~%i,1!`}},
+		{`cmd /c "set y=Write-Host a&& if 1==1 set y=Write-Host b&& powershell iex $env:y"`,
+			list{`set y=Write-Host a`, `if 1==1`, `set y=Write-Host b`}},
+		{`cmd /c "set y=Write-Host a&& if exist c:\x (set y=Write-Host b) & powershell iex $env:y"`,
+			list{`set y=Write-Host a`, `if exist c:\x`, `set y=Write-Host b`}},
+		{`cmd /c "set y=a&(if not defined z (echo 1& echo 2) else set y=b) & powershell iex $env:y"`,
+			list{`set y=a`, `if not defined z`, `echo 1`, `echo 2`, `set y=b`}},
+		{`cmd /c "(if /i a == b (echo 1) & set y=b) & powershell iex $env:y"`, list{`if /i a == b`, `echo 1`, `set y=b`}},
+		{`cmd /c "set y=a& for /f "tokens=*" %i in ('whoami ^| more') do set y=%i& powershell iex $env:y"`,
+			list{`set y=a`, `for /f "tokens=*" %i in ('whoami | more') do`, `set y=%i`}},
+		{`cmd /c "for %i in (a b) do set y=%i& powershell iex $env:y"`, list{`for %i in (a b) do`, `set y=%i`}},
+		{`cmd /c "set y=a& for %i in (1 2) do (powershell iex $env:y& set y=b)"`, list{`set y=a`, `for %i in (1 2) do`, `set y=b`}},
+		// What s runs the second time sets y.
+		{`cmd /v /c "set y=a& set s=echo& for %i in (1 2) do (powershell iex $env:y& !s! z& set s=set y=b)"`,
+			list{`set y=a`, `set s=echo`, `for %i in (1 2) do`, `!s! z`, `set s=set y=b`}},
+		{`cmd /c "set y=a& call :sub & powershell iex $env:y"`, list{`set y=a`, `:sub`}},
+		{`cmd /c "set y=a& call x & powershell iex $env:y"`, list{`set y=a`, `x`}},
+		{`cmd /c "set y=a& "c:\x y\z.BAT" 1 & powershell iex $env:y"`, list{`set y=a`, `"c:\x y\z.BAT" 1`}},
+		{`cmd /c "set y=a& %q% y=b & powershell iex $env:y"`, list{`set y=a`, `%q% y=b`}},
+		{`cmd /c "set y=a& set %q%=b & powershell iex $env:y"`, list{`set y=a`, `set %q%=b`}},
+		{`cmd /c "setlocal & set y=a& endlocal & powershell iex $env:y"`, list{`setlocal`, `set y=a`, `endlocal`}},
+		{`cmd /c "set y=1& set /a "z=2, y+=1" & powershell iex $env:y"`, list{`set y=1`, `set /a "z=2, y+=1"`}},
+		{`cmd /c "set path=a& path b& powershell iex $env:path"`, list{`set path=a`, `path b`}},
+		{`cmd /c "set y=a& (set y=b)|more& powershell iex $env:y"`, list{`set y=a`, `set y=b`, `more`}},
+		{`cmd /c "set y=a& start set y=b& powershell iex $env:z"`, list{`set y=a`, `set y=b`}},
+		// The command in front decides whether it is set.
+		{`cmd /c "set y=a|| set y=b& powershell iex $env:y"`, list{`set y=a`, `set y=b`}},
+		{`cmd /c "set y=a& foo && set y=b & powershell iex $env:y"`, list{`set y=a`, `foo`, `set y=b`}},
+		{"cmd /c \"set /\xffy=1& powershell iex $env:y\"", list{"set /\xffy=1"}},
+		// Something is left to fill in.
+		{`cmd /c "set y=abc%os%Write-Host hi&& powershell iex $env:y.Substring(7)"`, list{`set y=abc%os%Write-Host hi`}},
+		{`cmd /v /c "set y=abc!os!Write-Host hi&& powershell iex $env:y.Substring(7)"`, list{`set y=abc!os!Write-Host hi`}},
+		{`cmd /c "set y=%~dp0a&& powershell iex $env:y"`, list{`set y=%~dp0a`}},
+		{`cmd /c "echo abc%os%Write-Host hi| powershell iex $input.Substring(7)"`, list{`echo abc%os%Write-Host hi`}},
+	} {
+		r, ok := Open(c.in)
+		if !ok || r.Kind != "cmd" || len(r.Scripts) != 1 || !strings.HasPrefix(r.Scripts[0], "iex $") || !slices.Equal(r.Rest, c.rest) {
+			t.Errorf("Open(%q)\n got %q %q rest %q\nwant rest %q", c.in, r.Kind, r.Scripts, r.Rest, c.rest)
+		}
+	}
+}
+
+// What cmd makes of a variable that the line sets.
+func TestOpenExpansion(t *testing.T) {
+	for _, c := range []struct{ value, ref, want string }{
+		{`Wr@te-Host hi`, `x:@=i`, `Write-Host hi`},
+		{`aXbxc`, `X:x=--`, `a--b--c`},
+		{`aXbxc`, `x:x=`, `abc`},
+		{`abcabc`, `x:*B=z`, `zcabc`},
+		{`abcabc`, `x:*q=z`, `abcabc`},
+		{`abcabc`, `x:q=z`, `abcabc`},
+		{`abc`, `x:b=d=e`, `ad=ec`},
+		{`abcdef`, `x:~2`, `cdef`},
+		{`abcdef`, `x:~1,3`, `bcd`},
+		{`abcdef`, `x:~-3,2`, `de`},
+		{`abcdef`, `x:~1,-2`, `bcd`},
+		{`abcdef`, `x:~-99,1`, `a`},
+		{`abcdef`, `x:~4,99`, `ef`},
+		{`abcdef`, `x:~0x1, 2`, `bc`},
+		{`äöüa`, `x:~1,2`, `öü`},
+		// Not read: the text stays.
+		{`abc`, `x:~a`, ``}, {`abc`, `x:=a`, ``}, {`abc`, `x:b`, ``}, {`abc`, `x:`, ``},
+	} {
+		want := c.want
+		if want == "" {
+			want = "%" + c.ref + "%"
+		}
+		in := `cmd /c "set x=` + c.value + `&& call powershell -c '%` + c.ref + `%'"`
+		if r, _ := Open(in); !slices.Equal(r.Scripts, list{"'" + want + "'"}) {
+			t.Errorf("Open(%q) = %q, want '%s'", in, r.Scripts, want)
+		}
+	}
+	checkOpen(t, []openCase{
+		{`cmd /c "set x=Wr@te-Host hi&& call set y=%x:@=i%&& powershell iex $env:y"`, "var", list{`Write-Host hi`}, list{`set x=Wr@te-Host hi`}},
+		{`cmd /c "set x=Wr@te-Host hi&& call set x=%x:@=i%&& powershell iex $env:x"`, "var", list{`Write-Host hi`}, list{`set x=Wr@te-Host hi`}},
+		{`cmd /v /c "set x=Wr@te-Host hi&& set y=!x:@=i!&& powershell iex $env:y"`, "var", list{`Write-Host hi`}, list{`set x=Wr@te-Host hi`}},
+		{`cmd /v /c "set x=Wr@te-Host hi&& echo !x:@=i! | powershell -"`, "stdin", list{`Write-Host hi`}, list{`set x=Wr@te-Host hi`}},
+		{`cmd /c "set x=po@wershell -c Get-Date&& call %x:@=%"`, "cmd", list{`Get-Date`}, list{`set x=po@wershell -c Get-Date`}},
+		{`cmd /c "foo && set y=Get-Date && powershell iex $env:y"`, "var", list{`Get-Date`}, list{`foo`}},
+		{`cmd /c "set x=Get-&& set y=%x%Date & powershell iex $env:y"`, "var", list{`Get-Date`}, nil},
+		// A % that is no variable is PowerShell's.
+		{`cmd /c "set x=1,2^|%{$_}^|%{$_}&& powershell iex $env:x"`, "var", list{`1,2|%{$_}|%{$_}`}, nil},
+		// if and for do not hide what they run.
+		{`cmd /c "if not exist C:\x powershell -c Get-Date"`, "cmd", list{`Get-Date`}, list{`if not exist C:\x`}},
+		{`cmd /c "if "a b"=="a b" (powershell -c Get-Date) else powershell -c Get-Host"`, "cmd", list{`Get-Date`, `Get-Host`}, list{`if "a b"=="a b"`}},
+		{`cmd /c "for /l %i in (1,1,3) do @powershell -c Get-Date"`, "cmd", list{`Get-Date`}, list{`for /l %i in (1,1,3) do`}},
+		{`cmd /c "(if a==b (echo 1) >x 2>&1 else echo 2) >>y & powershell -c Get-Date"`, "cmd", list{`Get-Date`},
+			list{`if a==b`, `echo 1`, `>x 2>&1`, `echo 2`, `>>y`}},
+		// A value the loop does not touch is known in it.
+		{`cmd /c "set x=Get-Date&& for %i in (1 2) do powershell iex $env:x"`, "var", list{`Get-Date`}, list{`for %i in (1 2) do`}},
+		{`cmd /c "for %i in (1 2) do set x=Get-Date& powershell iex $env:x"`, "var", list{`Get-Date`}, list{`for %i in (1 2) do`}},
+		// A for that is not read ends the line.
+		{`cmd /c "powershell -c Get-Date & for %i in 1 do powershell -c Get-Host & set x=1"`, "cmd", list{`Get-Date`}, list{`for %i in 1 do powershell -c Get-Host & set x=1`}},
+	})
+	checkNot(t, `cmd /c "for %i in 1 do powershell & powershell -c Get-Date & set x=1"`)
 }
