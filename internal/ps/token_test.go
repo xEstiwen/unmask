@@ -332,6 +332,9 @@ func TestTypes(t *testing.T) {
 		{"[ChaR]", "ChaR"},
 		{"[System.Text.Encoding]", "System.Text.Encoding"},
 		{"[char[]]", "char[]"},
+		{"[char[ ] ]", "char[ ] "},
+		{"[ char [] ]", " char [] "},
+		{"[\tchar\t]", "\tchar\t"},
 		{"[System.Collections.Generic.List[string]]", "System.Collections.Generic.List[string]"},
 	}
 	for _, tt := range tests {

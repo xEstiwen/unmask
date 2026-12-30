@@ -1345,8 +1345,9 @@ func (s *scanner) scanBracket(i int) {
 }
 
 // scanType returns the end of a type literal starting with "[" at i, or -1.
+// Blanks may stand around the name and its brackets, not within the name.
 func scanType(src string, i int) int {
-	j := i + 1
+	j := skipBlanks(src, i+1)
 	r, size := utf8.DecodeRuneInString(src[j:])
 	if !(unicode.IsLetter(r) || r == '_') {
 		return -1
@@ -1363,7 +1364,13 @@ func scanType(src string, i int) int {
 			if depth == 0 {
 				return j + 1
 			}
-		case r == ',' || r == ' ':
+		case r == ' ' || r == '\t':
+			j = skipBlanks(src, j)
+			if depth < 2 && (j == len(src) || src[j] != '[' && src[j] != ']') {
+				return -1
+			}
+			continue
+		case r == ',':
 			if depth < 2 {
 				return -1
 			}
@@ -1374,6 +1381,15 @@ func scanType(src string, i int) int {
 		j += size
 	}
 	return -1
+}
+
+// skipBlanks returns the index of the first byte from i on that is no space
+// or tab.
+func skipBlanks(src string, i int) int {
+	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
+		i++
+	}
+	return i
 }
 
 // numberAt returns the end of the number at i as an expression reads it, or
