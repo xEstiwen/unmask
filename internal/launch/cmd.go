@@ -251,6 +251,9 @@ type parser struct {
 	depth int // open parentheses, and if in if
 	// branched reports that the last item was an if.
 	branched bool
+	// harmless reports that the last item was one of the commands that
+	// isHarmless knows.
+	harmless bool
 }
 
 // list reads commands up to the end of the line, or of the group when
@@ -295,7 +298,7 @@ func (p *parser) list(nested bool) *string {
 				p.sh.forget(chain) // it is not certain that they were set
 			}
 			chain = -1
-		case chain < 0 && (op == "||" || printed == nil):
+		case chain < 0 && (op == "||" || printed == nil && !p.harmless):
 			chain = len(p.sh.log)
 		}
 		if printed == nil {
@@ -323,7 +326,7 @@ func (p *parser) list(nested bool) *string {
 // reads the head only and reports loop: what the loop runs is the rest of
 // the list.
 func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
-	p.branched = false
+	p.branched, p.harmless = false, false
 	switch {
 	case p.i < len(p.s) && p.s[p.i] == '(':
 		if p.depth >= maxNest {
@@ -334,12 +337,12 @@ func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
 		p.depth++
 		printed = p.list(true)
 		p.depth--
-		p.branched = false
+		p.branched, p.harmless = false, false
 		p.l.leave(p.files(), "")
 		return printed, true, false
 	case p.keyword("if"):
 		loop = p.branch(nested, pipe)
-		p.branched = true
+		p.branched, p.harmless = true, false
 		return nil, false, loop
 	case p.keyword("for"):
 		return nil, false, p.loop(nested)
@@ -351,6 +354,8 @@ func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
 	}
 	after := p.s[p.i:]
 	pipe = pipe || strings.HasPrefix(after, "|") && !strings.HasPrefix(after, "||")
+	name, _, started := prefixes(text)
+	p.harmless = !started && isHarmless(name)
 	return p.l.command(text, files, p.sh, pipe), false, false
 }
 
@@ -742,13 +747,8 @@ func builtin(s, name string) (rest string, ok bool) {
 	return rest, rest == "" || strings.IndexByte(" \t/\\.:,;=+([]\"", rest[0]) >= 0
 }
 
-// command runs one command of a cmd line, whose redirections are files, and
-// returns what it prints, nil when that is not known. In a pipe, set changes
-// another process.
-func (l *line) command(s, files string, sh *shell, piped bool) *string {
-	none := ""
-	text := strings.TrimSpace(s) + files
-	called, started := false, false
+// prefixes takes call and start off a command.
+func prefixes(s string) (command string, called, started bool) {
 	for {
 		s = strings.TrimLeft(s, " \t@,;=")
 		if rest, ok := builtin(s, "call"); ok {
@@ -756,9 +756,29 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 		} else if rest, ok := builtin(s, "start"); ok {
 			s, started = startArgs(rest), true
 		} else {
-			break
+			return s, called, started
 		}
 	}
+}
+
+// isHarmless reports a command that sets no variable and that a line only
+// has in front of the others: they are taken to run behind its &&.
+func isHarmless(s string) bool {
+	for _, name := range []string{"cd", "chdir", "pushd", "echo", "title", "mode", "mode.com", "color", "cls", "rem", "chcp", "chcp.com"} {
+		if rest, ok := builtin(s, name); ok && (!strings.HasPrefix(rest, ".") || strings.HasPrefix(rest, "..")) {
+			return true // and not cls.bat
+		}
+	}
+	return false
+}
+
+// command runs one command of a cmd line, whose redirections are files, and
+// returns what it prints, nil when that is not known. In a pipe, set changes
+// another process.
+func (l *line) command(s, files string, sh *shell, piped bool) *string {
+	none := ""
+	text := strings.TrimSpace(s) + files
+	s, called, started := prefixes(s)
 	if s == "" {
 		l.leave(files, "")
 		return &none
@@ -815,7 +835,7 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 // of a label or of what may be a batch file, a word that is not known, and
 // what cmd has read as something else.
 func maySet(s string, called bool, sh *shell) bool {
-	if name, _ := cutProgram(s); name != "" {
+	if name, _ := cutProgram(s); name != "" || isHarmless(s) {
 		return false
 	}
 	for _, name := range []string{"setlocal", "endlocal", "if", "for"} {

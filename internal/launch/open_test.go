@@ -343,3 +343,35 @@ func TestOpenKeepsWhatItRead(t *testing.T) {
 		}
 	}
 }
+
+// Commands like cd set no variable, and what follows them behind && runs.
+func TestOpenHarmlessCommands(t *testing.T) {
+	const set, run = `set x=iex 'Get-Date'`, `powershell iex $env:x`
+	for _, first := range []string{
+		`cd %TEMP%`, `cd /d %TEMP%`, `cd..`, `cd\`, `chdir %TEMP%`, `pushd %TEMP%`, `echo on>%TEMP%\a`, `title %foo%`,
+		`mode con: cols=15 lines=1`, `mode.com 15,1`, `color 0a`, `cls`, `@cls`, `CLS`, `call cd %TEMP%`, `call cls`, `chcp 65001`, `chcp 65001>nul`,
+	} {
+		for _, line := range []string{
+			first + `&& ` + set + `& ` + run, first + `& ` + set + `&& ` + run, set + `& ` + first + `& ` + run,
+			set + `&& ` + first + `&& ` + run, first + `&& ` + first + `&& ` + set + `& ` + run,
+		} {
+			r, ok := Open(`cmd /c "`+line+`"`, ps.DefaultBudget())
+			if !ok || r.Kind != "var" || !slices.Equal(r.Scripts, list{`iex 'Get-Date'`}) {
+				t.Errorf("Open(%q): %v %q rest %q", line, ok, r.Scripts, r.Rest)
+			}
+		}
+	}
+	if r, ok := Open(`cmd /c "`+set+`& `+run+`& rem a & `+run+`"`, ps.DefaultBudget()); !ok || r.Kind != "var" {
+		t.Errorf("rem: %+v %v", r, ok)
+	}
+	// Here x may not be set, or be another one.
+	for _, line := range []string{
+		`foo&& ` + set + `& ` + run, `cd %TEMP%|| ` + set + `& ` + run, `cd %TEMP%&& foo&& ` + set + `& ` + run, `foo&& cd %TEMP%&& ` + set + `& ` + run,
+		`(foo& cd %TEMP%& foo)&& ` + set + `& ` + run, `start cd %TEMP%&& ` + set + `& ` + run,
+		set + `& call cls.bat& ` + run, set + `& call a\cd& ` + run, set + `& title.cmd& ` + run, set + `& call modes& ` + run,
+	} {
+		if r, ok := Open(`cmd /c "`+line+`"`, ps.DefaultBudget()); !ok || r.Kind != "cmd" || !slices.Equal(r.Scripts, list{`iex $env:x`}) {
+			t.Errorf("Open(%q): %v %q %q", line, ok, r.Kind, r.Scripts)
+		}
+	}
+}
