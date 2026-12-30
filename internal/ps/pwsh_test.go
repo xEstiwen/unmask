@@ -5,8 +5,16 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
+
+// halfPair reports a string with half of a surrogate pair in it, which is
+// Opaque because a Go string cannot hold its value.
+func halfPair(tok Token) bool {
+	quote := strings.TrimPrefix(tok.Text, "@")
+	return tok.Kind == Opaque && singleQuoteAt(quote, 0)+doubleQuoteAt(quote, 0) > 0 && strings.Contains(tok.Text, "`u{")
+}
 
 // TestAgainstPowerShell compares the tokenizer with PowerShell's own, whose
 // reading of each script testdata/pwsh-tokens.jsonl records (see the README
@@ -35,7 +43,7 @@ func TestAgainstPowerShell(t *testing.T) {
 			switch {
 			case tok.Kind == Comment:
 				comments = append(comments, at)
-			case tok.Kind == StringLit, tok.Kind == ExpandString:
+			case tok.Kind == StringLit, tok.Kind == ExpandString, halfPair(tok):
 				strs = append(strs, at)
 			case tok.Kind == Punct && tok.Text == ";":
 				seps = append(seps, at)
