@@ -172,7 +172,7 @@ const (
 	commands                     // all the commands of a line, still to be folded
 	command                      // one of them, folded
 	decoded                      // what a script makes of bytes or numbers
-	before                       // what the decoders read in a script before it was folded
+	before                       // what decoders read in a script that is gone: folded, or decoded by another
 )
 
 // fresh returns the layers whose text is new, and scripts unless their text
@@ -357,7 +357,7 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 		changed = changed || folded[i] != text
 		var read []Layer
 		if f.Out != text || len(f.Decoded)+len(f.Sinks) > 0 {
-			read = readPayloads(joined(text))
+			read = readPayloads(joined(text), payloadDecoders)
 			if out := joined(f.Out); len(f.Sinks) > 0 && out != f.Out {
 				// The layers go on with the code that is run. Comments and
 				// broken statements, which do not fold, hold indicators too.
@@ -399,6 +399,16 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 // counting for a kilobyte more.
 const maxDecoded = 2 << 20
 
+// affords reports that s is new and small enough to be gone through, and counts
+// it.
+func (r *run) affords(s string) bool {
+	if len(s) > r.budget.MaxString {
+		return false
+	}
+	r.used += len(s) + 1<<10
+	return r.used <= maxDecoded && !r.seen[s]
+}
+
 // shown reports that text is, or is part of, what has been gone through. A list
 // that a script holds in pieces shows only its longest piece before the fold.
 func (r *run) shown(text string) bool {
@@ -420,10 +430,10 @@ func joined(text string) string {
 	return text
 }
 
-// readPayloads is what the decoders make of text, each of the first payload
+// readPayloads is what the decoders ds make of text, each of the first payload
 // that it finds.
-func readPayloads(text string) (read []Layer) {
-	for _, d := range payloadDecoders {
+func readPayloads(text string, ds []decoder) (read []Layer) {
+	for _, d := range ds {
 		if out, detail, ok := d.run(text); ok {
 			read = append(read, Layer{Technique: d.name + " (" + detail + ")", Output: out})
 		}
@@ -441,15 +451,12 @@ func readPayloads(text string) (read []Layer) {
 func (r *run) decoded(f ps.Folded, read []Layer) []remnant {
 	var out []remnant
 	add := func(s, name string, kind remnantKind) {
-		if len(s) > r.budget.MaxString {
-			return
-		}
 		for _, l := range read {
 			if l.Output == s {
 				name = l.Technique
 			}
 		}
-		if r.used += len(s) + 1<<10; r.used <= maxDecoded && !r.seen[s] {
+		if r.affords(s) {
 			out = append(out, remnant{[]string{s}, kind, name})
 		}
 	}
@@ -493,9 +500,10 @@ func (r *run) join(scripts []string) (text string, ok bool) {
 }
 
 // decode runs the regular expression decoders ds and returns what the first
-// one that applies to any of scripts makes of them.
+// one that applies to any of scripts makes of them. What the ones after it read
+// in the same scripts is kept to be searched.
 func (r *run) decode(scripts []string, ds []decoder) ([]Layer, []string) {
-	for _, d := range ds {
+	for n, d := range ds {
 		next := make([]string, len(scripts))
 		name := ""
 		for i, text := range scripts {
@@ -516,6 +524,19 @@ func (r *run) decode(scripts []string, ds []decoder) ([]Layer, []string) {
 			}
 		}
 		if out, ok := r.join(next); ok && name != "" {
+			for i, text := range scripts {
+				if d.edits || next[i] == text {
+					continue // is still there
+				}
+				for _, l := range readPayloads(text, ds[n+1:]) {
+					if len(r.rest) == 0 {
+						r.at = r.made
+					}
+					if r.affords(l.Output) {
+						r.rest = append(r.rest, remnant{[]string{l.Output}, before, l.Technique})
+					}
+				}
+			}
 			return []Layer{{Technique: name, Output: out}}, next
 		}
 	}
