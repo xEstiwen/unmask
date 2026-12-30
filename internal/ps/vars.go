@@ -1724,13 +1724,15 @@ func (e *Env) evalAfter(first, n Node) Value {
 // other modelled use.
 func (e *Env) enumMember(base Node, m *Member) (Value, bool) {
 	vr, ok := base.(*Var)
-	s, isStr := m.Name.(*Str)
-	if !ok || !isStr || s.Expand || m.Static || !m.Call || len(m.Args) != 0 || !strings.EqualFold(s.Value, "tostring") {
+	if !ok || m.Static || !m.Call || len(m.Args) != 0 {
 		return unknown, false
 	}
 	name, ok := e.enumName(vr.Name)
 	if !ok || !e.charge(2) {
 		return unknown, false
+	}
+	if s, ok := e.memberName(m); !ok || s != "tostring" {
+		return unknown, true
 	}
 	return strV(name), true
 }

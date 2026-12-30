@@ -417,11 +417,13 @@ func (e *Env) chain(n Node) Value {
 	handled := false
 	if len(spine) > 0 {
 		if m, ok := spine[len(spine)-1].(*Member); ok {
+			last := len(spine) - 1
 			if v, handled = e.objectMember(cur, m); !handled {
+				m, _, last = methodCall(spine, last)
 				v, handled = e.enumMember(cur, m)
 			}
 			if handled {
-				spine = spine[:len(spine)-1]
+				spine = spine[:last]
 			}
 		}
 	}
@@ -467,7 +469,9 @@ func (e *Env) chain(n Node) Value {
 		case *Binary:
 			v = e.binary(s.Op, v, s.R)
 		case *Member:
-			v = e.member(s, v)
+			var call *Member
+			call, s, i = methodCall(spine, i)
+			v = e.member(call, v)
 			if e.exec && s.Call {
 				e.called(s, v)
 			}
@@ -479,6 +483,32 @@ func (e *Env) chain(n Node) Value {
 		v = strV(sb.String())
 	}
 	return v
+}
+
+// methodCall is the member access at spine[i]. Written x.Name.Invoke(…) it calls
+// the method Name with the same arguments: call is then that call, node the
+// .Invoke(…) and next its place. An array as the only argument would be the
+// whole list of them, so that is not followed.
+func methodCall(spine []Node, i int) (call, node *Member, next int) {
+	m := spine[i].(*Member)
+	if i == 0 || m.Call {
+		return m, m, i
+	}
+	in, ok := spine[i-1].(*Member)
+	if !ok || in.Static || !in.Call {
+		return m, m, i
+	}
+	if name, ok := in.Name.(*Str); !ok || name.Expand || !strings.EqualFold(name.Value, "invoke") {
+		return m, m, i
+	}
+	if len(in.Args) == 1 {
+		switch unparen(in.Args[0]).(type) {
+		case *Str, *Num:
+		default:
+			return m, m, i
+		}
+	}
+	return &Member{Extent: in.Extent, X: m.X, Name: m.Name, Static: m.Static, Args: in.Args, Call: true}, in, i - 1
 }
 
 // ---- operators
@@ -1233,6 +1263,9 @@ func (e *Env) static(t, name string, call bool, args []Value) Value {
 	if t == "regex" && call && name == "matches" {
 		return e.charMatches(args)
 	}
+	if t == "environment" && call && name == "getenvironmentvariable" {
+		return e.environment(args)
+	}
 	if t != "string" {
 		return unknown
 	}
@@ -1261,6 +1294,19 @@ func (e *Env) static(t, name string, call bool, args []Value) Value {
 		}
 	}
 	return unknown
+}
+
+// environment is [Environment]::GetEnvironmentVariable(name), or the same
+// with the target 'Process': what $env:name reads. The other targets are in
+// the registry.
+func (e *Env) environment(args []Value) Value {
+	if len(args) != 1 && len(args) != 2 || args[0].Kind != VStr || args[0].S == "" || !e.bytes(len(args[0].S)) {
+		return unknown
+	}
+	if len(args) == 2 && (args[1].Kind != VStr || !strings.EqualFold(args[1].S, "process")) {
+		return unknown
+	}
+	return e.get(varRef{kind: refEnv, name: strings.ToLower(args[0].S)})
 }
 
 // charMatches is [regex]::Matches(s, '.'), from the end with the option

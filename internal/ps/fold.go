@@ -126,6 +126,7 @@ type folder struct {
 	first   Node            // what runs before the next command's name is read, if that may change a variable
 	ran     Node            // the last node that does nothing but run sinks
 	made    Node            // the last node that makes a script block of one, to be run
+	valueOf *Command        // the X of the last X.Value: only that is read of what it returns
 	funcs   map[string]bool // functions the script defines, once needed
 }
 
@@ -362,6 +363,11 @@ func (w *folder) chain(n Node, v Value, at place) {
 		}
 	}
 	if done == len(links) {
+		if m, ok := links[done-1].(*Member); ok && !m.Call && !m.Static {
+			if name, ok := w.literalName(m.Name); ok && strings.EqualFold(name, "value") {
+				w.valueOf, _ = unparen(base).(*Command)
+			}
+		}
 		w.node(base, at)
 	}
 	for i := done - 1; i >= 0; i-- {
@@ -521,9 +527,24 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 		w.ran = c // & ([scriptblock]::Create('…'))
 	}
 	cls, short := w.e.resolveCmd(name)
-	if !named || cls != clInert || hasCapture(c.Args) || hasBlockArg(c.Args) || !inertOK(short, c.Args) {
+	quiet := false
+	switch cls {
+	case clInert:
+		quiet = inertOK(short, c.Args)
+	case clGetVar, clGetItem, clGetChildItem:
+		// No one gets hold of the object it returns.
+		quiet = w.valueOf == c || cls == clGetVar && slices.ContainsFunc(c.Args, isValueOnly)
+	}
+	if !named || !quiet || hasCapture(c.Args) || hasBlockArg(c.Args) {
 		w.clean = false
 	}
+}
+
+// isValueOnly reports Get-Variable's -ValueOnly, which gives the value
+// without the variable object.
+func isValueOnly(arg Node) bool {
+	p, ok := arg.(*ParamArg)
+	return ok && len(p.Name) >= 2 && strings.HasPrefix("valueonly", p.Name)
 }
 
 // name writes out a command's name: bare when the call operator is then not

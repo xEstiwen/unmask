@@ -425,6 +425,25 @@ func FuzzFold(f *testing.F) {
 	})
 }
 
+// Reading a variable object for its .Value alone changes nothing.
+func TestFoldAfterReadingVariable(t *testing.T) {
+	checkSinks(t, map[string][]string{
+		`$x='a'; (gv ExecutionContext).Value.InvokeCommand.InvokeScript($x)`:                {"a"},
+		`$x='a'; (dir 'variable:ex*xt').Value.InvokeCommand.InvokeScript($x)`:               {"a"},
+		`$x='a'; (Get-Item variable:ExecutionContext).Value.InvokeCommand.InvokeScript($x)`: {"a"},
+		`$x='a'; (gv ExecutionContext -ValueOnly).InvokeCommand.InvokeScript($x)`:           {"a"},
+		`$x='a'; (gv 'ex*xt' -Val).InvokeCommand.InvokeScript($x)`:                          {"a"},
+		`$x='a'; (gv ExecutionContext -Verbose).InvokeCommand.InvokeScript($x)`:             nil,
+		// The object itself could be used to set the variable, and the
+		// arguments may have effects of their own.
+		`$x='a'; (gv x).Set('b').InvokeCommand.InvokeScript($x)`:              nil,
+		`$x='a'; (gv x -OutVariable x).Value.InvokeCommand.InvokeScript($x)`:  nil,
+		`$x='a'; (gv (foo)).Value.InvokeCommand.InvokeScript($x)`:             nil,
+		`$x='a'; (foo).Value.InvokeCommand.InvokeScript($x)`:                  nil,
+		`$x='a'; (gv y).Value.Change([ref]$x).InvokeCommand.InvokeScript($x)`: nil,
+	})
+}
+
 func TestFoldGiven(t *testing.T) {
 	given := map[string]string{"input": "a 1", "env:P": "b 2"}
 	for src, want := range map[string]string{

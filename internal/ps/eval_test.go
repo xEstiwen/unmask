@@ -2139,3 +2139,36 @@ func TestHoistWordsInPayload(t *testing.T) {
 		}
 	}
 }
+
+// x.Name.Invoke(…) calls the method through its object.
+func TestMethodInvoke(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`[string]::Join.Invoke('-','a','b')`, "a-b"},
+		{`'abc'.Replace.Invoke('b','x')`, "axc"},
+		{`'abc'.("Sub"+"string").Invoke(1).ToUpper.Invoke()`, "BC"},
+		{`-join $VerbosePreference.ToString.Invoke()[1,3]`, "ie"},
+		{`-join $VerbosePreference.("To"+"String").Invoke()[1,3]`, "ie"},
+	})
+	checkExecUnknown(t,
+		`$a='-','a'; [string]::Concat.Invoke($a)`, // an array is the list of arguments
+		`'abc'.Length.Invoke()`,
+		`'abc'.ToUpper.Invoke`,
+		`$x='a'; $o.Replace.Invoke('b','x'); $x`)
+}
+
+// [Environment]::GetEnvironmentVariable reads what $env: reads.
+func TestGetEnvironmentVariable(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`$env:x='a'; [Environment]::GetEnvironmentVariable('X')`, "a"},
+		{`$env:x='a'; [System.Environment]::GetEnvironmentVariable('x','Process')`, "a"},
+		{`$t=[type]('Environ'+'ment'); $env:x='a'; $t::("GetEnvironment"+"Variable").Invoke('x','proCESS')`, "a"},
+	})
+	checkExecUnknown(t,
+		`[Environment]::GetEnvironmentVariable('x')`,
+		`$env:x='a'; [Environment]::GetEnvironmentVariable('x','User')`, // the registry's, not the process's
+		`$env:x='a'; [Environment]::GetEnvironmentVariable('x','Machine')`,
+		`$env:x='a'; [Environment]::GetEnvironmentVariable('x','no')`,
+		`$env:x='a'; [Environment]::GetEnvironmentVariable('x','Process',1)`,
+		`$env:x='a'; [Environment]::GetEnvironmentVariables('x')`,
+		`$env:x='a'; [Environment]::SetEnvironmentVariable('x','b'); $env:x`)
+}

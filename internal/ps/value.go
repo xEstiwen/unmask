@@ -82,7 +82,7 @@ var systemTypes = map[string]string{
 	"system.int16": "short", "system.int32": "int", "system.int64": "long",
 	"system.byte": "byte", "system.boolean": "bool", "system.object": "object",
 	"system.array": "array", "system.type": "type",
-	"system.convert": "convert", "system.math": "math",
+	"system.convert": "convert", "system.math": "math", "system.environment": "environment",
 	"system.text.encoding":                     "text.encoding",
 	"system.management.automation.scriptblock": "scriptblock",
 	"system.text.regularexpressions.regex":     "regex",
