@@ -105,8 +105,8 @@ func TestOpenUnknownValues(t *testing.T) {
 		// What s runs the second time sets y.
 		{`cmd /v /c "set y=a& set s=echo& for %i in (1 2) do (powershell iex $env:y& !s! z& set s=set y=b)"`,
 			list{`set y=a`, `set s=echo`, `for %i in (1 2) do`, `!s! z`, `set s=set y=b`}},
-		{`cmd /c "set y=a& call :sub & powershell iex $env:y"`, list{`set y=a`, `:sub`}},
-		{`cmd /c "set y=a& call x & powershell iex $env:y"`, list{`set y=a`, `x`}},
+		{`cmd /c "set y=a& call :sub & powershell iex $env:y"`, list{`set y=a`, `call :sub`}},
+		{`cmd /c "set y=a& call x & powershell iex $env:y"`, list{`set y=a`, `call x`}},
 		{`cmd /c "set y=a& "c:\x y\z.BAT" 1 & powershell iex $env:y"`, list{`set y=a`, `"c:\x y\z.BAT" 1`}},
 		{`cmd /c "set y=a& %q% y=b & powershell iex $env:y"`, list{`set y=a`, `%q% y=b`}},
 		{`cmd /c "set y=a& set %q%=b & powershell iex $env:y"`, list{`set y=a`, `set %q%=b`}},
@@ -114,7 +114,7 @@ func TestOpenUnknownValues(t *testing.T) {
 		{`cmd /c "set y=1& set /a "z=2, y+=1" & powershell iex $env:y"`, list{`set y=1`, `set /a "z=2, y+=1"`}},
 		{`cmd /c "set path=a& path b& powershell iex $env:path"`, list{`set path=a`, `path b`}},
 		{`cmd /c "set y=a& (set y=b)|more& powershell iex $env:y"`, list{`set y=a`, `set y=b`, `more`}},
-		{`cmd /c "set y=a& start set y=b& powershell iex $env:z"`, list{`set y=a`, `set y=b`}},
+		{`cmd /c "set y=a& start /b set y=b& powershell iex $env:z"`, list{`set y=a`, `start /b set y=b`}},
 		// The command in front decides whether it is set.
 		{`cmd /c "set y=a|| set y=b& powershell iex $env:y"`, list{`set y=a`, `set y=b`}},
 		{`cmd /c "set y=a& foo && set y=b & powershell iex $env:y"`, list{`set y=a`, `foo`, `set y=b`}},

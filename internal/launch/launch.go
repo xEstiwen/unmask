@@ -52,7 +52,8 @@ type Result struct {
 	// taken out and the variables filled in as cmd does it. What a script
 	// already shows, like the value of a variable that it runs, is left out.
 	// The text of a -Command that runs a variable or the pipe is here as
-	// well, if it does anything else.
+	// well, if it does anything else. The options of the launchers themselves
+	// are not.
 	Rest []string
 	// Steps is what folding took from the budget, also when s is no launcher.
 	Steps int
@@ -594,6 +595,7 @@ var (
 	operandRe = regexp.MustCompile(`(?i)^(?:-(?:join|split|not|bnot)\b|[-+!]|\d)`)
 	proseRe   = regexp.MustCompile(`(?i)^(?:` + functional + `|an?|with|to|parameter|option|switch|flag|argument)\s+[a-z]|` +
 		`^[({]*(?:` + cmdletName + `|` + aliasName + `)[)}]*\s+(?:cmdlets?|` + functional + `)(?:[\s.,;]|$)|^\([\w-]+\)\s+[a-z]`)
+	splitRe  = regexp.MustCompile(`([A-Za-z])(?:''|"")+\b`)
 	printsRe = regexp.MustCompile(`(?i)^(?:write|out)-|^(?:echo|write)\s`)
 	cmdletRe = regexp.MustCompile(`(?i)^` + cmdletName + `$`)
 	plainRe  = regexp.MustCompile(`^[A-Za-z]+[.,:!?]?$`)
@@ -641,9 +643,11 @@ func isCode(text string) bool {
 	}
 }
 
-// plainStart is the start of text, without the backticks that hide names.
+// plainStart is the start of text, without the backticks and empty strings
+// that hide names.
 func plainStart(text string) string {
-	return strings.TrimSpace(strings.ReplaceAll(text[:min(len(text), 4096)], "`", ""))
+	text = strings.ReplaceAll(text[:min(len(text), 4096)], "`", "")
+	return strings.TrimSpace(splitRe.ReplaceAllString(text, "$1"))
 }
 
 func beginsCode(text string) bool {
@@ -1392,6 +1396,7 @@ func builtin(s, name string) (rest string, ok bool) {
 // another process.
 func (l *line) command(s, files string, sh *shell, piped bool) *string {
 	none := ""
+	text := strings.TrimSpace(s) + files
 	called, started := false, false
 	for {
 		s = strings.TrimLeft(s, " \t@,;=")
@@ -1407,7 +1412,6 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 		l.leave(files, "")
 		return &none
 	}
-	text := strings.TrimRight(s, " \t") + files
 	piped = piped || started // so does start
 	if rest, ok := builtin(s, "echo"); ok {
 		value := ""
@@ -1435,7 +1439,7 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 		return &none
 	}
 	if _, ok := builtin(s, "rem"); ok {
-		l.leave(s, "")
+		l.leave(text, "")
 		return &none
 	}
 	for _, name := range []string{"path", "prompt"} {

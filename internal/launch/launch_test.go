@@ -196,7 +196,7 @@ func TestUnwrapProse(t *testing.T) {
 	for _, code := range []string{
 		`Write-Host this is the end`, `echo and that is all you get`, `Get-Command cmd`, `$a = 1; $a`, `(gc a.txt) -join ''`, `(1..3)|%{$_}`,
 		`[Convert]::ToInt32(1)`, `.\a.ps1 is it`, `. .\a.ps1`, `&('i'+'ex') 1`, `.( 'i'+'ex') 1`, `if ($x) {1}`, `foreach($i in 1){$i}`,
-		`sleep 5; iex $x`, `foo; iex $x`, "i`ex $x", "I`Nvoke-ExpressIon 1", `1..3 | % {$_}`, `C:\x\a.exe is`, `-join $x`,
+		`sleep 5; iex $x`, `foo; iex $x`, `i''ex 'a'`, "i`ex $x", "I`Nvoke-ExpressIon 1", `1..3 | % {$_}`, `C:\x\a.exe is`, `-join $x`,
 	} {
 		if !strings.HasPrefix(code, "-") {
 			checkUnwrap(t, []wantCase{{`powershell -nop ` + code, "ps", code}})
