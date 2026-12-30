@@ -99,7 +99,8 @@ here; two differences were worked around in `generate.ps1`.
 - One plaintext uses double quotes (`Write-Host "Hello from example.com" ...`).
   Invoke-Obfuscation's own quoting for it in the `launcher-*` files is not
   always valid `cmd.exe` syntax; 5 of the 50 records per launcher file are
-  affected.
+  affected. In `launcher-wmic` it is 15, because the payload is also split at
+  its commas.
 - Static checks at generation time (data only, nothing executed): in every
   record of `encoding-1`, `-2`, `-3`, `-4`, `-6` and `compress-1` the plaintext
   can be recovered from the obfuscated text. `encoding-5` (AES) was not
