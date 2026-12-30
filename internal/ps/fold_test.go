@@ -1,0 +1,396 @@
+package ps
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type foldCase struct{ src, want string }
+
+func checkFold(t *testing.T, cases []foldCase) {
+	t.Helper()
+	for _, c := range cases {
+		got := checkEdits(t, c.src, DefaultBudget())
+		if got != c.want {
+			t.Errorf("Fold(%q)\n got %q\nwant %q", c.src, got, c.want)
+		}
+		if again, _ := Fold(got, DefaultBudget()); again != got {
+			t.Errorf("Fold(%q) is not stable: %q", got, again)
+		}
+	}
+}
+
+func checkUnfolded(t *testing.T, srcs ...string) {
+	t.Helper()
+	for _, src := range srcs {
+		if got, _ := Fold(src, DefaultBudget()); got != src {
+			t.Errorf("Fold(%q) = %q, want it unchanged", src, got)
+		}
+	}
+}
+
+func TestFoldRewrite(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`&('Wri'+'te-Host') ("{1}{0}" -f 'lo','hel')`, `Write-Host 'hello'`},
+		{`.("{0}{1}" -f 'Get-','Item') x`, `Get-Item x`},
+		{`(New-Object Net.WebClient).("Down"+"loadString")('u')`, `(New-Object Net.WebClient).DownloadString('u')`},
+		{`New-Object ([Type]('Net.'+'WebClient'))`, `New-Object Net.WebClient`},
+		{`New-Object -TypeName ([Type]('Net.'+'WebClient'))`, `New-Object -TypeName Net.WebClient`},
+		{`([Type]('Net.'+'Dns'))::GetHostName()`, `[Net.Dns]::GetHostName()`},
+		{`$x = "it"+"'s"`, `$x = 'it''s'`},
+		{"$x = 'a'+\"\u2019\u2018\u201a\u201b'\"", "$x = 'a\u2019\u2019\u2018\u2018\u201a\u201a\u201b\u201b'''"},
+		{`$x = 'a'+"$" + 'b' + "` + "`n" + `"`, "$x = 'a$b\n'"},
+		// The largest constant part folds, not only whole expressions.
+		{`Write-Host ('a'+'b'+$env:USERNAME+('c'+'d'))`, `Write-Host ('ab'+$env:USERNAME+'cd')`},
+		{`Write-Host ('a'+'b','c')`, `Write-Host 'ab c'`},
+		{`Write-Host (('a'+'b'),'c')`, `Write-Host ('ab','c')`},
+		{`foo ('a'+'b,c').Split(',')`, `foo ('ab,c').Split(',')`},
+		{`('a'+'b,c').Split(',') | foo`, `'ab,c'.Split(',') | foo`},
+		{`"$env:USERNAME: $('a'+'b')"`, `"$env:USERNAME: $('ab')"`},
+		// Spelling: braces, backticks and quotes that change nothing.
+		{"${C} = &('gc'+'i') ${env:Temp}", "$C = gci $env:Temp"},
+		{"I`E`X $y", "IEX $y"},
+		{"$x.\"re`plAce\"('a')", "$x.replAce('a')"},
+		{"${a b} = 'a'+'b'", "${a b} = 'ab'"},
+	})
+}
+
+// TestFoldVariables: a statement is folded with the variables as they are
+// before it runs.
+func TestFoldVariables(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`$a = 'Net'+'.'; $b = $a + 'Web' + 'Client'`, `$a = 'Net.'; $b = 'Net.WebClient'`},
+		{`$a='x'+'y'; $a = $a+'z'+'w'; foo ($a+'1'+'2')`, `$a='xy'; $a = 'xyzw'; foo 'xyzw12'`},
+		{`$c = 'Write-'+'Host'; & $c 'x'`, `$c = 'Write-Host'; Write-Host 'x'`},
+		{`$m = 'Down'+'load'; $w.$m('u')`, `$m = 'Download'; $w.Download('u')`},
+		// A variable on its own already shows where its value comes from.
+		{`$u = 'ht'+'tp'; foo $u ($u)`, `$u = 'http'; foo $u ($u)`},
+		{`sv o ('a'+'b'); foo ((gv o).Value+'c')`, `sv o 'ab'; foo 'abc'`},
+	})
+	checkFold(t, []foldCase{
+		// The write comes first, so what the second operand reads is not
+		// the value from before the statement.
+		{`$x='a'; $q = ($x='b'+'c')+$env:q+($x+'d'+'e')`, `$x='a'; $q = ($x='bc')+$env:q+($x+'d'+'e')`},
+		{`$x='a'; foo ($x='b'+'c') ($x+'d'+'e')`, `$x='a'; foo ($x='bc') ($x+'d'+'e')`},
+		{`$x='a'; bar | foo ($x+'d'+'e') ('1'+'2')`, `$x='a'; bar | foo ($x+'d'+'e') '12'`},
+		{`$x='a'; foo { $x+'d'+'e' } ('1'+'2')`, `$x='a'; foo { $x+'d'+'e' } '12'`},
+		// The sink never runs, so neither did what its argument sets.
+		{`$x='a'; $false -and (iex ("$(sv x 'b')"+'c')); foo ($x+'d'+'e') ('1'+'2')`, `$x='a'; $false -and (iex ("$(sv x 'b')"+'c')); foo ($x+'d'+'e') '12'`},
+		{`$x='a'; bar; foo ($x+'d'+'e') ('1'+'2')`, `$x='a'; bar; foo ($x+'d'+'e') '12'`},
+		{`$x='a'; foo ($x+'d'+'e'); trap {}; 'a'+'b'`, `$x='a'; foo ($x+'d'+'e'); trap {}; 'ab'`},
+	})
+}
+
+// TestFoldInsideStatements: loops, conditions, functions and blocks fold what
+// is constant on its own; a variable there has no known value.
+func TestFoldInsideStatements(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`$x='q'; if ($a) { foo ('a'+'b') ($x+'b') } else { $z = "{1}{0}" -f 'd','c' }`, `$x='q'; if ($a) { foo 'ab' ($x+'b') } else { $z = 'cd' }`},
+		{`function f($p='a'+'b', $q) { return 'c'+'d' }`, `function f($p='ab', $q) { return 'cd' }`},
+		{`foreach ($i in ('a'+'b')) { while (1) { try { &('fo'+'o') ('a'+'b') } catch {} } }`, `foreach ($i in ('ab')) { while (1) { try { foo 'ab' } catch {} } }`},
+		{`$o.P = 'a'+'b'; [string]$s = ('a'+'b')`, `$o.P = 'ab'; [string]$s = 'ab'`},
+		{`foo @{ ('a'+'b') = 'c'+'d'; k = ('e'+'f') }`, `foo @{ ('a'+'b') = 'cd'; k = 'ef' }`},
+		{`param([string]$p = ('a'+'b'), $q)`, `param([string]$p = 'ab', $q)`},
+		{`& { foo ('a'+'b') }`, `& { foo 'ab' }`},
+		{`foo ('a'+'b'`, `foo 'ab'`},
+	})
+	// In a call's arguments a comma separates them; read as a statement it
+	// would bind tighter than the +.
+	checkUnfolded(t, `$o.M('a'+'b','c').P = 1`)
+}
+
+func TestFoldLeavesUnknown(t *testing.T) {
+	checkUnfolded(t,
+		`Write-Host ($env:USERNAME + 'x')`,
+		`foo ([char]39) (1+2) $true`, // not strings
+		`$x = [int][char]'a'`,        // a string there would not cast
+		`foreach ($i in 1..3) { $x = $x + 'y' }; foo ($x + 'y')`,
+		`$i++; ($x = 'a'); [ref]$x`,
+		"foo `$x `\"hi`\" C:\\a\\b -Name:$y",
+		`&('if') 1`, // bare it would be the keyword
+		`$h = @{ a = 1 }; foo $h.a`,
+		"'abc", `"abc $(`, `$(`, `@{`, `foo (`, `[`, ``,
+	)
+}
+
+// TestFoldGlue: a replacement reads as the value whatever stands next to it.
+func TestFoldGlue(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`foo('a'+'b')`, `foo 'ab'`},
+		{`foo a('a'+'b')`, `foo a 'ab'`},
+		{`foo ('a'+'b')('c'+'d')`, `foo 'ab' 'cd'`},
+		{`foo ('a'+'b')$x`, `foo ('ab')$x`},
+		{`&('fo'+'o')('x')`, `foo('x')`},
+		{`&('fo'+'o') -x`, `foo -x`},
+		{`1|&('fo'+'o');&('ba'+'r')`, `1|foo;bar`},
+		{`foo -p:('a'+'b') -q`, `foo -p:'ab' -q`},
+		{`if (1) { return('a'+'b') }`, `if (1) { return 'ab' }`},
+		{`& ('C:\a b'+'.exe') 1`, `& 'C:\a b.exe' 1`},
+		{`$x.('a '+'b')`, `$x.'a b'`},
+		{`$x.('a'+'b').c`, `$x.ab.c`},
+		{`function foo {}; .('fo'+'o') 1; .('ba'+'r') 1`, `function foo {}; . foo 1; bar 1`},
+		// Inside a string that the outer quotes read first.
+		{`"$u$('a'+'""'+'b')$('c'+'d')"`, `"$u$('a'+'""'+'b')$('cd')"`},
+	})
+}
+
+// everydayScripts hide nothing: what is constant in them is written the way
+// people write it.
+var everydayScripts = []string{
+	`$d = 'C:\Logs'; $f = "$d\app.log"; Get-Content $f`,
+	`$d = 'C:\Logs'; Get-Content ($d + '\app.log')`,
+	`$n = 'x'; Write-Host ('=' * 60); Write-Host ("{0}: {1}" -f $n, $n)`,
+	`$p = 'a','b'; $s = $p -join ', '; Write-Host $s.ToUpper()`,
+	`$exe = 'git'; & $exe status; & 'git' status; & "$exe" status`,
+	`$n = ' a '; $n.Trim(); $n -replace 'a','b'; [string]$n`,
+	`$t = 60 * 5; Start-Sleep ($t + 1); $a = 1..10`,
+}
+
+func TestFoldEveryday(t *testing.T) {
+	checkUnfolded(t, everydayScripts...)
+	// Next to an obfuscated expression the same ones do fold: the value is
+	// what a reader wants then.
+	checkFold(t, []foldCase{
+		{`$h = 'exam'+'ple.com'; iwr "http://$h/a"`, `$h = 'example.com'; iwr 'http://example.com/a'`},
+	})
+}
+
+func checkSinks(t *testing.T, cases map[string][]string) {
+	t.Helper()
+	for src, want := range cases {
+		if _, sinks := Fold(src, DefaultBudget()); !slices.Equal(sinks, want) {
+			t.Errorf("Fold(%q): sinks %q, want %q", src, sinks, want)
+		}
+	}
+}
+
+func TestFoldSinks(t *testing.T) {
+	for _, src := range []string{
+		`iex ('Write-'+'Host x')`,
+		`&($ShellId[1]+$ShellId[13]+'x') 'Write-Host x'`,
+		`.($PSHome[4]+$PSHome[30]+'x') 'Write-Host x'`,
+		`.($env:ComSpec[4,24,25]-join'') 'Write-Host x'`,
+		`'Write-Host x' | &($VerbosePreference.ToString()[1,3]+'x'-join'')`,
+		`Invoke-Expression -Command 'Write-Host x'`,
+		`Invoke-Expression -c:'Write-Host x'`,
+		`Microsoft.PowerShell.Utility\Invoke-Expression 'Write-Host x'`,
+		`$x = 'Write-'+'Host x'; iex $x`,
+		`$x = 'Write-Host x'; $x | iex`,
+		`$n = 'i'+'ex'; . $n 'Write-Host x'`,
+		`foo; iex ('Write-'+'Host x'); bar`,
+		`if ($a) { iex ('Write-'+'Host x') }`,
+		`$r = iex 'Write-Host x'`,
+		`[scriptblock]::Create('Write-'+'Host x')`,
+		`& ([scriptblock]::Create('Write-Host x'))`,
+		`[ScriptBlock]::Create('Write-Host x').Invoke()`,
+		`[scriptblock]::("Cre"+"ate").Invoke('Write-Host x')`,
+		`([Type]'ScriptBlock')::Create('Write-Host x')`,
+		`$ExecutionContext.InvokeCommand.InvokeScript('Write-Host x')`,
+		`$ExecutionContext."InvokeCommand".("Invoke"+"Script").Invoke('Write-Host x')`,
+		`$ExecutionContext.InvokeCommand.NewScriptBlock('Write-Host x')`,
+		`[PowerShell]::Create().AddScript('Write-Host x').Invoke()`,
+		// The argument is evaluated with its own side effects.
+		`iex ("$(sv ofs '')"+[string]('Write-','Host x')+"$(sv ofs ' ')")`,
+		`("$(sv ofs '')"+[string]('Write-','Host x')) | iex`,
+	} {
+		checkSinks(t, map[string][]string{src: {"Write-Host x"}})
+	}
+	checkSinks(t, map[string][]string{
+		`iex 'a 1'; iex 'b 2'`:                 {"a 1", "b 2"},
+		`'a 1','b 2' | iex`:                    {"a 1", "b 2"},
+		`iex $y`:                               nil,
+		`$x='a'; foo; iex $x`:                  nil, // foo may have changed it
+		`$x='a'; foreach ($i in 1) { iex $x }`: nil,
+		`iex 'a' 'b'`:                          nil, // refused by PowerShell
+		`& 'Write-Host x'`:                     nil, // a command of that name
+		`foo 'x'; [string]::Join('','a')`:      nil,
+		`$o.Create('x'); [foo]::Create('x')`:   nil,
+		`$x='a'; iex ($x='b')`:                 {"b"},
+	})
+}
+
+func TestFoldScriptWhole(t *testing.T) {
+	for src, want := range map[string]bool{
+		`iex 'x'`: true, `('x' | iex)`: true, `& ([scriptblock]::Create('x'))`: true,
+		`[scriptblock]::Create('x').Invoke()`: true, `$ExecutionContext.InvokeCommand.InvokeScript('x')`: true,
+		`iex 'x';`: true, "iex 'x' # done": true,
+		`$a = 1; iex 'x'`: false, `iex 'x'; foo`: false, `$r = iex 'x'`: false, `iex 'x' | foo`: false,
+		`iex 'x' -Verbose`: false, `foo (iex 'x')`: false, `[scriptblock]::Create('x')`: false,
+		`if (1) { iex 'x' }`: false, `& ([scriptblock]::Create('x')) 1`: false,
+	} {
+		if got := FoldScript(src, DefaultBudget()); got.Whole != want || len(got.Sinks) != 1 {
+			t.Errorf("FoldScript(%q): Whole %v, sinks %q, want %v", src, got.Whole, got.Sinks, want)
+		}
+	}
+}
+
+// foldedValues re-reads what Fold wrote: every replacement has to evaluate to
+// the value it stands for.
+func TestFoldReadsBack(t *testing.T) {
+	values := []string{"a", "it's", "\u2018\u2019\u201a\u201b'", "$x $(1)", "`n\"\"", "a\r\nb\n", "'@\n", "a;b|c", "#x", "<#", "-f", " ", "{0}", "\u00e9\u201c\u201d\u201e", "--%", "\x00", ""}
+	contexts := []string{"$r = %", "$r = %+$u", "$r = $u+%", "foo %", "foo x%", "foo %;$r", "foo %,$u", "foo -a:% b", "$r = (%).Foo", "foo (%).Foo", "$r = $u -f%", "@{a=%}", "if (%) { % }", "foo\n%", "\"$u$(foo %)\"", "& { % }"}
+	for _, v := range values {
+		expr := "('q'+" + quoteLit(v) + ")"
+		for _, c := range contexts {
+			src := strings.ReplaceAll(c, "%", expr)
+			if strings.Contains(c, `"$u`) && hasDoubleQuote(v) {
+				continue // a double quote would end the string around it
+			}
+			out, _ := Fold(src, DefaultBudget())
+			if out == src {
+				t.Errorf("%q does not fold", src)
+				continue
+			}
+			got, want := literals(Tokenize(out)), "q"+v
+			if len(got) == 0 || slices.ContainsFunc(got, func(s string) bool { return s != want }) {
+				t.Errorf("Fold(%q) = %q, which holds %q, want only %q", src, out, got, want)
+			}
+		}
+	}
+}
+
+// checkEdits folds src and checks that every edit reads, where it now stands,
+// as the token it was written as: nothing next to it runs into it.
+func checkEdits(t *testing.T, src string, b Budget) string {
+	t.Helper()
+	w, f := foldScript(src, b)
+	if f.Out == src {
+		return src
+	}
+	at := map[int]Token{}
+	for _, tok := range Tokenize(f.Out) {
+		at[tok.Pos] = tok
+	}
+	var strs [][2]int // expandable strings of src, whose code is no token
+	for _, tok := range Tokenize(src) {
+		if tok.Kind == ExpandString {
+			strs = append(strs, [2]int{tok.Pos, tok.End})
+		}
+	}
+	shift, done := 0, 0
+	for _, e := range w.edits { // sorted by splice
+		if e.pos < done {
+			t.Errorf("Fold(%q): the edit %q overlaps another", src, e.text)
+			continue
+		}
+		done = e.end
+		text := strings.TrimLeft(e.text, " ")
+		pos := e.pos + shift + len(e.text) - len(text)
+		shift += len(e.text) - (e.end - e.pos)
+		text = strings.Trim(text, " ()")
+		if text == "" || slices.ContainsFunc(strs, func(s [2]int) bool { return s[0] < e.pos && e.pos < s[1] }) {
+			continue
+		}
+		if f.Out[pos] == '(' {
+			pos++
+		}
+		if text[0] == '.' { // ". name"
+			pos, text = pos+2, text[2:]
+		}
+		if tok := at[pos]; tok.Text != text {
+			t.Errorf("Fold(%q) = %q: %q reads as %v %q", src, f.Out, text, tok.Kind, tok.Text)
+		}
+	}
+	return f.Out
+}
+
+// literals are the values of the string literals in toks, also inside the
+// $( … ) of expandable strings.
+func literals(toks []Token) []string {
+	var out []string
+	for _, t := range toks {
+		if t.Kind == StringLit {
+			out = append(out, t.Value)
+		}
+		for _, p := range t.Parts {
+			if p.Expr && strings.HasPrefix(p.Lit, "$(") {
+				out = append(out, literals(Tokenize(p.Lit[2:len(p.Lit)-1]))...)
+			}
+		}
+	}
+	return out
+}
+
+func TestFoldBudget(t *testing.T) {
+	b := DefaultBudget()
+	b.MaxString = 20
+	if out, sinks := Fold(`iex ('aaaaaaaaaaaa'+'bbbbbbbbbbbbbbbbb')`, b); len(sinks) != 0 || strings.Contains(out, "ab") {
+		t.Errorf("a string over MaxString: %q, %q", out, sinks)
+	}
+	// Many small folds of one long variable must not add up past the cap.
+	b.MaxString = 1000
+	src := "$x='" + strings.Repeat("a", 400) + "';" + strings.Repeat("foo ('b'+'c'+$x);", 50)
+	if out, _ := Fold(src, b); len(out) > max(len(src), b.MaxString) {
+		t.Errorf("output of %d bytes from %d with MaxString %d", len(out), len(src), b.MaxString)
+	}
+	b = DefaultBudget()
+	b.Steps = 0
+	if out, _ := Fold(`foo ('a'+'b')`, b); out != `foo ('a'+'b')` {
+		t.Errorf("no steps: %q", out)
+	}
+}
+
+func TestFoldHostile(t *testing.T) {
+	for name, unit := range map[string]string{
+		"parens": "(", "blocks": "{", "subs": "$(", "hash": "@{a=", "ifs": "if(1){", "bad groups": "(a b) c (", "strings": `"$(`,
+		"concat": "'a'+", "unknown concat": "$u+'a'+", "mixed": "'a'+$u+", "index": "x[0]", "commas": "1,", "strs": "('a'+'b'),",
+		"stmts": "foo ('a'+'b');", "vars": "$x='a';", "assign": "$x=", "calls": ".a('b')", "sinks": "iex 'a';", "pipes": "'a'|iex|",
+		"opaque": "$x.y=('a'+'b');", "calls2": "$x.y(('a'+'b'),", "elses": "if(1){'a'+'b'}else{", "fn": "function f($a='b'+'c'){", "tail": "$x.y=",
+		"adds": "1+", "indexes": "[0]", "bt": "a`b ", "quotes": "'", "dq": "\"",
+	} {
+		for _, prefix := range []string{"", "$x", "$b+", "'a"} {
+			size := 1 << 18
+			if prefix != "" {
+				size = 1 << 14
+			}
+			src := prefix + strings.Repeat(unit, size/len(unit))
+			start := time.Now()
+			out, _ := Fold(src, DefaultBudget())
+			if d := time.Since(start); d > time.Second*raceScale() {
+				t.Errorf("%s after %q: %v", name, prefix, d)
+			}
+			if len(out) > max(len(src), DefaultBudget().MaxString) {
+				t.Errorf("%s: %d bytes out", name, len(out))
+			}
+		}
+	}
+}
+
+func FuzzFold(f *testing.F) {
+	for _, s := range everydayScripts {
+		f.Add(s)
+	}
+	for _, s := range []string{
+		`&('Wri'+'te-Host') ("{1}{0}" -f 'lo','hel')`, `$x='a'+'b'; iex $x | foo`, `"$u$('a'+'b')"`, `$o.P=('a'+'b'); if(1){.('a'+'b')'c'}`,
+		"I`E`X ${a}.\"b`c\"", `'a' | &($ShellId[1]+$ShellId[13]+'x')`, `@{a='b'+'c'}`, `function f($a='b'+'c',$d){return('e'+'f')}`,
+	} {
+		f.Add(s)
+	}
+	b := DefaultBudget()
+	b.Steps, b.MaxString = 50_000, 1<<16
+	f.Fuzz(func(t *testing.T, src string) {
+		_, sinks := Fold(src, b)
+		out := checkEdits(t, src, b)
+		if len(out) > max(len(src), b.MaxString) {
+			t.Fatalf("%d bytes out of %d", len(out), len(src))
+		}
+		for _, s := range sinks {
+			if len(s) > b.MaxString {
+				t.Fatalf("a sink of %d bytes", len(s))
+			}
+		}
+		// Folding again may find more once, never without end.
+		for i := 0; ; i++ {
+			next, _ := Fold(out, b)
+			if next == out {
+				return
+			}
+			if i == 8 {
+				t.Fatalf("Fold(%q) does not settle: %q, then %q", src, out, next)
+			}
+			out = next
+		}
+	})
+}

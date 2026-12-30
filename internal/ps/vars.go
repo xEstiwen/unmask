@@ -289,6 +289,20 @@ func (e *Env) Exec(s *Script) {
 	}
 }
 
+// ExecValue runs n as Exec runs a statement of the script it last saw, side
+// effects included, and returns its value.
+func (e *Env) ExecValue(n Node) Value {
+	if e.dead {
+		return e.Eval(n)
+	}
+	saved := e.exec
+	e.exec = true
+	defer func() { e.exec = saved }()
+	e.newGen()
+	e.depth = 0
+	return e.eval(n)
+}
+
 // newGen starts a new execution instance: a statement, or one element of
 // a ForEach-Object body. done marks from other instances do not count.
 func (e *Env) newGen() {

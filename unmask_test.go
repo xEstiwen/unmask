@@ -99,7 +99,7 @@ func TestCharCodesAndConcat(t *testing.T) {
 	}
 
 	r = Run(`$u = "ht"+"tps://example.com"`, Options{})
-	if !strings.Contains(last(r), `"https://example.com"`) {
+	if !strings.Contains(last(r), `'https://example.com'`) {
 		t.Errorf("double-quoted concat result %q", last(r))
 	}
 }
@@ -176,6 +176,86 @@ func TestNoFalsePositives(t *testing.T) {
 		r := Run(in, Options{})
 		if len(r.Layers) != 0 {
 			t.Errorf("%s: unexpected layers %+v", name, r.Layers)
+		}
+	}
+}
+
+func layersOf(r Result) string {
+	var b strings.Builder
+	for _, l := range r.Layers {
+		fmt.Fprintf(&b, "[%s: %q]", l.Technique, l.Output)
+	}
+	return b.String()
+}
+
+func TestRunFoldThenIex(t *testing.T) {
+	for in, want := range map[string]string{
+		`iex ("{1}{0}" -f 'Host ok','Write-')`: `[iex: "Write-Host ok"]`,
+		`('Write-'+'Host ok') | iex`:           `[iex: "Write-Host ok"]`,
+		`iex "iex ('Write-'+'Host ok')"`:       `[iex: "iex ('Write-'+'Host ok')"][iex: "Write-Host ok"]`,
+		`&('Wri'+'te-Host') ('o'+'k')`:         `[fold: "Write-Host 'ok'"]`,
+		"\ufeffiex ('Write-'+'Host ok')":       `[iex: "Write-Host ok"]`,
+		"\ufeffWrite-Host":                     ``,
+		// The rest of the script is shown before the code it runs, and
+		// several pieces of code follow one another as they run.
+		`$a = 'b'+'c'; iex ('Write-'+'Host ok')`: `[fold: "$a = 'bc'; iex 'Write-Host ok'"][iex: "Write-Host ok"]`,
+		`foo; iex 'Write-Host ok'`:               `[iex: "Write-Host ok"]`,
+		`iex ('a '+'1'); iex ('b '+'2')`:         `[fold: "iex 'a 1'; iex 'b 2'"][iex: "a 1\nb 2"]`,
+	} {
+		if got := layersOf(Run(in, Options{})); got != want {
+			t.Errorf("Run(%q)\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
+// Log events cut scripts off anywhere.
+func TestMangledInput(t *testing.T) {
+	for _, in := range []string{`"iex ('a'+'b`, `iex ("{0}" -f 'x'`, `iex ('a'+'b`, `iex ("{0}" -f 'x`, "\xff\xfe'a'+'b'", `$(`, `@'`, "`"} {
+		_ = Run(in, Options{})
+	}
+	if got := last(Run(`iex ("{1}{0}" -f 'Host ok','Write-'`, Options{})); got != "Write-Host ok" {
+		t.Errorf("unclosed parenthesis: %q", got)
+	}
+	if got := last(Run(`&('Write-'+'Host') ('a'+'b'); $x = 'c`, Options{})); got != "Write-Host 'ab'; $x = 'c" {
+		t.Errorf("cut off in a string: %q", got)
+	}
+}
+
+func TestNoFalsePositivesScript(t *testing.T) {
+	script := `param([string]$Path = 'C:\Logs', [int]$Days = 30)
+$ErrorActionPreference = 'Stop'
+$limit = (Get-Date).AddDays(-$Days)
+$count = 0
+$report = "$Path\report.txt"
+$line = '-' * 60
+foreach ($file in Get-ChildItem -Path $Path -Filter *.log | Where-Object { $_.LastWriteTime -lt $limit }) {
+    try {
+        Remove-Item -Path $file.FullName -Force
+        $count++
+    } catch {
+        Write-Warning ("Could not remove {0}: {1}" -f $file.Name, $_.Exception.Message)
+    }
+}
+$summary = @{ Path = $Path; Removed = $count }
+Add-Content -Path $report -Value ($line + "\r\n" + $summary.Path)
+Write-Output "Done: $count"
+`
+	if r := Run(script, Options{}); len(r.Layers) != 0 {
+		t.Errorf("unexpected layers %s", layersOf(r))
+	}
+}
+
+func TestMaxSteps(t *testing.T) {
+	if r := Run(`iex ('Write-'+'Host ok')`, Options{MaxSteps: 5}); strings.Contains(layersOf(r), "[iex") {
+		t.Errorf("folded on 5 steps: %s", layersOf(r))
+	}
+}
+
+func TestLayersStayWithinMaxOutput(t *testing.T) {
+	in := "$x='" + strings.Repeat("a", 60) + "'; iex ('b '+$x); iex ('c '+$x); foo ('d'+$x)"
+	for _, l := range Run(in, Options{MaxOutput: 100}).Layers {
+		if len(l.Output) > 100 {
+			t.Errorf("%s layer of %d bytes", l.Technique, len(l.Output))
 		}
 	}
 }
