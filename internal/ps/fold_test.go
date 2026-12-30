@@ -323,6 +323,16 @@ func TestFoldSinkRedefined(t *testing.T) {
 	})
 }
 
+// & runs the command that Get-Command or Get-Alias finds.
+func TestFoldFoundSink(t *testing.T) {
+	checkSinks(t, map[string][]string{
+		`&(gal iex) 'a'`: {"a"}, `$x='a';& (Get-Alias 'iex')($x)`: {"a"}, `.(gcm Invoke-Expression) 'a'`: {"a"}, `'a'|&(Get-Command -Name iex)`: {"a"},
+		`&(gcm i*x) 'a'`: nil, `&(gal iex,ls) 'a'`: nil, `(gal iex) 'a'`: nil, `&(gcm iex -All) 'a'`: nil, `&(foo iex) 'a'`: nil,
+		`function gcm{};&(gcm iex) 'a'`: nil, `sal iex foo;&(gal iex) 'a'`: nil, `&(gal $u) 'a'`: nil,
+	})
+	checkFold(t, []foldCase{{`$x='b';&(gcm foo) ('a'+$x)`, `$x='b';foo 'ab'`}, {`$x='b';&(gcm f*) ('a'+'c'+$x)`, `$x='b';&(gcm f*) 'acb'`}})
+}
+
 func TestFoldAliasedSink(t *testing.T) {
 	checkSinks(t, map[string][]string{
 		`sal foo iex; foo ('a'+'b')`:                            {"ab"},

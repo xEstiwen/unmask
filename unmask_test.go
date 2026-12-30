@@ -403,6 +403,25 @@ func TestRunHostile(t *testing.T) {
 	} {
 		srcs = append(srcs, l.head+repeat(l.unit, size))
 	}
+	// Bytes: one operation on all of them, and many.
+	b64 := "$b='" + repeat("YWFh", size/2) + "';"
+	hexed := "$h='" + repeat("61", size/2) + "';"
+	var bomb bytes.Buffer
+	zw := gzip.NewWriter(&bomb)
+	_, _ = zw.Write(make([]byte, 64<<20))
+	_ = zw.Close()
+	const read = `(New-Object IO.StreamReader(New-Object IO.Compression.GzipStream((New-Object IO.MemoryStream(,$b)),[IO.Compression.CompressionMode]::Decompress))).ReadToEnd();`
+	zipped := "$b=[Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString(bomb.Bytes()) + "');"
+	for _, l := range []struct{ head, unit string }{
+		{b64, "iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)));"}, {b64, "$x=[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($b));"},
+		{b64, "foo([Convert]::FromBase64String($b));"}, {b64, "$x=[Text.Encoding]::Unicode.GetBytes($b);"},
+		{b64 + "$b=[Convert]::FromBase64String($b);", "[array]::Reverse($b);"}, {b64 + "$b=[Convert]::FromBase64String($b);", "$x=-join($b|%{[char]($_ -bxor 1)});"},
+		{hexed, "$x=-join($h -split '(..)'|?{$_}|%{[char][convert]::ToInt32($_,16)});"}, {hexed, "$x=[byte[]]-split($h -replace '..','0x$& ');"},
+		{hexed, "$x=[regex]::Matches($h,'..')|%{$_.Value};"}, {hexed, "$x=$h -split '(..)' -ne '';"},
+		{zipped, "iex " + read}, {zipped, "$x=" + read},
+	} {
+		srcs = append(srcs, l.head+l.unit, l.head+repeat(l.unit, size/2))
+	}
 	for _, src := range srcs {
 		var took time.Duration
 		var peak uint64

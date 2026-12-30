@@ -22,6 +22,9 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 			v := w.e.evalAfter(first, c.Name)
 			name, named = v.S, v.Kind == VStr
 		}
+		if !named && c.Invoke != "" {
+			name, named = w.found(c.Name)
+		}
 		if named {
 			w.name(c, name)
 		} else {
@@ -74,6 +77,24 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 	if !named || !quiet || hasCapture(c.Args) || hasBlockArg(c.Args) {
 		w.clean = false
 	}
+}
+
+// found is the name of the command that n, a Get-Command or Get-Alias, looks
+// up by its name. What a name with a wildcard finds depends on the machine.
+func (w *folder) found(n Node) (string, bool) {
+	c, ok := unparen(n).(*Command)
+	if !ok || len(c.Args) == 0 || len(c.Args) > 2 {
+		return "", false
+	}
+	name, ok := w.literalName(c.Name)
+	if cmd := inertCmdlet[strings.ToLower(name)]; !ok || cmd != "get-command" && cmd != "get-alias" || w.defines(name) {
+		return "", false
+	}
+	if p, ok := c.Args[0].(*ParamArg); ok != (len(c.Args) == 2) || ok && p.Name != "name" {
+		return "", false
+	}
+	v := w.eval(c.Args[len(c.Args)-1])
+	return v.S, v.Kind == VStr && v.S != "" && !strings.ContainsAny(v.S, "*?[]")
 }
 
 // isValueOnly reports Get-Variable's -ValueOnly, which gives the value

@@ -816,7 +816,7 @@ var inertAliases = map[string]string{
 	"write-progress": "", "out-null": "", "out-host": "oh", "out-default": "", "out-string": "",
 	"out-file": "", "start-sleep": "sleep", "get-date": "", "get-random": "", "test-path": "",
 	"invoke-webrequest": "iwr wget curl", "invoke-restmethod": "irm", "start-process": "start saps",
-	"get-content": "gc cat type",
+	"get-content": "gc cat type", "get-command": "gcm", "get-alias": "gal",
 }
 
 // inertCmdlet maps an inert command name or alias to its cmdlet.
@@ -849,6 +849,8 @@ var inertParams = map[string]string{
 	"invoke-restmethod": "uri method body contenttype outfile usebasicparsing useragent timeoutsec maximumredirection",
 	"start-process":     "filepath argumentlist windowstyle wait nonewwindow verb workingdirectory",
 	"get-content":       "path literalpath encoding raw totalcount tail readcount",
+	"get-command":       "name commandtype",
+	"get-alias":         "name definition",
 }
 
 var inertCommon = map[string]bool{"verbose": true, "debug": true, "erroraction": true, "warningaction": true,
