@@ -22,8 +22,8 @@ var (
 	encCmdRe  = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
 	b64LitRe  = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
 	arrayRe   = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
-	bxorRe    = regexp.MustCompile(`(?i)-bxor\s*\(?\s*(0x[0-9a-f]+|\d+)`)
-	arrayHint = regexp.MustCompile(`(?i)-bxor|\[char|-join`)
+	bxorRe    = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*(0x[0-9a-f]+|\d+)\b)?`)
+	arrayHint = regexp.MustCompile(`(?i)-bxor|\[char|-as\s*['"]?char|::ToChar|\.GetString`) // makes characters of numbers
 )
 
 func parseNumber(s string) (int, bool) {
@@ -258,6 +258,9 @@ func utf16LE(b []byte) string {
 	return string(utf16.Decode(u))
 }
 
+// byteArray decodes the longest list of small numbers in a text that makes
+// characters of numbers. Without the key, or with more than one to choose
+// from, what they stand for is not known.
 func byteArray(text string) (string, string, bool) {
 	if !arrayHint.MatchString(text) {
 		return "", "", false
@@ -273,9 +276,9 @@ func byteArray(text string) (string, string, bool) {
 	}
 
 	key, detail := 0, "no key"
-	if k := bxorRe.FindStringSubmatch(text); k != nil {
+	for i, k := range bxorRe.FindAllStringSubmatch(text, -1) {
 		n, ok := parseNumber(k[1])
-		if !ok || n > 255 {
+		if !ok || n > 255 || i > 0 && n != key {
 			return "", "", false
 		}
 		key, detail = n, fmt.Sprintf("xor 0x%02x", n)
