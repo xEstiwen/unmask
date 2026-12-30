@@ -100,6 +100,9 @@ func (w *folder) replace(pos, end int, text string, at place, hidden bool) bool 
 	if w.quoted && hasDoubleQuote(text) {
 		return false // it would end the string around it
 	}
+	if strings.HasSuffix(w.src[:pos], "`u{") {
+		return false // it might complete the escape of a character
+	}
 	if at != inBase {
 		if pos > 0 && gluesLeft(w.src[:pos], at) {
 			text = " " + text

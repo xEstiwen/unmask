@@ -79,7 +79,10 @@ func (w *folder) chain(n Node, v Value, at place) {
 
 // member folds the name and arguments of x.Name(…); x itself has been seen.
 func (w *folder) member(m *Member) {
-	if s, ok := w.literalName(m.Name); ok && w.isMethodInvoke(m) {
+	if s, ok := w.literalName(m.Name); ok && isOpaque(m.X) {
+		// What comes after code that is not modelled, such as @x, may read
+		// as something else without the parentheses.
+	} else if ok && w.isMethodInvoke(m) {
 		// The name goes away.
 	} else if ok {
 		if pos, end := m.Name.Span(); identName(s) {
@@ -120,6 +123,11 @@ func (w *folder) member(m *Member) {
 	default:
 		w.clean = false
 	}
+}
+
+func isOpaque(n Node) bool {
+	_, ok := n.(*OpaqueNode)
+	return ok
 }
 
 // writeOut writes the known string that is given to FromBase64String in its
