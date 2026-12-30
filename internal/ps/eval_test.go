@@ -1190,7 +1190,7 @@ func TestSetGetVariable(t *testing.T) {
 		`sv x 'a'; (gv x -Va -Scope 1)`, // a parameter not modelled
 		`sv x 'a'; (gv x).Name`,
 		`sv x 'a'; (gv x)`,
-		`sv x 1,2; (gv x -ValueOnly)`,
+		`sv x (,1); (gv x -ValueOnly)`,
 		`sv x 'a'; (gci variable:x -Name).Value`,
 		`sv x 'a'; (gci variable:x*).Value`,
 		`sv x 'a' -WhatIf; $x`,
@@ -1354,6 +1354,7 @@ func TestAutoVarsSpellIex(t *testing.T) {
 		{`($env:ComSpec[4,24,25]-join'')`, "Iex"},
 		{`$env:Public[13]+$env:Public[5]+'x'`, "iex"},
 		{`$VerbosePreference.ToString()[1,3]+'x'-join''`, "iex"},
+		{`([string]$VerbosePreference)[1,3]+'x'-join''`, "iex"},
 		{`${env:comspec}`, `C:\WINDOWS\system32\cmd.exe`},
 		{`$ShellId`, "Microsoft.PowerShell"},
 		{`$PSHOME`, `C:\Windows\System32\WindowsPowerShell\v1.0`},
@@ -1363,7 +1364,7 @@ func TestAutoVarsSpellIex(t *testing.T) {
 		t.Errorf("$MaximumDriveCount = %v %d", v.Kind, v.I)
 	}
 	// An enum is not a string.
-	checkUnknown(t, `$VerbosePreference`, `[string]$VerbosePreference`, `$VerbosePreference[1]`,
+	checkUnknown(t, `$VerbosePreference`, `[int]$VerbosePreference`, `$VerbosePreference[1]`,
 		`$VerbosePreference + 'x'`, `$VerbosePreference.Length`, `$VerbosePreference.ToString(1)`,
 		`$DebugPreference`, `$env:SystemRoot`)
 }
@@ -1977,6 +1978,8 @@ func TestNumberConversions(t *testing.T) {
 		{`[string][char][Convert]::ToInt32('73')`, "I"},
 		{`[string][char][Convert]::ToInt32([char]'I')`, "I"},
 		{`-join ('49','45','78' | % { [Convert]::ToInt16($_,16) -as [char] })`, "IEx"},
+		{`-join ([char[]](82,94) | % { [char]($_ -bxor '0x1b') })`, "IE"},
+		{`[string]([char]'R' -bxor 27)`, "73"}, {`[string]([char]'R' -band [char]'I')`, "64"},
 		{`-join ('19','31' | % { [char]($_ -bxor '0x5A') })`, "IE"},
 		{`[string]('0x10' - '6')`, "10"}, {`[string](1 + '02')`, "3"}, {`[string](7 -band '0xC')`, "4"}, {`[string]('9' / 3)`, "3"},
 		{`'a' -as [string]`, "a"}, {`[string]('12' -as [int])`, "12"}, {`'1' + 2`, "12"},
@@ -1987,6 +1990,7 @@ func TestNumberConversions(t *testing.T) {
 		`[Convert]::ToInt32('12',3)`, `[Convert]::ToInt32('19',8)`, `[Convert]::ToInt32('',16)`, `[Convert]::ToInt32('-1',16)`,
 		`[Convert]::ToInt32(12,16)`, `[Convert]::ToInt32('x')`, `[Convert]::ToInt32('1.5')`, `[Convert]::ToInt32()`,
 		`'x' -as [int]`, `(1,2) -as [int]`, `'a' -as [foo]`, `65 -as 'char'`, `1 - 'x'`, `1 + ''`, `1 + '1.5'`, `'0xFFFFFFFF' -bxor 1`,
+		`[char]'a' - 1`, `[char]'a' * 2`,
 	)
 }
 
@@ -2043,6 +2047,7 @@ func TestArrayReverse(t *testing.T) {
 		{`$a = [char[]]'xei'; [Array]::Reverse($a); -join $a`, "iex"},
 		{`sv a ([char[]]'xei'); [System.Array]::Reverse((Variable a).Value); -join (gv a).Value`, "iex"},
 		{`$a = [char[]]'xei'; [array]::Reverse( ( gci Variable:a ).Value ); -join $a`, "iex"},
+		{`set a ([char[]]'xei'); [array]::Reverse((gv a -ValueOnly)); -join (gv a -ValueOnly)`, "iex"},
 		{`$s = 'q'; $a = 1,2; [array]::Reverse($a); $s`, "q"},
 		{`$a = 1,2; [array]::Reverse($a); [array]::Reverse($a); $a -join ''`, "12"},
 	})

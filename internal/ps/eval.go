@@ -172,6 +172,11 @@ func (e *Env) node(n Node) Value {
 		if !e.bytes(len(n.Type)) {
 			return unknown
 		}
+		if vr, ok := unparen(n.X).(*Var); ok && canonType(n.Type) == "string" {
+			if name, ok := e.enumName(vr.Name); ok {
+				return strV(name)
+			}
+		}
 		return e.cast(canonType(n.Type), e.eval(n.X))
 	case *ArrayLit:
 		if !e.arrOK(len(n.Elems)) || !e.elems(len(n.Elems)) {
@@ -639,11 +644,26 @@ func operand(v Value) (int64, bool) {
 	return n, ok && n >= math.MinInt32 && n <= math.MaxInt32
 }
 
+// charCode is the code of a [char].
+func charCode(v Value) (int64, bool) {
+	c, n := utf8.DecodeRuneInString(v.S)
+	return int64(c), n == len(v.S) && (c != utf8.RuneError || n > 1)
+}
+
 // arith is integer arithmetic within int32, where PowerShell's result is
 // an exact int. Anything that would widen to long or double is Unknown.
 func arith(op string, l, r Value) Value {
 	a, ok1 := operand(l)
 	b, ok2 := operand(r)
+	switch op {
+	case "bxor", "band", "bor": // these take a char as its code
+		if l.Kind == VChar {
+			a, ok1 = charCode(l)
+		}
+		if r.Kind == VChar {
+			b, ok2 = charCode(r)
+		}
+	}
 	if !ok1 || !ok2 {
 		return unknown
 	}

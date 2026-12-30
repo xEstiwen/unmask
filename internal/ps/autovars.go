@@ -13,7 +13,8 @@ import "strings"
 type autoVar struct {
 	v Value
 	// enum is set for an enum value, such as an ActionPreference. It is
-	// not a string: only .ToString() gives its name (see Env.enumName),
+	// not a string: only .ToString() and [string] give its name (see
+	// Env.enumName),
 	// and any other use is Unknown.
 	enum string
 	// fixed marks a Constant variable: no script can change it, so it

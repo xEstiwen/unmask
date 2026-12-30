@@ -1,6 +1,7 @@
 package ps
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -678,7 +679,7 @@ func scalarArg(v Value) bool {
 }
 
 // reverse is [array]::Reverse(a) for an array that is a variable's value,
-// written $x or (Get-Variable x).Value: it turns the array itself around.
+// written $x, (Get-Variable x).Value or (Get-Variable x -ValueOnly): it turns the array itself around.
 // Which other variables hold the same array is not tracked, so every array
 // in one is Unknown from here on. Any other call is left to the walk, which
 // kills.
@@ -690,6 +691,8 @@ func (e *Env) reverse(m *Member, a Value) {
 	switch x := unparen(m.Args[0]).(type) {
 	case *Var:
 		r = e.ref(x.Name)
+	case *Command:
+		r = e.objRef // (Get-Variable x -ValueOnly)
 	case *Member:
 		// The argument has just been evaluated, so what its command read
 		// last is this variable.
@@ -701,6 +704,9 @@ func (e *Env) reverse(m *Member, a Value) {
 	}
 	if r.kind != refVar || r.name == "null" || !writable(r) {
 		return
+	}
+	if v := e.get(r); v.Kind != VArray || len(v.A) != len(a.A) || len(a.A) > 0 && &v.A[0] != &a.A[0] {
+		return // not this variable's array
 	}
 	for n, v := range e.vars {
 		if v.Kind == VArray {
@@ -1398,9 +1404,9 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj b
 		v := e.get(r)
 		e.objRef = r
 		if valueOnly {
-			if v.Kind == VArray {
+			if v.Kind == VArray && len(v.A) < 2 {
 				// Whether -ValueOnly enumerates an array value is not
-				// modelled; a one-element array would differ.
+				// modelled; that makes a difference here.
 				return unknown, false, false
 			}
 			return v, false, false
@@ -1685,6 +1691,22 @@ func (e *Env) objectMember(base Node, m *Member) (v Value, ok bool) {
 		return unknown, true
 	}
 	return out, true
+}
+
+// evalAfter is the value n has once first has run. The Env is unchanged.
+func (e *Env) evalAfter(first, n Node) Value {
+	if e.dead || !e.elems(len(e.vars)+len(e.gone)) {
+		return unknown
+	}
+	c := *e
+	c.vars, c.gone, c.done = maps.Clone(e.vars), maps.Clone(e.gone), map[Node]uint64{}
+	c.ExecValue(first)
+	v := unknown
+	if !c.dead {
+		v = c.Eval(n)
+	}
+	e.steps, e.rxInsts, e.gens = c.steps, c.rxInsts, c.gens
+	return v
 }
 
 // enumMember handles $VerbosePreference.ToString(): an enum value has no
