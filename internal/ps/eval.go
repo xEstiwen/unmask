@@ -489,6 +489,8 @@ func (e *Env) binary(op string, l Value, rn Node) Value {
 		return e.mul(l, r)
 	case "-", "/", "%", "bxor", "band", "bor":
 		return arith(op, l, r)
+	case "as":
+		return e.as(l, r)
 	case "f":
 		return e.format(l, r)
 	case "replace", "ireplace", "creplace":
@@ -610,11 +612,26 @@ func (e *Env) mul(l, r Value) Value {
 	return unknown
 }
 
+// operand is a number an arithmetic operator reads from v: an int32, or a
+// string of decimal digits or 0x and up to seven hex digits, which
+// PowerShell converts to one.
+func operand(v Value) (int64, bool) {
+	if v.Kind != VStr {
+		return int32Of(v)
+	}
+	if hex, ok := strings.CutPrefix(strings.ToLower(v.S[:min(len(v.S), 10)]), "0x"); ok && len(hex) <= 7 {
+		u, ok := parseUint(hex, 16)
+		return int64(u), ok //nolint:gosec // seven hex digits
+	}
+	n, ok := parseDecimal(v.S)
+	return n, ok && n >= math.MinInt32 && n <= math.MaxInt32
+}
+
 // arith is integer arithmetic within int32, where PowerShell's result is
 // an exact int. Anything that would widen to long or double is Unknown.
 func arith(op string, l, r Value) Value {
-	a, ok1 := int32Of(l)
-	b, ok2 := int32Of(r)
+	a, ok1 := operand(l)
+	b, ok2 := operand(r)
 	if !ok1 || !ok2 {
 		return unknown
 	}
@@ -909,6 +926,55 @@ func (e *Env) cast(t string, x Value) Value {
 	return unknown
 }
 
+// as is l -as r. Where the conversion fails PowerShell gives $null; that is
+// left Unknown, and so are arrays, which it converts by other rules than a
+// cast.
+func (e *Env) as(l, r Value) Value {
+	if r.Kind != VTypeName || l.Kind == VArray {
+		return unknown
+	}
+	switch r.S {
+	case "char", "int", "long", "byte", "string":
+		return e.cast(r.S, l)
+	}
+	return unknown
+}
+
+// convert is [Convert]::ToInt16, ToInt32, ToInt64, ToByte and ToChar of one
+// value, or of digits in base 2, 8, 10 or 16. In a base other than 10 .NET
+// reads digits past the largest value as a negative number; that is not
+// modelled.
+func (e *Env) convert(name string, args []Value) Value {
+	limit := map[string]int64{"toint16": math.MaxInt16, "toint32": math.MaxInt32, "toint64": math.MaxInt64, "tobyte": math.MaxUint8}[name]
+	switch {
+	case name == "tochar" && len(args) == 1 && args[0].Kind != VNull:
+		if args[0].Kind == VStr || args[0].Kind == VInt {
+			return e.cast("char", args[0])
+		}
+	case limit == 0:
+	case len(args) == 1:
+		if k := args[0].Kind; k != VStr && k != VInt && k != VChar {
+			return unknown
+		}
+		n := e.cast("long", args[0])
+		if n.Kind == VInt && n.I <= limit && (n.I >= 0 || name != "tobyte" && n.I >= -limit-1) {
+			return n
+		}
+	case len(args) == 2 && args[0].Kind == VStr && args[1].Kind == VInt:
+		s, base := args[0].S, args[1].I
+		if base != 2 && base != 8 && base != 10 && base != 16 || len(s) > 66 {
+			return unknown
+		}
+		if s = strings.ToLower(s); base == 16 {
+			s = strings.TrimPrefix(s, "0x")
+		}
+		if u, ok := parseUint(s, uint(base)); ok && u <= uint64(limit) {
+			return intV(int64(u)) //nolint:gosec // at most limit
+		}
+	}
+	return unknown
+}
+
 // typeNameText reports a dotted .NET type name, optionally an array type.
 func typeNameText(s string) bool {
 	s = strings.TrimSuffix(s, "[]")
@@ -1101,6 +1167,9 @@ func (e *Env) member(m *Member, x Value) Value {
 
 // static is [type]::name or [type]::name(args).
 func (e *Env) static(t, name string, call bool, args []Value) Value {
+	if t == "convert" && call {
+		return e.convert(name, args)
+	}
 	if t != "string" {
 		return unknown
 	}

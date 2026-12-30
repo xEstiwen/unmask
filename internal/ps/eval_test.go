@@ -1967,6 +1967,30 @@ func TestUnresolvedTypes(t *testing.T) {
 	checkExecStrs(t, []strCase{{"([int],'a')[1]", "a"}})
 }
 
+// TestNumberConversions: the ways encoders turn text into character codes.
+func TestNumberConversions(t *testing.T) {
+	checkStrs(t, []strCase{
+		{`[string][char][Convert]::ToInt16('49',16)`, "I"},
+		{`[string]([Convert]::ToInt32('0x49',16) -as [char])`, "I"},
+		{`[string][char]([convert]::toint16(('111'.ToString()),8))`, "I"},
+		{`[string][char][System.Convert]::ToByte('1001001',2)`, "I"},
+		{`[string][Convert]::ToChar(73)`, "I"},
+		{`[string][char][Convert]::ToInt32('73')`, "I"},
+		{`[string][char][Convert]::ToInt32([char]'I')`, "I"},
+		{`-join ('49','45','78' | % { [Convert]::ToInt16($_,16) -as [char] })`, "IEx"},
+		{`-join ('19','31' | % { [char]($_ -bxor '0x5A') })`, "IE"},
+		{`[string]('0x10' - '6')`, "10"}, {`[string](1 + '02')`, "3"}, {`[string](7 -band '0xC')`, "4"}, {`[string]('9' / 3)`, "3"},
+		{`'a' -as [string]`, "a"}, {`[string]('12' -as [int])`, "12"}, {`'1' + 2`, "12"},
+	})
+	checkUnknown(t,
+		`[Convert]::ToInt16('FFFF',16)`, // -1
+		`[Convert]::ToInt16('80000',16)`, `[Convert]::ToByte('100',16)`, `[Convert]::ToInt16('40000')`,
+		`[Convert]::ToInt32('12',3)`, `[Convert]::ToInt32('19',8)`, `[Convert]::ToInt32('',16)`, `[Convert]::ToInt32('-1',16)`,
+		`[Convert]::ToInt32(12,16)`, `[Convert]::ToInt32('x')`, `[Convert]::ToInt32('1.5')`, `[Convert]::ToInt32()`,
+		`'x' -as [int]`, `(1,2) -as [int]`, `'a' -as [foo]`, `65 -as 'char'`, `1 - 'x'`, `1 + ''`, `1 + '1.5'`, `'0xFFFFFFFF' -bxor 1`,
+	)
+}
+
 // TestBareHexPrefix: 0x with no digits is the number 0.
 func TestBareHexPrefix(t *testing.T) {
 	for _, src := range []string{"0x", "0xl", "0xkb", "0Xmb", "0xLKB", "sv x 0x; $x", "$x = 0xl; $x", "(1,2)[0x] - 1"} {
