@@ -366,7 +366,7 @@ func TestConcat(t *testing.T) {
 // first.
 func TestRunHostile(t *testing.T) {
 	size, limit := 1<<20, 3*time.Second
-	if bi, ok := debug.ReadBuildInfo(); ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+	if underRace() {
 		size, limit = size/16, limit*10
 	}
 	repeat := func(unit string, size int) string { return strings.Repeat(unit, size/len(unit)) }
@@ -408,6 +408,13 @@ func TestRunHostile(t *testing.T) {
 			t.Errorf("%.60q needed %d MB", src, peak>>20)
 		}
 	}
+}
+
+// underRace reports a test binary with the race detector, which makes it many
+// times slower.
+func underRace() bool {
+	bi, ok := debug.ReadBuildInfo()
+	return ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
 }
 
 // peakHeap is the most the heap held, in bytes, while f ran.

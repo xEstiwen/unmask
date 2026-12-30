@@ -28,11 +28,15 @@ func TestManyIOCs(t *testing.T) {
 	for i := range n {
 		fmt.Fprintf(&b, "http://h%d.example.com/ 10.0.%d.%d h%d.example.net\n", i, i>>8, i&255, i)
 	}
+	limit := 5 * time.Second
+	if underRace() {
+		limit *= 10
+	}
 	start := time.Now()
 	if got := len(extractIOCs([]string{b.String()})); got != 3*n {
 		t.Errorf("%d indicators, want %d", got, 3*n)
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > limit {
 		t.Errorf("took %v", d)
 	}
 }
