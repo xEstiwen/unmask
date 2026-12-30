@@ -185,3 +185,27 @@ func TestFoldDecoderArgument(t *testing.T) {
 		`$b='YWI=';foo;$x=[Convert]::FromBase64String($b)`, `$b='YWI=';if(1){$x=[Convert]::FromBase64String($b)}`, `$b='YWI=';$x=[Foo]::FromBase64String($b)`,
 		`$b='YWI=';$x=$c.FromBase64String($b)`, `$b='YWI=';$x=[Convert]::FromBase64String($b,1)`, `$b=1;$x=[Convert]::FromBase64String($b)`)
 }
+
+// A type in front of an assignment converts what the variable is given, then
+// and later.
+func TestTypedAssign(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`[string]$b='a';$b+'c'`, "ac"}, {`[string]$b=5;$b+'c'`, "5c"}, {`[string]$b=5;$b=6;$b+1`, "61"}, {`[string]$b='a','b';$b`, "a b"}, {`[string]$b=$null;$b+'c'`, "c"},
+		{`[char[]]$c='abc';$c -join '-'`, "a-b-c"}, {`[byte[]]$c=97,'0x62';[Text.Encoding]::ASCII.GetString($c)`, "ab"},
+		{`[byte[]]$c=[Convert]::FromBase64String('YWI=');[array]::Reverse($c);[Text.Encoding]::ASCII.GetString($c)`, "ba"},
+		{`[int]$i='5';$i+=1;"$i"`, "6"}, {`[int]$i=5;$i='7';"$($i+1)"`, "8"}, {`[array]$a='x';$a+='y';$a -join ''`, "xy"}, {`[object]$o='x';$o`, "x"},
+		{`[System.String] $b = 'a';$b`, "a"}, {`[string]$script:b=1;$b+'c'`, "1c"}, {`[string]$b=1;[int]$b=2;"$($b+1)"`, "3"}, {`[string]$b=1;Set-Variable b 2;$b+1`, "21"},
+		{`[string]$b=1;Remove-Variable b;$b=2;"$($b+1)"`, "3"}, {`$OFS='-';[int]$OFS='5';"$(1,2)"`, "152"}, {`[string]$b='a';$d=$b+'c';$d`, "ac"}, {`$x='a';[string]$null='b';$x`, "a"},
+		{`$x='a';1|%{[string]$y=$_;$y=1};$x`, "a"},
+		{"param([string]$x, [int] $n = 3, [switch]$s, [byte[]]$b)\n$x=5\n$x+'a'", "5a"},
+	})
+	checkExecUnknown(t,
+		`[xml]$b='a';$b`, `$x='a';[Foo]$b='a';$x`, `[int]$i='a';"$i"`, `[int]$i=5;$i='a';"$i"`, `[byte]$i=5;$i=300;"$i"`, `[string]$b=foo;$b`, `$x='a';[ref]$b='a';$x`,
+		`$x='a';[string]$env:b='a';$x`, `$x='a';[string]$ErrorActionPreference='Stop';$x`, `[string]$b=1;New-Variable b 2 -Force;"$($b+1)"`, `$y=[string]$b=5;"$y"`,
+		`$x='a';[string][int]$b=5;$x`, "param([switch]$s)\n$s='a'\n\"$s\"", "param([xml]$s)\n$x='a'\n$x",
+	)
+	checkSinks(t, map[string][]string{
+		`[string]$b='YWI=';[byte[]]$c=[Convert]::FromBase64String($b);[string]$t=[Text.Encoding]::UTF8.GetString($c);iex $t`: {"ab"},
+	})
+	checkFold(t, []foldCase{{`[string]${b}='a'+'b';foo $b`, `[string]$b='ab';foo $b`}, {`[Foo]$b='a'+'b';foo $b`, `[Foo]$b='ab';foo $b`}})
+}

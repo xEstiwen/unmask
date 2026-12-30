@@ -148,9 +148,11 @@ type Pipeline struct {
 }
 
 // Assign is Target Op X with Op one of = += -= *= /= %= ??=. X is a
-// statement: an expression, command or pipeline.
+// statement: an expression, command or pipeline. Type is a type in front of
+// Target, "" for none; only those of varTypes are parsed.
 type Assign struct {
 	Extent
+	Type   string
 	Target *Var
 	Op     string
 	X      Node
@@ -411,7 +413,10 @@ func (p *parser) statement() Node {
 	var n Node
 	p.depth++
 	if t.Kind == Variable && p.i+1 < p.lim && isAssignOp(p.toks[p.i+1]) {
-		n = p.assignment()
+		n = p.assignment("")
+	} else if t.Kind == Type && p.i+2 < p.lim && p.toks[p.i+1].Kind == Variable && isAssignOp(p.toks[p.i+2]) && varTypes[canonType(t.Value)] {
+		p.i++
+		n = p.assignment(t.Value)
 	} else {
 		n = p.pipeline()
 	}
@@ -537,7 +542,11 @@ func isAssignOp(t Token) bool {
 	return false
 }
 
-func (p *parser) assignment() Node {
+func (p *parser) assignment(typ string) Node {
+	pos := p.toks[p.i].Pos
+	if typ != "" {
+		pos = p.toks[p.i-1].Pos
+	}
 	v, op := p.toks[p.i], p.toks[p.i+1]
 	p.i += 2
 	p.skipNewlines()
@@ -546,7 +555,7 @@ func (p *parser) assignment() Node {
 	}
 	x := p.statement()
 	target := &Var{Extent{v.Pos, v.End}, v.Value}
-	return &Assign{Extent{v.Pos, spanEnd(x)}, target, op.Value, x}
+	return &Assign{Extent{pos, spanEnd(x)}, typ, target, op.Value, x}
 }
 
 func (p *parser) pipeline() Node {

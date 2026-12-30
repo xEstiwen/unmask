@@ -213,8 +213,23 @@ func (e *Env) set(r varRef, v Value) {
 	if r.name == "null" {
 		return // $null = … discards
 	}
+	if t, ok := e.types[r.name]; ok {
+		v = e.cast(t, v) // where it fails, the variable stays as it was
+	}
 	e.vars[r.name] = v
 	delete(e.gone, r.name)
+}
+
+// giveType notes the type in front of the assignment n to the variable r. It
+// kills the Env where that is no plain variable.
+func (e *Env) giveType(n *Assign, r varRef) {
+	switch {
+	case n.Type == "":
+	case r.kind != refVar || !writable(r):
+		e.die()
+	case r.name != "null":
+		e.types[r.name] = canonType(n.Type)
+	}
 }
 
 // mark makes the variable r names Unknown from here on.
@@ -232,6 +247,7 @@ func (e *Env) remove(r varRef) {
 	}
 	e.writes++
 	delete(e.vars, r.name)
+	delete(e.types, r.name)
 	e.gone[r.name] = true
 }
 
@@ -414,8 +430,12 @@ func (e *Env) assign(n *Assign) Value {
 			v = unknown
 		}
 	}
+	e.giveType(n, r)
 	e.set(r, v)
 	e.markDone(n)
+	if n.Type != "" {
+		return unknown // the value before or after it is converted
+	}
 	return v
 }
 
@@ -525,13 +545,14 @@ func (e *Env) taint(n Node) {
 			if x.Op == "??=" {
 				e.die()
 			} else {
+				e.giveType(x, e.ref(x.Target.Name))
 				e.mark(e.ref(x.Target.Name)) // kills when the target is not writable
 			}
 			push(x.X)
 		case *OpaqueNode:
 			// A keyword statement (if, foreach, switch, try, function,
-			// trap …), an index or property assignment, a typed or
-			// multiple assignment, a hashtable, or source past the
+			// trap …), an index or property assignment, a multiple
+			// assignment, one with a type that is not modelled, a hashtable, or source past the
 			// parser's cap.
 			e.die()
 		}
@@ -1545,7 +1566,9 @@ func (e *Env) writeVar(cls cmdClass, bound map[string]Value, st bindStatus) (Val
 				e.mark(r)
 				break
 			}
-			if exists, sure := e.exists(r.name); force || sure && !exists {
+			if exists, sure := e.exists(r.name); force && e.types[r.name] != "" {
+				e.mark(r) // whether it keeps its type is not modelled
+			} else if force || sure && !exists {
 				e.set(r, value)
 			} else if !sure {
 				e.mark(r)
@@ -1772,11 +1795,12 @@ func (e *Env) objectMember(base Node, m *Member) (v Value, ok bool) {
 
 // evalAfter is the value n has once first has run. The Env is unchanged.
 func (e *Env) evalAfter(first, n Node) Value {
-	if e.dead || !e.elems(len(e.vars)+len(e.gone)+len(e.used)) {
+	if e.dead || !e.elems(len(e.vars)+len(e.gone)+len(e.used)+len(e.types)) {
 		return unknown
 	}
 	c := *e
 	c.vars, c.gone, c.done = maps.Clone(e.vars), maps.Clone(e.gone), map[Node]uint64{}
+	c.types = maps.Clone(e.types)
 	c.used, c.usedLog = maps.Clone(e.used), nil
 	c.ExecValue(first)
 	v := unknown

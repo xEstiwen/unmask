@@ -70,6 +70,9 @@ func dump(src string, n Node) string {
 	case *Pipeline:
 		return "Pipeline[" + list(n.Stages, " | ") + "]"
 	case *Assign:
+		if n.Type != "" {
+			return "Assign([" + n.Type + "]" + dump(src, n.Target) + " " + n.Op + " " + dump(src, n.X) + ")"
+		}
 		return "Assign(" + dump(src, n.Target) + " " + n.Op + " " + dump(src, n.X) + ")"
 	case *OpaqueNode:
 		pos, end := n.Span()
@@ -455,7 +458,9 @@ func TestParseAssign(t *testing.T) {
 		{`$x =`, `Opaque"$x ="`},
 		{`$a.b = 1`, `Opaque"$a.b = 1"`},
 		{`$a[0] = 1`, `Opaque"$a[0] = 1"`},
-		{`[int]$x = 5`, `Opaque"[int]$x = 5"`},
+		{`[int]$x = 5`, `Assign([int]Var(x) = Num(5))`},
+		{`[xml]$x = 5`, `Opaque"[xml]$x = 5"`},
+		{`[int][string]$x = 5`, `Opaque"[int][string]$x = 5"`},
 		{`$x++`, `Opaque"$x++"`},
 	})
 }

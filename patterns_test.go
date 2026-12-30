@@ -80,6 +80,10 @@ var patterns = []pattern{
 	{"after-function", `function Get-Id($a){$a+1};$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
 	{"after-param", `param($u,$n=1);$b='{B8}';iex([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))`, ""},
 
+	// variables with a type
+	{"typed", `[string]$b='{B8}';[byte[]]$c=[Convert]::FromBase64String($b);[string]$t=[Text.Encoding]::UTF8.GetString($c);iex $t`, ""},
+	{"typed-param", `param([string]$u,[int]$n=1);[byte[]]$c=[Convert]::FromBase64String('{XOR}');iex(-join($c|%{[char]($_ -bxor 35)}))`, ""},
+
 	// a script in the bytes that is obfuscated itself, and is not run as it stands
 	{"two-stage-try", `$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{E8}'));try{iex $t}catch{}`, ""},
 	{"two-stage-if", `$b='{E8}';$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b));if($t){iex $t}`, ""},

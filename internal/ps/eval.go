@@ -73,6 +73,10 @@ type Env struct {
 
 	strict bool // Set-StrictMode: what would be $null may be an error
 
+	// types are the canonical names of the types that variables have been given:
+	// [int]$x converts whatever $x is set to from then on.
+	types map[string]string
+
 	made origin // what the last Eval made characters of
 }
 
@@ -80,7 +84,7 @@ type Env struct {
 func NewEnv(b Budget) *Env {
 	return &Env{b: b, vars: map[string]Value{}, rx: map[string]*netRegex{},
 		gone: map[string]bool{},
-		done: map[Node]uint64{}, pure: map[Node]bool{}, used: map[int64]bool{}}
+		done: map[Node]uint64{}, pure: map[Node]bool{}, used: map[int64]bool{}, types: map[string]string{}}
 }
 
 // Eval evaluates n. Anything it does not model exactly, or that touches
@@ -968,6 +972,12 @@ func (e *Env) index(x, i Value) Value {
 }
 
 // ---- casts
+
+// varTypes are the types that a variable may be given: those that cast models.
+var varTypes = map[string]bool{
+	"string": true, "char": true, "int": true, "long": true, "byte": true, "type": true, "object": true, "array": true,
+	"string[]": true, "char[]": true, "int[]": true, "long[]": true, "byte[]": true, "object[]": true,
+}
 
 // cast is [t]x, with t a canonical type name.
 func (e *Env) cast(t string, x Value) Value {

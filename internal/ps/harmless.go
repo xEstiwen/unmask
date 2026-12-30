@@ -51,7 +51,7 @@ var preferences = map[string]bool{
 
 func (e *Env) setsPreference(n *Assign) bool {
 	r := e.ref(n.Target.Name)
-	if n.Op != "=" || r.kind != refVar || r.drive || !preferences[r.name] || !isLiteral(n.X) {
+	if n.Op != "=" || n.Type != "" || r.kind != refVar || r.drive || !preferences[r.name] || !isLiteral(n.X) {
 		return false
 	}
 	e.writes++
@@ -196,7 +196,7 @@ func isProtocol(n Node) bool {
 var bindingRe = regexp.MustCompile(`(?i)^\[cmdletbinding\(\)\]\s*`)
 
 // declares reports the param( … ) that src, at pos, is, if it begins the script
-// and its defaults are literals. Who starts the script may give the parameters
+// its types are modelled and its defaults literals. Who starts the script may give the parameters
 // any value.
 func (e *Env) declares(src string, pos int) bool {
 	if skipTrivia(e.src, 0) != pos {
@@ -212,13 +212,24 @@ func (e *Env) declares(src string, pos int) bool {
 	if n < 3 || toks[0].Kind != Word || !strings.EqualFold(toks[0].Value, "param") || toks[1].Text != "(" || toks[n-1].Text != ")" {
 		return false
 	}
-	var refs []varRef
+	type param struct {
+		r varRef
+		t string
+	}
+	var params []param
 	for toks = toks[2 : n-1]; len(toks) > 0; {
+		t := ""
+		if toks[0].Kind == Type && len(toks) > 1 {
+			if t = canonType(toks[0].Value); !varTypes[t] && t != "bool" && !strings.EqualFold(t, "switch") {
+				return false
+			}
+			toks = toks[1:]
+		}
 		r := parseRef(strings.ToLower(toks[0].Value))
 		if toks[0].Kind != Variable || r.kind != refVar || !writable(r) {
 			return false
 		}
-		refs = append(refs, r)
+		params = append(params, param{r, t})
 		if toks = toks[1:]; len(toks) > 1 && toks[0].Text == "=" {
 			switch t := toks[1]; {
 			case t.Kind == StringLit, t.Kind == Number:
@@ -235,8 +246,11 @@ func (e *Env) declares(src string, pos int) bool {
 			toks = toks[1:]
 		}
 	}
-	for _, r := range refs {
-		e.mark(r)
+	for _, p := range params {
+		if p.t != "" && p.r.name != "null" {
+			e.types[p.r.name] = p.t // cast has no value for a [bool] or a [switch]
+		}
+		e.mark(p.r)
 	}
 	return true
 }

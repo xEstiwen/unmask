@@ -1579,7 +1579,7 @@ func TestNoFabrication(t *testing.T) {
 		`$OFS=$u; [string]('a','b')`,
 		`$OFS=@(1,2); [string]('a','b')`,
 		`$OFS='-'; Get-Thing; [string]('a','b')`,
-		`$OFS='-'; [int]$OFS = 5; "$(1,2)"`,
+		`$OFS='-'; [xml]$OFS = 5; "$(1,2)"`,
 		deep,
 	}
 	// A trap later in the script runs on an error in an earlier
