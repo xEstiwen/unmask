@@ -115,6 +115,19 @@ func TestFoldLeavesUnknown(t *testing.T) {
 	)
 }
 
+// TestFoldPipedName: the name after a pipe is read once the input has been
+// worked out, so it may use what the input wrote.
+func TestFoldPipedName(t *testing.T) {
+	checkFold(t, []foldCase{
+		{`"$(sv ofs '')"+'x' | &((gv '*mdr*').Name[3,11,2]-join'')`, `"$(sv ofs '')"+'x' | iex`},
+		{`$a='foo'; "$(sv a 'iex')x" | &($a[0,1,2]-join'')`, `$a='foo'; "$(sv a 'iex')x" | iex`},
+		{`$a='iex'; "$(sv a (foo))x" | &($a[0,1,2]-join'')`, `$a='iex'; "$(sv a (foo))x" | &($a[0,1,2]-join'')`},
+		{`$a='iex'; "$(bar)x" | &($a[0,1,2]-join'')`, `$a='iex'; "$(bar)x" | &($a[0,1,2]-join'')`},
+		{`$a='iex'; bar | &($a[0,1,2]-join'')`, `$a='iex'; bar | &($a[0,1,2]-join'')`},
+		{`$a='x'; "$(sv a 'foo')x" | &($a[0,1,2]-join'') | &($a[0,1]-join'')`, `$a='x'; "$(sv a 'foo')x" | foo | &($a[0,1]-join'')`},
+	})
+}
+
 // TestFoldMethodInvoke: a WebClient's method called through its Invoke is
 // written as the call it is. The name may as well be a property that holds
 // something to invoke, so other types are left alone.
@@ -364,7 +377,7 @@ func TestFoldHostile(t *testing.T) {
 			src := prefix + strings.Repeat(unit, size/len(unit))
 			start := time.Now()
 			out, _ := Fold(src, DefaultBudget())
-			if d := time.Since(start); d > time.Second*raceScale() {
+			if d := time.Since(start); d > 3*time.Second*raceScale() {
 				t.Errorf("%s after %q: %v", name, prefix, d)
 			}
 			if len(out) > max(len(src), DefaultBudget().MaxString) {

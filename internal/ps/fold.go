@@ -106,6 +106,7 @@ type folder struct {
 	size    int  // bytes in edits
 	telling bool // an edit uncovers something hidden
 	sinks   []string
+	first   Node            // what runs before the next command's name is read, if that may change a variable
 	ran     Node            // the last node that does nothing but run sinks
 	made    Node            // the last node that makes a script block of one, to be run
 	funcs   map[string]bool // functions the script defines, once needed
@@ -461,11 +462,17 @@ func (w *folder) literalName(n Node) (string, bool) {
 func (w *folder) command(c *Command, in Node, inClean bool) {
 	start := w.clean
 	name, named := "", false
+	first := w.first
+	w.first = nil
 	if b, ok := c.Name.(*Block); ok {
 		w.nodes(c.Args, inArgs)
 		w.block(b)
 	} else {
-		if name, named = w.literalName(c.Name); named {
+		if name, named = w.literalName(c.Name); !named && first != nil {
+			v := w.e.evalAfter(first, c.Name)
+			name, named = v.S, v.Kind == VStr
+		}
+		if named {
 			w.name(c, name)
 		} else {
 			w.node(c.Name, inExpr)
@@ -583,6 +590,9 @@ func (w *folder) pipeline(p *Pipeline) {
 		in := p.Stages[0]
 		if i > 1 {
 			in = &Pipeline{Extent{p.Pos, spanEnd(p.Stages[i-1])}, p.Stages[:i]}
+		}
+		if _, cmd := in.(*Command); i == 1 && !cmd && start && !w.clean && !w.ahead {
+			w.first = in
 		}
 		w.command(c, in, start)
 	}
