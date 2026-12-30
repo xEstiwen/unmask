@@ -330,6 +330,20 @@ func TestFoldAliasedSink(t *testing.T) {
 	})
 }
 
+// TestFoldVariablesPastAlias: an alias changes no variable, unless it takes
+// the name of a command that is followed.
+func TestFoldVariablesPastAlias(t *testing.T) {
+	checkSinks(t, map[string][]string{
+		`$x='a'; sal foo iex; foo $x`:                     {"a"},
+		`sal foo iex; $x='a'+'b'; foo $x`:                 {"ab"},
+		`$x='a'; sal foo Set-Variable; foo x 'b'; iex $x`: nil,
+		`$x='a'; sal sv foo; sv x 'b'; iex $x`:            nil,
+		`$x='a'; sal foo $(bar); iex $x`:                  nil,
+		`$x='a'; sal foo ($x='b'); iex $x`:                nil,
+		`$x='a'; sal Out-Null foo; 1 | Out-Null; iex $x`:  nil,
+	})
+}
+
 func TestFoldSinkShapes(t *testing.T) {
 	checkSinks(t, map[string][]string{
 		`iex 'a' 2>$null`: {"a"}, `'a' | iex 2>$null`: {"a"}, `iex 'a' *>&1`: {"a"}, `iex 'a' > out.txt`: {"a"}, `iex 2>$null 'a'`: {"a"},

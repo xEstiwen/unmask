@@ -96,8 +96,9 @@ func foldScript(src string, given map[string]string, b Budget) (*folder, Folded)
 		_, assigns := st.(*Assign)
 		silent = silent && assigns
 		w.stmt(st)
-		w.setAlias(st)
-		e.Exec(&Script{Src: src, Stmts: []Node{st}})
+		if !w.setAlias(st) {
+			e.Exec(&Script{Src: src, Stmts: []Node{st}})
+		}
 		if w.ahead {
 			e.dead = true // it may not be what the statement did
 		}
@@ -666,15 +667,17 @@ func aliasName(args []Token) string {
 	return ""
 }
 
-// setAlias notes the alias that the statement n makes.
-func (w *folder) setAlias(n Node) {
+// setAlias notes the alias that the statement n makes. It reports whether n
+// does no more than that, and gives no command that Env models a new
+// meaning.
+func (w *folder) setAlias(n Node) bool {
 	c, ok := n.(*Command)
 	if !ok {
-		return
+		return false
 	}
 	w.clean = !w.ahead
 	if name, ok := w.literalName(c.Name); !ok || !aliasCmds[strings.ToLower(name)] {
-		return
+		return false
 	}
 	vals := make([]Value, len(c.Args))
 	for i, a := range c.Args {
@@ -683,12 +686,17 @@ func (w *folder) setAlias(n Node) {
 		}
 	}
 	bound, st := bind(aliasSpec, c.Args, vals)
-	if name, to := bound["name"], bound["value"]; st == bindOK && name.Kind == VStr && to.Kind == VStr {
-		if w.aliases == nil {
-			w.aliases = map[string]string{}
-		}
-		w.aliases[strings.ToLower(name.S)] = strings.ToLower(to.S)
+	name, to := bound["name"], bound["value"]
+	if st != bindOK || name.Kind != VStr || to.Kind != VStr {
+		return false
 	}
+	if w.aliases == nil {
+		w.aliases = map[string]string{}
+	}
+	alias := strings.ToLower(name.S)
+	w.aliases[alias] = strings.ToLower(to.S)
+	_, modelled := cmdClasses[alias]
+	return !modelled && !w.e.dead && len(bound) == 2
 }
 
 // runsIex reports whether the command name runs Invoke-Expression, which it
