@@ -28,6 +28,8 @@ var (
 	makesRe = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)\b)?|` +
 		`(?:\[\s*(?:system\.)?char\s*(?:\[\s*\]\s*)?\]|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b)` +
 		`(?:[\s(@]*(?:\[[\w.\s]+(?:\[\s*\]\s*)?\][\s(@]*)*(\d)|(\s*\(\s*[a-z_]))?`)
+	// joinRe is a -join that puts nothing in between.
+	joinRe = regexp.MustCompile(`(?i)-join\s*(?:''|""|[(\[])|::join\(\s*(?:''|"")`)
 )
 
 func parseNumber(s string) (int, bool) {
@@ -288,6 +290,10 @@ func utf16LE(b []byte) string {
 // the list. When nothing is there, it may be in a function or in a later
 // statement: then all of the text counts that is no other list's. A -bxor gives
 // the key; a key that is no number, or two that differ, leave the list alone.
+//
+// A script cut off in the list or in its pipeline may lack all that, but one
+// that joins something is likely to have joined this. As there may have been a
+// key, the list is then decoded only if it reads like a script.
 func byteArray(text string) (string, string, bool) {
 	lists := arrayRe.FindAllStringIndex(text, -1)
 	if lists == nil {
@@ -318,6 +324,11 @@ func byteArray(text string) (string, string, bool) {
 		}
 	}
 
+	if i := len(own) - 1; cutOff(text) && pipelineEnd(text, lists[i][1]) == len(text) {
+		own[i].cut = true
+		own[i].chars = own[i].chars || joinRe.MatchString(text)
+	}
+
 	slices.SortStableFunc(own, func(a, b making) int { return len(b.list) - len(a.list) })
 	for _, by := range own {
 		if !by.keyed && (!by.chars || by.call) {
@@ -327,7 +338,13 @@ func byteArray(text string) (string, string, bool) {
 		if !by.chars && !by.keyed || by.unknown {
 			continue
 		}
-		if s, ok := listText(by.list, by.key); ok {
+		s, ok := listText(by.list, by.key)
+		if by.cut && !by.keyed {
+			// 11 may be what is left of 116: half a number is a control character.
+			s = strings.TrimRightFunc(s, unicode.IsControl)
+			ok = ok && likeScript(s)
+		}
+		if ok {
 			if by.keyed {
 				return s, fmt.Sprintf("xor 0x%02x", by.key), true
 			}
@@ -342,6 +359,7 @@ type making struct {
 	list    string
 	chars   bool // they are made characters
 	call    bool // or what a function returns for them is
+	cut     bool // the text ends before all of it is known
 	keyed   bool
 	unknown bool // the key is
 	key     int
@@ -355,7 +373,7 @@ func (by *making) add(text string, m []int) {
 		return
 	}
 	n, ok := 0, false
-	if m[2] >= 0 {
+	if m[2] >= 0 && (m[3] < len(text) || !cutOff(text)) {
 		n, ok = parseNumber(text[m[2]:m[3]])
 	}
 	by.unknown = by.unknown || !ok || n > 255 || by.keyed && n != by.key
@@ -380,6 +398,26 @@ func pipelineEnd(text string, from int) int {
 		}
 	}
 	return len(text)
+}
+
+// cutOff reports that text ends inside brackets.
+func cutOff(text string) bool {
+	return strings.Count(text, "(")+strings.Count(text, "{") > strings.Count(text, ")")+strings.Count(text, "}")
+}
+
+// likeScript reports that s has words with blanks in between, and no control
+// characters, which xoring a script with a key hardly ever leaves.
+func likeScript(s string) bool {
+	letters := 0
+	for _, r := range s {
+		if unicode.IsControl(r) && !unicode.IsSpace(r) {
+			return false
+		}
+		if unicode.IsLetter(r) {
+			letters++
+		}
+	}
+	return strings.Contains(s, " ") && letters*2 >= len(s)
 }
 
 // listText is the text that the numbers of list, xored with key, stand for.

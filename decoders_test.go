@@ -251,3 +251,30 @@ func TestManyLists(t *testing.T) {
 		}
 	}
 }
+
+// TestByteArrayCutOff: a list cut off before what is done with it is taken for
+// text only if it reads like some.
+func TestByteArrayCutOff(t *testing.T) {
+	list := numbers(listed, 0)
+	for _, src := range []string{
+		`iex(-JOIN ((` + list, `try{iex(-JOIN ((` + list + `,`, `iex([string]::Join('',((` + list + `)|%{ [char]( $_`, `iex(-join[char[]]( ` + list,
+	} {
+		if got, _, _ := byteArray(src); got != listed {
+			t.Errorf("byteArray(%q) = %q", src, got)
+		}
+	}
+	for _, key := range []byte{3, 0x1b, 0x2a, 0x43, 0x5a} {
+		list := numbers(listed, key)
+		for _, src := range []string{
+			`iex(-JOIN ((` + list, `iex(-JOIN ((` + list + `)|%{[char]($_`, `iex(-JOIN ((` + list + `)|%{[char]($_ -bxor `,
+			`iex(-JOIN ((` + list + `)|%{[char]($_ -bxor 0`, `iex(-JOIN ([char[]](` + list + `)|%{`,
+		} {
+			if _, detail, ok := byteArray(src); ok {
+				t.Errorf("key %#x: %q made up (%s)", key, src, detail)
+			}
+		}
+	}
+	if out, _, _ := byteArray(`foo $q (-join ((` + numbers("Write-Host Hello", 0) + `,11`); out != "Write-Host Hello" {
+		t.Errorf("half a number at the end: %q", out)
+	}
+}
