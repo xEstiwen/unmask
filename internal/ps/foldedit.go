@@ -139,6 +139,9 @@ func gluesLeft(before string, at place) bool {
 	if at == inExpr {
 		return wordByte(c) || c == '\'' || c == '"' || c >= utf8.RuneSelf
 	}
+	if c != '\n' && c != '\r' && escaped(before) {
+		return true
+	}
 	if c == ':' { // -Name:value
 		i := len(before) - 1
 		for i > 0 && (wordByte(before[i-1]) || before[i-1] == '-') {
@@ -147,6 +150,12 @@ func gluesLeft(before string, at place) bool {
 		return before[i] != '-' || i > 0 && !strings.Contains(" \t\r\n`(", before[i-1:i])
 	}
 	return !strings.Contains(" \t\r\n(,{;|&", string(c))
+}
+
+// escaped reports that a backtick takes the last character of s literally.
+func escaped(s string) bool {
+	s = s[:len(s)-1]
+	return (len(s)-len(strings.TrimRight(s, "`")))%2 == 1
 }
 
 func gluesRight(c byte, at place) bool {

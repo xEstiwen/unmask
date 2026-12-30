@@ -554,6 +554,18 @@ func FuzzFold(f *testing.F) {
 	})
 }
 
+// An escaped character is part of the word it ends, so a string after it needs
+// a space to stay an argument of its own.
+func TestFoldAfterEscape(t *testing.T) {
+	checkFold(t, []foldCase{
+		{"foo a`,('b'+'c')", "foo a`, 'bc'"},
+		{"foo a` ('b'+'c')", "foo a`  'bc'"},
+		{"foo a``,('b'+'c')", "foo a``,'bc'"},
+		{"foo a `\n('b'+'c')", "foo a `\n'bc'"},
+		{"\x10('Wrq'+'te-Host')r`,(\"i{0}\" -f\r'lo','hl')", "\x10('Wrqte-Host')r`, 'ilo'"},
+	})
+}
+
 // Reading a variable object for its .Value alone changes nothing.
 func TestFoldAfterReadingVariable(t *testing.T) {
 	checkSinks(t, map[string][]string{
