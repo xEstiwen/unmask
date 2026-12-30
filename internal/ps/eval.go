@@ -1367,6 +1367,7 @@ func (e *Env) member(m *Member, x Value) Value {
 		if m.Call {
 			return e.streamMember(m, x, name, args)
 		}
+		e.giveAway(x) // EndOfStream reads, BaseStream hands it out
 	case VEncoding:
 		if m.Call {
 			return e.encodingMember(x.S, name, args)

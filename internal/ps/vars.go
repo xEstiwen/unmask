@@ -513,6 +513,11 @@ func (e *Env) taint(n Node) {
 					push(x.X)
 					continue
 				}
+			} else if v, ok := unparen(x.X).(*Var); ok {
+				effects = true // a property may read a stream
+				if val := e.walkVar(v.Name); val.Kind == VStream || val.Kind == VReader {
+					e.giveAway(val)
+				}
 			}
 			push(x.X)
 			if _, ok := x.Name.(*Str); !ok {

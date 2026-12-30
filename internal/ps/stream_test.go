@@ -63,7 +63,9 @@ func TestStreamIsReadOnce(t *testing.T) {
 		open+`$t = $r.ReadToEnd(); $r.ReadToEnd()`, open+`$t = $r.ReadToEnd(); $u = $r.ReadToEnd(); $u`, open+`$r.ReadToEnd() + $r.ReadToEnd()`,
 		open+`$q = $r; $t = $q.ReadToEnd(); $r.ReadToEnd()`, open+`$t = $r.ReadToEnd(); (New-Object IO.StreamReader($s)).ReadToEnd()`,
 		open+`$l = ,$r; $t = $r.ReadToEnd(); $l[0].ReadToEnd()`, open+`$t = 1,2 | % { $r.ReadToEnd() }; $t`, open+`$r.Close(); $r.ReadToEnd()`,
-		open+`$t = $r.ReadLine(); $r.ReadToEnd()`, open+`$s.Position = 1; $r.ReadToEnd()`, open+`$t = $s.ReadByte(); $r.ReadToEnd()`,
+		open+`$t = $r.EndOfStream; $r.ReadToEnd()`, open+`$s.Length; $r.ReadToEnd()`, open+`$t = $u -and $r.EndOfStream; $r.ReadToEnd()`, open+`if($r.EndOfStream){}; $r.ReadToEnd()`,
+		`$r='x'; 1,2 | % { $t = $u -and $r.EndOfStream; $t = $r.ReadToEnd(); $r = New-Object IO.StreamReader([IO.MemoryStream][byte[]](97,98)) }; $t`,
+		open+`$t = $r.BaseStream; $r.ReadToEnd()`, open+`$t = $r.ReadLine(); $r.ReadToEnd()`, open+`$s.Position = 1; $r.ReadToEnd()`, open+`$t = $s.ReadByte(); $r.ReadToEnd()`,
 		open+`foo $r; $r.ReadToEnd()`, open+`$o = New-Object Foo.Bar($s); $r.ReadToEnd()`, open+`iwr http://example.com -Method post -Body $s; $r.ReadToEnd()`,
 		open+`$u + $r.ReadToEnd(); $r.ReadToEnd()`, `$b = [byte[]](97,98); $r = New-Object IO.StreamReader(New-Object IO.MemoryStream(,$b)); [array]::Reverse($b); $r.ReadToEnd()`,
 	)
