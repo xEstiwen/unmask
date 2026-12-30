@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/xEstiwen/unmask/internal/ioc"
 )
 
 // What is hidden and what is not.
@@ -52,9 +54,101 @@ func everyday(n Node) bool {
 }
 
 // hides reports that n, which is to be replaced by its value v, does not
-// show it: neither is n everyday code nor can v be read in it.
+// show it: neither is n everyday code nor can v be read in it, or v holds an
+// indicator that n does not show.
 func (w *folder) hides(n Node, v Value) bool {
-	return !everyday(n) && !w.readable(n, v)
+	return !everyday(n) && !w.readable(n, v) || w.hidesIndicator(n, v)
+}
+
+// scanCost is how much more it takes to look for indicators in a string than
+// to copy it.
+const scanCost = 4
+
+// hidesIndicator reports that a URL, an IP address or a domain stands in v,
+// but in no literal or variable of n. Case does not count.
+func (w *folder) hidesIndicator(n Node, v Value) bool {
+	if v.Kind != VStr || !strings.Contains(v.S, ".") && !strings.Contains(v.S, "://") {
+		return false
+	}
+	if !w.e.bytes(scanCost * len(v.S)) {
+		return true
+	}
+	var found []string
+	ioc.Find([]string{v.S}, func(_, s string) { found = append(found, strings.ToLower(s)) })
+	if len(found) == 0 {
+		return false
+	}
+	var b strings.Builder
+	w.texts(n, &b)
+	if !w.e.bytes(scanCost * b.Len()) {
+		return true
+	}
+	shown := map[string]bool{}
+	ioc.Find([]string{b.String()}, func(_, s string) { shown[strings.ToLower(s)] = true })
+	for _, s := range found {
+		if shown[s] {
+			continue
+		}
+		// It may still be part of a longer one, as a URL's host is.
+		if !w.e.bytes(b.Len()) || !ioc.Shows(b.String(), s) {
+			return true
+		}
+		shown[s] = true
+	}
+	return false
+}
+
+// texts writes the strings that the literals and variables of n hold, a line
+// each.
+func (w *folder) texts(n Node, b *strings.Builder) {
+	each := func(ns []Node) {
+		for _, n := range ns {
+			w.texts(n, b)
+		}
+	}
+	for n != nil {
+		switch x := unparen(n).(type) {
+		case *Str:
+			if x.Expand {
+				each(x.Parts)
+				return
+			}
+			w.text(x, b)
+			return
+		case *Var:
+			w.text(x, b)
+			return
+		case *ArrayLit:
+			each(x.Elems)
+			return
+		case *Cast:
+			n = x.X
+		case *Index:
+			n = x.X
+		case *Member:
+			each(x.Args)
+			n = x.X
+		case *Binary: // a long sum leans left
+			w.texts(x.R, b)
+			n = x.L
+		default:
+			return
+		}
+	}
+}
+
+func (w *folder) text(n Node, b *strings.Builder) {
+	v := w.eval(n)
+	vs := []Value{v}
+	if v.Kind == VArray {
+		vs = v.A
+	}
+	for _, v := range vs {
+		if v.Kind == VStr && w.e.bytes(len(v.S)) {
+			b.WriteString(v.S)
+			b.WriteByte('\n')
+		}
+	}
 }
 
 // readable reports one operation that puts no word together: every run of

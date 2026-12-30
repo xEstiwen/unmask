@@ -1,6 +1,7 @@
 package ps
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -564,6 +565,26 @@ func TestFoldAfterEscape(t *testing.T) {
 		{"foo a `\n('b'+'c')", "foo a `\n'bc'"},
 		{"\x10('Wrq'+'te-Host')r`,(\"i{0}\" -f\r'lo','hl')", "\x10('Wrqte-Host')r`, 'ilo'"},
 	})
+}
+
+// TestFoldManyIndicators: looking for indicators costs in proportion to the
+// text, and the same every time.
+func TestFoldManyIndicators(t *testing.T) {
+	var list strings.Builder
+	for i := range 4000 {
+		fmt.Fprintf(&list, "http://h%d.example.com/a ", i)
+	}
+	src := "$l = '" + list.String() + "'; $n = 'x'; foo \"$l $n\""
+	f := FoldScript(src, DefaultBudget())
+	if f.Out != src || f.Steps > 16*len(src)/64 {
+		t.Errorf("%d steps for %d bytes, unchanged: %v", f.Steps, len(src), f.Out == src)
+	}
+	for range 10 {
+		src := "$a = 'http://a.example.com http://b.example.com'; $b = '/x http://c.example.com/'; foo \"$a$b\".TrimEnd('/')"
+		if g, h := FoldScript(src, DefaultBudget()).Steps, FoldScript(src, DefaultBudget()).Steps; g != h {
+			t.Fatalf("%d steps, then %d", g, h)
+		}
+	}
 }
 
 // Reading a variable object for its .Value alone changes nothing.
