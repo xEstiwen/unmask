@@ -43,11 +43,11 @@ var (
 	xorRe      = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)(?:['"]\s*$|['"]?\s*(?:[)};|\n]|-as\b)))?`)
 	assignRe   = regexp.MustCompile(`\$\w+\s*=[^;\n]*\s*$`)
 	variableRe = regexp.MustCompile(`\$\w+`)
-	// orderRe puts characters in another order.
-	orderRe = regexp.MustCompile(`(?i)reverse|righttoleft|\.\.\s*(?:-|0\b)|-\d+\s*\.\.|-desc(?:ending)?\b`)
-	// changeRe changes bytes otherwise than by a -bxor or what mathRe finds,
-	// in C# with a ^.
-	changeRe = regexp.MustCompile(`(?i)crypt|transform|-b(?:and|or|not)\b|-sh[lr]\b|\[(?:system\.)?math\]::|::(?:add|subtract|multiply|divide|xor)\(|` +
+	// orderRe goes through a list backwards.
+	orderRe = regexp.MustCompile(`\.\.\s*(?:-|0\b)|-\d+\s*\.\.`)
+	// changeRe is a sign that changes bytes, other than -bxor and what mathRe
+	// finds: in C# also a ^.
+	changeRe = regexp.MustCompile(`(?i)-b(?:and|or|not)\b|-sh[lr]\b|` +
 		operand + `\s*(?:[-*/%]=|--(?:\W|$)|\+=\s*(?:0x|1\d|[2-9]))|--\s*\$|\]\s*\+[+=]|` +
 		`[\])]\s*\^|\^=|\w\s*\^\s*\d|\b\d+\s*\^\s*\w+\[`)
 	// mathRe is a sign between operands, once castRe and lastRe have taken out
@@ -386,6 +386,9 @@ type elements map[string]string
 
 // follow adds the variables of code.
 func (from elements) follow(code string) {
+	if !containsWord(code, "foreach", "=") {
+		return
+	}
 	for _, m := range loopRe.FindAllStringSubmatch(code, -1) {
 		from[strings.ToLower(m[1]+m[3])] = strings.ToLower(m[2] + m[4] + m[5])
 	}
@@ -394,12 +397,14 @@ func (from elements) follow(code string) {
 // converted are the variables that code makes characters of, and those that
 // their elements are from.
 func (from elements) converted(code string) map[string]bool {
-	var names map[string]bool
+	if !containsWord(code, "char", "chr", ".getstring") {
+		return nil
+	}
 	conversions := conversionRe.FindAllStringSubmatchIndex(code, -1)
 	if conversions == nil {
 		return nil
 	}
-	names = map[string]bool{}
+	names := map[string]bool{}
 	parts := partRe.FindAllStringSubmatchIndex(code, -1)
 	next := 0
 	for _, at := range conversions {
@@ -426,6 +431,9 @@ func (from elements) converted(code string) map[string]bool {
 // useIn is what code does, but for the characters that it makes.
 func useIn(code string, from elements) use {
 	u := use{math: changes(code, from)}
+	if !containsWord(code, "-bxor") {
+		return u
+	}
 	for _, m := range xorRe.FindAllStringSubmatch(code, -1) {
 		key, ok := parseNumber(m[1])
 		if !ok || key == 0 || key > 255 {
@@ -440,11 +448,14 @@ func useIn(code string, from elements) use {
 // another order, in any way but by -bxor. To count, and to put characters
 // together, is no change.
 func changes(code string, from elements) bool {
-	if orderRe.MatchString(code) || changeRe.MatchString(code) {
+	if reorders(code) || containsWord(code, "crypt", "transform", "math]::", "::add(", "::subtract(", "::multiply(", "::divide(", "::xor(") {
 		return true
 	}
-	if !strings.ContainsAny(code, "+-*/%") {
+	if !strings.ContainsAny(code, "+-*/%^") {
 		return false
+	}
+	if changeRe.MatchString(code) {
+		return true
 	}
 	for _, m := range addRe.FindAllStringSubmatch(code, -1) {
 		name := strings.ToLower(m[1] + m[2])
@@ -453,6 +464,17 @@ func changes(code string, from elements) bool {
 		}
 	}
 	return mathRe.MatchString(castRe.ReplaceAllString(lastRe.ReplaceAllString(code, "$1"), "$1"))
+}
+
+// reorders reports that code may put characters in another order.
+func reorders(code string) bool {
+	return containsWord(code, "reverse", "righttoleft", "-descending") || strings.Contains(code, "..") && orderRe.MatchString(code)
+}
+
+// containsWord reports that one of words, in lower case, is in code.
+func containsWord(code string, words ...string) bool {
+	code = strings.ToLower(code)
+	return slices.ContainsFunc(words, func(word string) bool { return strings.Contains(code, word) })
 }
 
 // numberLists returns the lists of numbers in text, and what is done in the
@@ -487,7 +509,7 @@ func numberLists(text string) (lists []numberList, rest use) {
 	rest = named.read(others.String())
 
 	// What is missing may calculate, and what turns text round may do it to any.
-	doubt := cut || orderRe.MatchString(others.String())
+	doubt := cut || reorders(others.String())
 	for i := range lists {
 		l := &lists[i]
 		if l.use == (use{}) {

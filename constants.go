@@ -30,9 +30,18 @@ func base64Variable(text string) (string, string, bool) {
 		return "", "", false
 	}
 	literals := constants(text)
+	if literals == nil {
+		return "", "", false
+	}
+	code := text
+	for _, s := range literals {
+		if len(s) > 1<<10 { // takes long to look through, and is no code
+			code = strings.ReplaceAll(code, s, "")
+		}
+	}
 	from := elements{}
-	from.follow(text)
-	mixed := xorRe.MatchString(text) || changes(text, from)
+	from.follow(code)
+	mixed := xorRe.MatchString(code) || changes(code, from)
 	return firstText(text, literals, func(s string) bool { return !mixed || likeScript(s) })
 }
 
