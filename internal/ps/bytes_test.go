@@ -159,11 +159,14 @@ func TestHexStrings(t *testing.T) {
 	})
 	checkArray(t, `'a1b2c' -split '(\d)'`, "a", "1", "b", "2", "c")
 	checkArray(t, `'a1b2c' -split '(\d)',2`, "a", "1", "b2c")
-	checkArray(t, `'abc' -split '(b)|(x)'`, "a", "b", "c") // a group that took no part is left out
+	checkArray(t, `'abc' -split '(b)|(x)'`, "a", "b", "c")   // a group that took no part is left out
+	checkArray(t, `'abcd' -split '(..)' -ne ''`, "ab", "cd") // with an array on the left it filters
+	checkArray(t, `'a','B','c' -eq 'b'`, "B")
+	checkArray(t, `'a','B','c' -ceq 'b'`)
 	checkArray(t, `'abcd' -split '(..)'`, "", "ab", "", "cd", "")
 	checkUnknown(t,
 		`'a1b' -split '(?<x>1)|(b)'`, `1,2 | ?{$_ -eq 'é'}`, `1,2 | ?{$_ -gt 1}`, `1 | ?{$u}`, `1 | ?{[char]'a'}`, `1,2 | ? Length`,
-		`[regex]::Matches('ab','a','IgnoreCase')`, `[regex]::Matches('ab','a*')`, `'a' -eq "a`+"\u00ad"+`"`, `(1,2) -eq 1`, `$null -eq 1`,
+		`[regex]::Matches('ab','a','IgnoreCase')`, `[regex]::Matches('ab','a*')`, `'a' -eq "a`+"\u00ad"+`"`, `(1,'a') -eq 1`, `(1,$null) -ne 1`, `$null -eq 1`,
 	)
 	checkExecStrs(t, []strCase{{`$n = 'q'; $x = 1,2 | ?{ $n = "$_"; $_ -eq 2 }; "$x$n"`, "22"}})
 	checkExecUnknown(t, `$n = 'q'; $x = 1,2 | ?{ $n = "$_"; $u }; $n`, `$n = 'q'; $x = 1,2 | ?{ foo }; $n`)

@@ -545,11 +545,7 @@ func (e *Env) binary(op string, l Value, rn Node) Value {
 	case "-", "/", "%", "bxor", "band", "bor":
 		return arith(op, l, r)
 	case "eq", "ieq", "ceq", "ne", "ine", "cne":
-		eq, ok := e.equal(l, r, op[0] == 'c')
-		if !ok {
-			return unknown
-		}
-		return boolV(eq == strings.HasSuffix(op, "eq"))
+		return e.compare(l, r, op[0] == 'c', strings.HasSuffix(op, "eq"))
 	case "as":
 		return e.as(l, r)
 	case "f":
@@ -604,9 +600,35 @@ func truth(v Value) (bool, bool) {
 	return false, false
 }
 
-// equal is l -eq r, or -ceq with cs, for two numbers or two strings of plain
-// text. How others compare depends on the culture and on conversions; with an
-// array on the left it filters.
+// compare is l -eq r, or l -ne r with want false: a Boolean, or with an array
+// on the left those of its elements for which it is true.
+func (e *Env) compare(l, r Value, cs, want bool) Value {
+	if l.Kind != VArray {
+		eq, ok := e.equal(l, r, cs)
+		if !ok {
+			return unknown
+		}
+		return boolV(eq == want)
+	}
+	if !e.elems(len(l.A)) {
+		return unknown
+	}
+	out := []Value{}
+	for _, v := range l.A {
+		eq, ok := e.equal(v, r, cs)
+		if !ok {
+			return unknown
+		}
+		if eq == want {
+			out = append(out, v)
+		}
+	}
+	return arrV(out)
+}
+
+// equal reports whether two numbers or two strings of plain text are the
+// same, but for the case unless cs is set. How others compare depends on the
+// culture and on conversions.
 func (e *Env) equal(l, r Value, cs bool) (eq, ok bool) {
 	switch {
 	case l.Kind == VInt && r.Kind == VInt:

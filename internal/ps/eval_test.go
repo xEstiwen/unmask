@@ -917,10 +917,10 @@ func hostileProbes() []hostileProbe {
 	}
 	h := `$h='` + R("61", 1<<19) + "'\n$s=$h.Substring(0,60000)\n"
 	for name, op := range map[string]string{
-		"-split (..)": `$s -split '(..)'`, "-split (..) of all": `$h -split '(..)'`, "-split with 32 groups": `$s -split '`+R("(6)?", 31)+`(1)'`,
+		"-split (..)": `$s -split '(..)'`, "-split (..) of all": `$h -split '(..)'`, "-split with 32 groups": `$s -split '` + R("(6)?", 31) + `(1)'`,
 		"Matches": `[regex]::Matches($s,'..')`, "Matches of all": `[regex]::Matches($h,'..')`, "Matches, overrun": `[regex]::Matches($h,'6[^z]*z|6')`,
 		"hex to char": `$s -split '(..)' | ?{$_} | %{[char][convert]::ToInt32($_,16)}`, "0x$& ": `[byte[]]-split($h -replace '..','0x$& ')`,
-		"Where-Object": `1..60000 | ?{$_} | ?{$_}`, "-eq": `$h -eq $h`,
+		"Where-Object": `1..60000 | ?{$_} | ?{$_}`, "-eq": `$h -eq $h`, "-ne of many": `(1..60000) -ne 1`, "-eq of an array": `((,$s)*999) -eq $s`,
 	} {
 		ex("hex, "+name, h+R(op+"\n", 20000))
 	}
