@@ -21,9 +21,11 @@ const (
 	VStr      // S
 	VArray    // A; never contains an Unknown
 	VTypeName // S is the canonical name, or the name as written when it is not a modelled type; see canonType
+	VMatch    // S: a regular expression match, an object that converts to the text it matched
+	VMatches  // A holds VMatch values: a MatchCollection, which is enumerated like an array but is none
 )
 
-var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName"}
+var vkindNames = [...]string{"Unknown", "Null", "Bool", "Int", "Char", "Str", "Array", "TypeName", "Match", "Matches"}
 
 func (k VKind) String() string {
 	if k >= 0 && int(k) < len(vkindNames) {
@@ -70,6 +72,7 @@ var accelerators = map[string]string{
 	"string": "string", "char": "char", "int": "int", "long": "long",
 	"short": "short", "byte": "byte", "bool": "bool", "object": "object",
 	"array": "array", "type": "type", "scriptblock": "scriptblock",
+	"regex": "regex",
 }
 
 // systemTypes are .NET types modelled here, by full lower-case name, with
@@ -82,6 +85,7 @@ var systemTypes = map[string]string{
 	"system.convert": "convert", "system.math": "math",
 	"system.text.encoding":                     "text.encoding",
 	"system.management.automation.scriptblock": "scriptblock",
+	"system.text.regularexpressions.regex":     "regex",
 }
 
 // canonType resolves a type name the way PowerShell does, case-insensitively:

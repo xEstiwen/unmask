@@ -54,6 +54,7 @@ type Env struct {
 	writes  int             // counts variable writes
 	item    *Value          // $_ in a ForEach-Object block
 	noOut   bool            // the last command or pipeline wrote nothing
+	objRef  varRef          // the variable it is
 	objName string          // the name of the variable object last read, when its spelling is known
 	done    map[Node]uint64 // node -> execution instance in which its side effects were accounted for
 	gen     uint64          // the current execution instance
@@ -286,7 +287,7 @@ func (e *Env) str(n *Str) Value {
 // scalarStr converts a non-array value to a string as PowerShell does.
 func scalarStr(v Value) (string, bool) {
 	switch v.Kind {
-	case VStr, VChar:
+	case VStr, VChar, VMatch:
 		return v.S, true
 	case VInt:
 		return strconv.FormatInt(v.I, 10), true
@@ -302,9 +303,9 @@ func scalarStr(v Value) (string, bool) {
 }
 
 // toStr converts v to a string as PowerShell does; an array becomes its
-// elements joined with $OFS.
+// elements joined with $OFS, and so does a MatchCollection.
 func (e *Env) toStr(v Value) (string, bool) {
-	if v.Kind != VArray {
+	if v.Kind != VArray && v.Kind != VMatches {
 		return scalarStr(v)
 	}
 	sep, ok := e.ofs()
@@ -348,6 +349,15 @@ func items(v Value) []Value {
 		return v.A
 	}
 	return []Value{v}
+}
+
+// elements is items for what enumerates its operand, -join and a pipeline:
+// a MatchCollection too is its matches.
+func elements(v Value) []Value {
+	if v.Kind == VMatches {
+		return v.A
+	}
+	return items(v)
 }
 
 // int32Of reports v as an Int in the int32 range, where PowerShell's
@@ -427,8 +437,9 @@ func (e *Env) chain(n Node) Value {
 				sb.WriteString(v.S)
 				building = true
 			}
-			s, ok := e.toStr(e.eval(b.R))
-			if !ok || !e.strOK(sb.Len()+len(s)) || !e.bytes(len(s)) {
+			r := e.eval(b.R)
+			s, ok := e.toStr(r)
+			if !ok || r.Kind == VMatches || !e.strOK(sb.Len()+len(s)) || !e.bytes(len(s)) {
 				return unknown
 			}
 			sb.WriteString(s)
@@ -503,7 +514,7 @@ func (e *Env) binary(op string, l Value, rn Node) Value {
 		if !ok {
 			return unknown
 		}
-		s, ok := e.join(items(l), sep)
+		s, ok := e.join(elements(l), sep)
 		if !ok {
 			return unknown
 		}
@@ -553,7 +564,7 @@ func (e *Env) add(l, r Value) Value {
 			return unknown
 		}
 		s, ok := e.toStr(r)
-		if !ok || !e.strOK(len(l.S)+len(s)) || !e.bytes(len(l.S)+len(s)) {
+		if !ok || r.Kind == VMatches || !e.strOK(len(l.S)+len(s)) || !e.bytes(len(l.S)+len(s)) {
 			return unknown
 		}
 		return strV(l.S + s)
@@ -670,7 +681,7 @@ func (e *Env) unary(n *Unary) Value {
 	}
 	switch n.Op {
 	case "join":
-		s, ok := e.join(items(x), "")
+		s, ok := e.join(elements(x), "")
 		if !ok {
 			return unknown
 		}
@@ -1148,6 +1159,10 @@ func (e *Env) member(m *Member, x Value) Value {
 		if x.Kind != VTypeName {
 			return unknown
 		}
+		if x.S == "array" && name == "reverse" && len(args) == 1 {
+			e.reverse(m, args[0])
+			return unknown // it returns nothing, which has no Value
+		}
 		return e.static(x.S, name, m.Call, args)
 	}
 	switch x.Kind {
@@ -1156,6 +1171,20 @@ func (e *Env) member(m *Member, x Value) Value {
 	case VArray:
 		if !m.Call && (name == "length" || name == "count") {
 			return intV(int64(len(x.A)))
+		}
+	case VMatch:
+		if !m.Call && name == "value" || m.Call && name == "tostring" && len(args) == 0 {
+			return strV(x.S)
+		}
+	case VMatches:
+		// .Value is taken of each match, which gives an array when there
+		// are several.
+		if !m.Call && name == "value" && len(x.A) > 1 && e.elems(len(x.A)) {
+			out := make([]Value, len(x.A))
+			for i, v := range x.A {
+				out[i] = strV(v.S)
+			}
+			return arrV(out)
 		}
 	case VChar, VInt:
 		if m.Call && name == "tostring" && len(args) == 0 {
@@ -1170,6 +1199,9 @@ func (e *Env) member(m *Member, x Value) Value {
 func (e *Env) static(t, name string, call bool, args []Value) Value {
 	if t == "convert" && call {
 		return e.convert(name, args)
+	}
+	if t == "regex" && call && name == "matches" {
+		return e.charMatches(args)
 	}
 	if t != "string" {
 		return unknown
@@ -1199,6 +1231,36 @@ func (e *Env) static(t, name string, call bool, args []Value) Value {
 		}
 	}
 	return unknown
+}
+
+// charMatches is [regex]::Matches(s, '.'), from the end with the option
+// 'RightToLeft': a match for every character but a line feed. No other
+// pattern is modelled.
+func (e *Env) charMatches(args []Value) Value {
+	if len(args) != 2 && len(args) != 3 || args[0].Kind != VStr || args[1].Kind != VStr || args[1].S != "." {
+		return unknown
+	}
+	if len(args) == 3 && (args[2].Kind != VStr || !strings.EqualFold(args[2].S, "righttoleft")) {
+		return unknown
+	}
+	s := args[0].S
+	if !e.charge(callSteps) || !e.bytes(len(s)) || !utf8.ValidString(s) || !bmpOnly(s) {
+		return unknown
+	}
+	n := utf8.RuneCountInString(s)
+	if !e.arrOK(n) || !e.elems(n) {
+		return unknown
+	}
+	out := make([]Value, 0, n)
+	for _, c := range s {
+		if c != '\n' {
+			out = append(out, Value{Kind: VMatch, S: string(c)})
+		}
+	}
+	if len(args) == 3 {
+		slices.Reverse(out)
+	}
+	return Value{Kind: VMatches, A: out}
 }
 
 // strMember is a property or method of a string. Indexes and lengths are

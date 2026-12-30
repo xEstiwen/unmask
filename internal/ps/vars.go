@@ -1,6 +1,7 @@
 package ps
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -342,7 +343,7 @@ func (e *Env) stmtValues(s Node) ([]Value, bool) {
 	switch v.Kind {
 	case VUnknown:
 		return nil, false
-	case VArray:
+	case VArray, VMatches:
 		return v.A, true
 	}
 	return []Value{v}, !noSuchType(v)
@@ -543,7 +544,7 @@ var invokers = map[string]bool{
 // reach PowerShell's variables, run code or change process state.
 var pureStatics = map[string]bool{
 	"string": true, "char": true, "int": true, "long": true, "short": true,
-	"byte": true, "bool": true, "convert": true, "math": true, "text.encoding": true,
+	"byte": true, "bool": true, "convert": true, "math": true, "text.encoding": true, "regex": true,
 }
 
 // pureScalarTypes are the casts whose result is a string, a character or
@@ -674,6 +675,42 @@ func scalarArg(v Value) bool {
 		return true
 	}
 	return false
+}
+
+// reverse is [array]::Reverse(a) for an array that is a variable's value,
+// written $x or (Get-Variable x).Value: it turns the array itself around.
+// Which other variables hold the same array is not tracked, so every array
+// in one is Unknown from here on. Any other call is left to the walk, which
+// kills.
+func (e *Env) reverse(m *Member, a Value) {
+	if !e.exec || e.dead || e.item != nil || a.Kind != VArray || !e.elems(len(a.A)+len(e.vars)) {
+		return
+	}
+	var r varRef
+	switch x := unparen(m.Args[0]).(type) {
+	case *Var:
+		r = e.ref(x.Name)
+	case *Member:
+		// The argument has just been evaluated, so what its command read
+		// last is this variable.
+		if c, ok := x.X.(*Paren); ok && !x.Static && !x.Call {
+			if _, ok := c.X.(*Command); ok {
+				r = e.objRef
+			}
+		}
+	}
+	if r.kind != refVar || r.name == "null" || !writable(r) {
+		return
+	}
+	for n, v := range e.vars {
+		if v.Kind == VArray {
+			e.vars[n] = unknown
+		}
+	}
+	out := slices.Clone(a.A)
+	slices.Reverse(out)
+	e.set(r, arrV(out))
+	e.markDone(m)
 }
 
 // called is run after a method call in Exec. Every method Eval models is
@@ -1359,6 +1396,7 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj b
 			return unknown, false, false
 		}
 		v := e.get(r)
+		e.objRef = r
 		if valueOnly {
 			if v.Kind == VArray {
 				// Whether -ValueOnly enumerates an array value is not
@@ -1380,6 +1418,7 @@ func (e *Env) readVar(cls cmdClass, bound map[string]Value, st bindStatus, obj b
 	if k != pathVar {
 		return unknown, false, false
 	}
+	e.objRef = r
 	return e.get(r), false, true
 }
 
@@ -1553,7 +1592,7 @@ func (e *Env) pipeline(p *Pipeline) Value {
 	}
 	out := []Value{}
 	lastUnknown := false
-	if !e.feed(blocks, 0, items(in), &out, &lastUnknown) {
+	if !e.feed(blocks, 0, elements(in), &out, &lastUnknown) {
 		return unknown
 	}
 	e.markDone(p)
@@ -1631,7 +1670,7 @@ func (e *Env) objectMember(base Node, m *Member) (v Value, ok bool) {
 		return unknown, true
 	}
 	e.depth++
-	e.objName = ""
+	e.objName, e.objRef = "", varRef{}
 	out, _, isObj := e.runCommand(c, true)
 	objName := e.objName
 	e.depth--

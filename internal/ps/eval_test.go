@@ -1490,7 +1490,6 @@ func TestNoFabrication(t *testing.T) {
 		`$a=1,2; $b=$a; $a[0]=9; $b -join ''`,
 		`$a=(1,2),(3,4); $a | % { $_[0]=9 }; $a[0] -join ''`,
 		`$c = [char[]]'zzz'; 'abc'.CopyTo(0, $c, 0, 3); $c -join ''`,
-		`$a = 1,2; [array]::Reverse($a); $a -join ''`,
 		`$a = 1,2; $a.SetValue(9, 0); $a -join ''`,
 		`$a = 1,2; $null = $u + 'abc'.CopyTo(0, $a, 0, 1); $a -join ''`,
 		// Preference and automatic variables convert or ignore what is
@@ -2009,6 +2008,51 @@ func TestVariableName(t *testing.T) {
 	)
 	// Reading the name writes nothing.
 	checkExecStrs(t, []strCase{{`$x = 'a'; $n = (gv '*mdr*').Name; $x + $n[3]`, "ai"}})
+}
+
+// TestReverseMatches: [regex]::Matches(text, '.', 'RightToLeft') is a text's
+// characters from the end. The collection is no array: only what reads its
+// matches one by one is modelled.
+func TestReverseMatches(t *testing.T) {
+	checkStrs(t, []strCase{
+		{`-join [regex]::Matches('xei','.','RightToLeft')`, "iex"},
+		{`[Regex]::Matches("xe` + "`n" + `i",'.','righttoleft') -join ''`, "iex"},
+		{`-join ([regex]::Matches('iex','.') | % { $_.Value })`, "iex"},
+		{`[string]::Join('',([Text.RegularExpressions.Regex]::Matches('xei','.','RightToLeft') | % { $_.value }))`, "iex"},
+		{`[string][regex]::Matches('xei','.','RightToLeft')`, "i e x"},
+		{`"$([regex]::Matches('xei','.','RightToLeft'))"`, "i e x"},
+		{`-join ([regex]::Matches('xei','.','RightToLeft') | % { "$_" + $_.ToString() })`, "iieexx"},
+		{`-join ([regex]::Matches('xei','.','RightToLeft')).Value`, "iex"},
+		{`-join [regex]::Matches('','.')`, ""},
+	})
+	checkUnknown(t,
+		`[regex]::Matches('ab','a')`, `[regex]::Matches('ab','.','Singleline')`, `[regex]::Matches('ab','.',64)`, `[regex]::Matches('ab','.').Length`,
+		`[string]::Join('',[regex]::Matches('ab','.'))`, `[string]::Concat([regex]::Matches('ab','.'))`,
+		`[regex]::Matches('ab','.')[-1]`, `[regex]::Matches('ab','.')+'c'`, `'c'+[regex]::Matches('ab','.')`, `[char[]][regex]::Matches('ab','.')`,
+		`([regex]::Matches('ab','.') | % { $_.Index })`, `-join ([regex]::Matches('ab','.') | % { $_ + 'x' })`, `-join [regex]::Matches('a`+"\U0001F600"+`','.')`,
+		`[regex]::Replace('ab','.','x')`, `[regex]::Matches('a','.').Value`,
+	)
+	checkExecStrs(t, []strCase{{`$x='a'; $y = -join [regex]::Matches($x+'b','.','RightToLeft'); $x+$y`, "aba"}})
+}
+
+// TestArrayReverse: [array]::Reverse turns the array around that the variable
+// holds. Another variable may hold the same array.
+func TestArrayReverse(t *testing.T) {
+	checkExecStrs(t, []strCase{
+		{`$a = 1,2,3; [array]::Reverse($a); $a -join ''`, "321"},
+		{`$a = [char[]]'xei'; [Array]::Reverse($a); -join $a`, "iex"},
+		{`sv a ([char[]]'xei'); [System.Array]::Reverse((Variable a).Value); -join (gv a).Value`, "iex"},
+		{`$a = [char[]]'xei'; [array]::Reverse( ( gci Variable:a ).Value ); -join $a`, "iex"},
+		{`$s = 'q'; $a = 1,2; [array]::Reverse($a); $s`, "q"},
+		{`$a = 1,2; [array]::Reverse($a); [array]::Reverse($a); $a -join ''`, "12"},
+	})
+	checkExecUnknown(t,
+		`$a = 1,2; $b = $a; [array]::Reverse($a); $b -join ''`, `$a = 1,2; $b = ,$a; [array]::Reverse($a); $b[0] -join ''`,
+		`$a = 1,2; [array]::Reverse($b); $a -join ''`, `$a = 'ab'; [array]::Reverse($a); $a`, `$a = 1,2; [array]::Reverse($a,0,1); $a -join ''`,
+		`$a = 1,2; [array]::Reverse(@($a)); $a -join ''`, `$a = 1,2; $a | % { [array]::Reverse($a) }; $a -join ''`,
+		`$a = 1,2; 1 | % { [array]::Reverse($a) }; $a -join ''`, `$a = 1,2; $u -and [array]::Reverse($a); $a -join ''`,
+		`$a = 1,2; $x = "$([array]::Reverse($a))"; $x`, `$a = 1,2; foo; [array]::Reverse($a); $a -join ''`,
+	)
 }
 
 // TestBareHexPrefix: 0x with no digits is the number 0.
