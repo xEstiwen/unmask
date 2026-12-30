@@ -249,6 +249,12 @@ func TestMaxSteps(t *testing.T) {
 	if r := Run(`iex ('Write-'+'Host ok')`, Options{MaxSteps: 5}); strings.Contains(layersOf(r), "[iex") {
 		t.Errorf("folded on 5 steps: %s", layersOf(r))
 	}
+	// A layer that needs more than it may have is not carried on in the
+	// next one: a long script would be folded piece by piece.
+	r := Run(strings.Repeat("foo ('a'+'b'+[char]99);", 1000), Options{MaxSteps: 2000})
+	if n := strings.Count(layersOf(r), "[fold"); n != 1 {
+		t.Errorf("%d fold layers, want 1", n)
+	}
 }
 
 func TestLayersStayWithinMaxOutput(t *testing.T) {

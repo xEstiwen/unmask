@@ -27,6 +27,7 @@ type Options struct {
 	// every string worked out on the way to it.
 	MaxOutput int
 	// MaxSteps bounds the work of folding one layer; 0 means the default.
+	// A layer that needs more is folded in part, and is the last to be.
 	MaxSteps int
 }
 
@@ -69,8 +70,12 @@ func Run(input string, o Options) Result {
 	var res Result
 	// A byte order mark is not part of the script.
 	current := strings.TrimPrefix(input, "\ufeff")
+	spent := false
 	for len(res.Layers) < o.MaxDepth {
-		layers := foldLayers(current, budget)
+		var layers []Layer
+		if !spent {
+			layers, spent = foldLayers(current, budget)
+		}
 		if len(layers) == 0 {
 			l, ok := decodeLayer(current, o.MaxOutput)
 			if !ok {
@@ -92,8 +97,8 @@ func Run(input string, o Options) Result {
 }
 
 // foldLayers folds text once: the layers are the rewritten script, the code
-// it runs, both, or none.
-func foldLayers(text string, b ps.Budget) []Layer {
+// it runs, both, or none. spent reports that the budget ran out.
+func foldLayers(text string, b ps.Budget) (layers []Layer, spent bool) {
 	f := ps.FoldScript(text, b)
 	var code strings.Builder
 	for _, s := range f.Sinks {
@@ -105,19 +110,18 @@ func foldLayers(text string, b ps.Budget) []Layer {
 		}
 		code.WriteString(s)
 	}
-	var layers []Layer
 	if f.Out != text && len(f.Out) <= b.MaxString && !(f.Whole && code.Len() > 0) {
 		// A script that only works out one string from an array of bytes is
 		// that array, and its key is worth naming.
 		if out, detail, ok := byteArray(text); ok && out == f.Result {
-			return []Layer{{Technique: "byte-array (" + detail + ")", Output: out}}
+			return []Layer{{Technique: "byte-array (" + detail + ")", Output: out}}, f.Spent
 		}
 		layers = append(layers, Layer{Technique: "fold", Output: f.Out})
 	}
 	if code.Len() > 0 && code.String() != text {
 		layers = append(layers, Layer{Technique: "iex", Output: code.String()})
 	}
-	return layers
+	return layers, f.Spent
 }
 
 // decodeLayer runs the regular expression decoders and returns what the

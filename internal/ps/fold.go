@@ -45,6 +45,9 @@ type Folded struct {
 	// Result is the string the script outputs, when all it does before that
 	// is assign variables.
 	Result string
+	// Spent reports that the budget ran out, so that parts of the script
+	// were left as they are.
+	Spent bool
 }
 
 // FoldScript is Fold, reporting also whether the sinks are all there is.
@@ -82,6 +85,7 @@ func foldScript(src string, b Budget) (*folder, Folded) {
 		}
 	}
 	out.Sinks = w.sinks
+	out.Spent = e.steps > b.Steps
 	out.Whole = len(stmts) == 1 && w.ran != nil && unparen(stmts[0]) == w.ran
 	if w.telling {
 		out.Out = w.splice()
