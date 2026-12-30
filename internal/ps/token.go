@@ -199,6 +199,7 @@ type scanner struct {
 	member bool  // it is a member access: a name follows
 	redir  bool  // it is a redirection: its target follows, as an argument
 	leads  bool  // that redirection starts a command
+	dashed bool  // it is a command's name that looks like a parameter
 	header bool  // it is a keyword
 	prefix bool  // it is an operator that a value must follow
 	closed group // the statement block it closed, if any
@@ -222,9 +223,9 @@ func (s *scanner) emitParts(k Kind, end int, value string, parts []Part) {
 	case Comment: // PowerShell reads $x<# #>.Length as $x.Length
 		s.called = false
 	default:
-		s.gap, s.member, s.redir, s.header, s.called = false, false, false, false, false
+		s.gap, s.member, s.redir, s.header, s.called, s.dashed = false, false, false, false, false, false
 		s.closed = groupNone
-		s.prefix = k == Operator && !(s.value && (value == "--" || s.src[s.pos:end] == "++"))
+		s.prefix = k == Operator && !(s.value && !s.typed && (value == "--" || s.src[s.pos:end] == "++"))
 		s.value = k == Variable || k == StringLit || k == ExpandString || k == Number || k == Type
 		s.typed = k == Type
 		if k == Operator || k == Type {
@@ -405,8 +406,10 @@ func (s *scanner) postfix(i int) bool {
 		return false
 	case src[i] == '(' || src[i] == '{':
 		return s.called
-	case src[i] == '[' || strings.HasPrefix(src[i:], "?.") || strings.HasPrefix(src[i:], "?["):
+	case src[i] == '[' || strings.HasPrefix(src[i:], "?."):
 		return true
+	case strings.HasPrefix(src[i:], "?["):
+		return !s.typed
 	case src[i] == '.':
 		return !blankAt(src, i+1) && src[i+1] != '.'
 	}
@@ -477,9 +480,16 @@ func (s *scanner) step() {
 		}
 	case modeCall:
 		f.mode = modeArgs
-		if s.scanToken(i, r); s.quotedVerbatim() {
+		s.scanToken(i, r)
+		switch {
+		case s.quotedVerbatim():
 			f.mode = modeCalled
+		case s.prev.Kind == Number && strings.HasPrefix(src[s.pos:], ">"):
+			f.mode = modeCall // the 2 of 2>
+		case s.redir:
+			s.leads = true
 		}
+		s.dashed = s.prev.Kind == Param
 		return
 	case modeArgs:
 		whole := !s.member && s.argument()
@@ -741,6 +751,7 @@ func (s *scanner) scanStart(i int, r rune) {
 		case isParamStart(r):
 			f.mode = modeArgs
 			s.scanParam(i, dash)
+			s.dashed = true
 		case r == '=' || r == '.' || unicode.IsDigit(r):
 			s.command(i)
 		default:
@@ -1935,7 +1946,7 @@ func (s *scanner) word(i int) bareWord {
 // not a redirection's target, the value of a -Name: or more of a list.
 func (s *scanner) argument() bool {
 	p := s.prevSig
-	return (!s.redir || s.leads) && p.Text != "," && !(p.Kind == Param && strings.HasSuffix(p.Text, ":"))
+	return (!s.redir || s.leads) && p.Text != "," && !(p.Kind == Param && !s.dashed && strings.HasSuffix(p.Text, ":"))
 }
 
 // quotedVerbatim reports whether the last token is a string that reads --%.

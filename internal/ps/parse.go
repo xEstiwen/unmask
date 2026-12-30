@@ -603,7 +603,9 @@ func (p *parser) command() Node {
 		if !p.more() {
 			return nil
 		}
-		if n := p.toks[p.i]; n.Kind == Word {
+		if n := p.toks[p.i]; n.Kind == Number && p.i+1 < p.lim && isRedirect(p.toks[p.i+1]) && p.toks[p.i+1].Pos == n.End {
+			return nil // & 2>a: PowerShell takes the 2> for the name
+		} else if n.Kind == Word {
 			p.i++
 			name = &Str{Extent: Extent{n.Pos, n.End}, Value: n.Value}
 		} else if name = p.postfix(false); name == nil {

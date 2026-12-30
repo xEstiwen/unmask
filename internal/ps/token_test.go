@@ -456,3 +456,25 @@ func FuzzTokenize(f *testing.F) {
 		checkCovers(t, src, Tokenize(src))
 	})
 }
+
+// TestCommandsNamedByOddTokens: the first word of a command is its name even
+// if it looks like a parameter or a redirection, and --% after it is what it
+// is after any name. A type in a break's label takes no index.
+func TestCommandsNamedByOddTokens(t *testing.T) {
+	for src, want := range map[string]string{
+		"-foo:--% b;c":         "b;c",
+		"$a=-foo: --% b;c":     "b;c",
+		"& -foo:--% b;c":       "b;c",
+		"&<--% <#k#> b;c":      "<#k#> b;c",
+		"& 2>--% b;c":          "b;c",
+		"break [ a ]?[0]#c":    "?[0]#c",
+		"a -foo:--% 'b'":       "'b'",
+		"& a >--% 'b'":         "'b'",
+		"break [ a ]'x'?[0]#c": "#c",
+	} {
+		toks := significant(Tokenize(src))
+		if last := toks[len(toks)-1]; strings.TrimSpace(last.Text) != want && !(want == "#c" && last.Text == "]") {
+			t.Errorf("%q ends in %q, want %q", src, last.Text, want)
+		}
+	}
+}

@@ -1964,6 +1964,9 @@ func TestStatementsEndWherePowerShellEndsThem(t *testing.T) {
 		"function\nf{1}\n'a'":      2,
 		"break $a.b*2":             1,
 		"$a++\n'a'+'b'":            2,
+		"[a]++\n$b":                1,
+		"$x=[ a ] --\n$b":          1,
+		"[a]$c++\n$b":              2,
 		"++\n$a":                   1,
 		"a &&\nb":                  1,
 	} {
