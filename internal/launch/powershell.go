@@ -417,7 +417,7 @@ func (l *line) given(code string, sh *shell) map[string]string {
 			return nil
 		}
 		for name, v := range of.vars {
-			if !seen[name] && v != nil {
+			if !seen[name] && v != nil && !v.vague {
 				given["env:"+name] = v.value
 				size += len(v.value)
 			}

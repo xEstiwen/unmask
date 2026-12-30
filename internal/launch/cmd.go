@@ -23,6 +23,9 @@ type shell struct {
 
 type variable struct {
 	value string
+	// vague reports that value holds a variable the line does not set. cmd
+	// puts such a value in as a whole; what is where in it is not known.
+	vague bool
 	part  int // the index in line.rest of the command that sets it
 }
 
@@ -578,7 +581,7 @@ func (p *parser) variable(mark byte) (v string, end int, ok bool) {
 	}
 	name, how, _ := strings.Cut(name, ":")
 	set := p.sh.lookup(name)
-	if set == nil || how == "" {
+	if set == nil || set.vague || how == "" {
 		return "", 0, false
 	}
 	if of, ok := strings.CutPrefix(how, "~"); ok {
@@ -848,12 +851,12 @@ func (l *line) setVar(s string, sh *shell) {
 	case !ok || name == "":
 	case sh.unresolved(name):
 		l.lose(sh)
-	case how != "" || v == "" || l.dry || sh.unresolved(v):
+	case how != "" || v == "" || l.dry:
 		l.set(sh, name, nil)
 	default:
 		last := len(l.rest) - 1
 		l.rest[last].value = strings.TrimSpace(v)
-		l.set(sh, name, &variable{v, last})
+		l.set(sh, name, &variable{value: v, vague: sh.unresolved(v), part: last})
 	}
 }
 
