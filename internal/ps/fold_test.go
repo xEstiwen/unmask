@@ -330,6 +330,23 @@ func TestFoldAliasedSink(t *testing.T) {
 	})
 }
 
+func TestFoldSinkShapes(t *testing.T) {
+	checkSinks(t, map[string][]string{
+		`iex 'a' 2>$null`: {"a"}, `'a' | iex 2>$null`: {"a"}, `iex 'a' *>&1`: {"a"}, `iex 'a' > out.txt`: {"a"}, `iex 2>$null 'a'`: {"a"},
+		`'a' | %{iex $_}`: {"a"}, `'a','b' | ForEach-Object { iex ($_+'c') }`: {"ac", "bc"}, `'a' | %{$_ | iex}`: {"a"},
+		`'a' | %{iex 'b'}`: {"b"}, `$u | %{iex $_}`: nil, `'a' | %{foo; iex $_}`: nil, `'a' | %{foo $_}`: nil,
+		`'a' | Out-String | iex`: {"a"}, `'a','b' | Out-String | iex`: {"a\nb"}, `iex ('a' | Out-String)`: {"a"},
+		`"$(sv ofs '')"+[string]('a','b') | Out-String | iex`: {"ab"}, `'a' | Out-String | foo`: nil, `foo | Out-String | iex`: nil,
+	})
+	for src, want := range map[string]bool{
+		`iex 'a' 2>$null`: true, `iex 'a' > out.txt`: false, `'a' | %{iex $_}`: true, `'a' | Out-String | iex`: true, `'a' | foo | iex`: false,
+	} {
+		if got := FoldScript(src, DefaultBudget()); got.Whole != want {
+			t.Errorf("FoldScript(%q): Whole %v", src, got.Whole)
+		}
+	}
+}
+
 func TestFoldScriptWhole(t *testing.T) {
 	for src, want := range map[string]bool{
 		`iex 'x'`: true, `('x' | iex)`: true, `& ([scriptblock]::Create('x'))`: true,

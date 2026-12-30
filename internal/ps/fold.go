@@ -486,7 +486,7 @@ func (w *folder) literalName(n Node) (string, bool) {
 // command folds a command's name and arguments. in is the pipeline it reads
 // from, if any, and inClean what clean was before that.
 func (w *folder) command(c *Command, in Node, inClean bool) {
-	start := w.clean
+	start, sinks := w.clean, len(w.sinks)
 	name, named := "", false
 	first := w.first
 	w.first = nil
@@ -517,13 +517,22 @@ func (w *folder) command(c *Command, in Node, inClean bool) {
 		}
 	}
 	if named && w.runsIex(name) {
-		arg, only, ok := iexArg(c.Args)
+		arg, only, ok := w.iexArg(c.Args)
 		piped := arg == nil
 		if piped {
 			arg, start = in, inClean
 		}
-		if ok && piped == (in != nil) && arg != nil && w.code(arg, start, piped) && only {
+		if ok && piped == (in != nil) && arg != nil && w.code(oneString(arg), start, piped) && only {
 			w.ran = c
+		}
+	}
+	if b := w.e.forEachBlock(c); b != nil && in != nil && len(w.sinks) == sinks && len(b.Stmts) == 1 {
+		// … | %{ iex $_ } runs what … | %{ $_ } gives.
+		if arg, only := w.iexOf(b.Stmts[0]); arg != nil {
+			each := &Command{Extent: c.Extent, Name: c.Name, Args: []Node{&Block{Extent: b.Extent, Stmts: []Node{arg}}}}
+			if w.code(&Pipeline{c.Extent, []Node{in, each}}, inClean, true) && only {
+				w.ran = c
+			}
 		}
 	}
 	if c.Invoke != "" && len(c.Args) == 0 && w.made != nil && w.made == unparen(c.Name) {
@@ -625,16 +634,6 @@ func (w *folder) definitions(s string) int {
 	return w.funcs[strings.ToLower(s)]
 }
 
-// isTypeName reports that args[i] is the type New-Object makes: the value of
-// -TypeName, or else the first argument.
-func isTypeName(args []Node, i int) bool {
-	if i == 0 {
-		return true
-	}
-	p, ok := args[i-1].(*ParamArg)
-	return ok && p.Name != "" && strings.HasPrefix("typename", p.Name)
-}
-
 var aliasCmds = map[string]bool{"set-alias": true, "sal": true, "new-alias": true, "nal": true}
 
 var aliasSpec = spec("name value description option passthru scope force", "passthru force", "name value",
@@ -708,6 +707,16 @@ func (w *folder) runsIex(name string) bool {
 	return isIex(name) && !seen && !w.defines(name) && !w.defines("invoke-expression")
 }
 
+// isTypeName reports that args[i] is the type New-Object makes: the value of
+// -TypeName, or else the first argument.
+func isTypeName(args []Node, i int) bool {
+	if i == 0 {
+		return true
+	}
+	p, ok := args[i-1].(*ParamArg)
+	return ok && p.Name != "" && strings.HasPrefix("typename", p.Name)
+}
+
 func (w *folder) pipeline(p *Pipeline) {
 	start := w.clean
 	for i, st := range p.Stages {
@@ -725,7 +734,7 @@ func (w *folder) pipeline(p *Pipeline) {
 		}
 		w.command(c, in, start)
 	}
-	if w.ran != nil && len(p.Stages) == 2 && w.ran == p.Stages[1] {
+	if n := len(p.Stages); w.ran != nil && w.ran == p.Stages[n-1] && (n == 2 || n == 3 && isOutString(p.Stages[1])) {
 		w.ran = p // 'code' | iex
 	}
 }
@@ -744,9 +753,16 @@ func isIex(name string) bool {
 // iexArg is the code Invoke-Expression is given as an argument, nil when it
 // is left to come from the pipeline. only is false when there are other
 // parameters. ok is false for a call PowerShell would refuse.
-func iexArg(args []Node) (arg Node, only, ok bool) {
+// A redirection is no argument; one to $null hides nothing.
+func (w *folder) iexArg(args []Node) (arg Node, only, ok bool) {
 	only = true
 	for i := 0; i < len(args); i++ {
+		if n, ok := args[i].(*OpaqueNode); ok {
+			if to := strings.TrimLeft(w.src[n.Pos:n.End], "*123456"); strings.HasPrefix(to, ">") {
+				only = only && strings.EqualFold(strings.TrimLeft(to, "> \t"), "$null")
+				continue
+			}
+		}
 		p, isParam := args[i].(*ParamArg)
 		switch {
 		case !isParam && arg != nil:
@@ -762,6 +778,53 @@ func iexArg(args []Node) (arg Node, only, ok bool) {
 		}
 	}
 	return arg, only, true
+}
+
+// iexOf is the code that n runs if n is a call of Invoke-Expression and
+// nothing else: iex X or X | iex.
+func (w *folder) iexOf(n Node) (arg Node, only bool) {
+	var in Node
+	if p, ok := n.(*Pipeline); ok && len(p.Stages) == 2 {
+		in, n = p.Stages[0], p.Stages[1]
+	}
+	c, ok := n.(*Command)
+	if !ok {
+		return nil, false
+	}
+	if name, ok := w.literalName(c.Name); !ok || !w.runsIex(strings.ToLower(name)) {
+		return nil, false
+	}
+	arg, only, ok = w.iexArg(c.Args)
+	switch {
+	case !ok || (arg == nil) != (in != nil):
+		return nil, false
+	case arg == nil:
+		arg = in
+	}
+	return arg, only
+}
+
+// oneString is arg without the Out-String that ends it. That makes one
+// string of the lines it is given; their line ends are all it adds.
+func oneString(arg Node) Node {
+	p, ok := unparen(arg).(*Pipeline)
+	if !ok || !isOutString(p.Stages[len(p.Stages)-1]) {
+		return arg
+	}
+	in := p.Stages[0]
+	if n := len(p.Stages) - 1; n > 1 {
+		in = &Pipeline{p.Extent, p.Stages[:n]}
+	}
+	return &Binary{Extent: p.Extent, Op: "join", L: in, R: &Str{Extent: p.Extent, Value: "\n"}}
+}
+
+func isOutString(n Node) bool {
+	c, ok := n.(*Command)
+	if !ok || len(c.Args) > 0 {
+		return false
+	}
+	name, ok := c.Name.(*Str)
+	return ok && !name.Expand && strings.EqualFold(name.Value, "out-string")
 }
 
 // codeArg is the argument of a method that runs it as code: X.M(code) or
