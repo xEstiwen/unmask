@@ -242,6 +242,7 @@ func TestManyLists(t *testing.T) {
 	}
 	for _, unit := range []string{"1,2,3,4 ", "(80,81,82,83)|%{", "[char[]](80,81,82,83)-bxor $x ", "-bxor 3;(80,81,82,83);", "(80,81,82,83", "[char]$x",
 		"[char]", "[char] ", "[char](", "-bxor 3;", "$b=(80,81,82,83)\n", "$b ", "(80,81,82,83\n",
+		"$b=(80,81,82,83);$b|%{\n", "$b=(80,81,82,83);foreach($c in $b){[char]$c;$c+=1;\n", "$b=(80,81,82,83);$c=$b[$i]\n{", "$x - [int]",
 	} {
 		src := "1,2,3,4 " + strings.Repeat(unit, size/len(unit))
 		took := time.Hour
@@ -549,6 +550,7 @@ func TestByteArrayElement(t *testing.T) {
 		`if($q){$b=(LIST); foo ([Text.Encoding]::ASCII.GetString([byte[]]$B))}`,
 		`if($q){$b=(LIST); foo (-join [char[]]$b)}`,
 		`if($q){$b=(LIST); foo (-join($b -as [char[]]))}`,
+		`if($q){$b=(LIST); for($i=0;$i -lt $b.Length;$i++){$s+=($b[$i] -as [char])}; foo $s}`,
 		`if($q){$b=(LIST); foo ([Text.Encoding]::ASCII.GetString($b, 0, $b.Length))}`,
 		`if($q){$b=(LIST); while($i -lt 11){$c=$b[$i]; $s+=[char]$c; $i++}; foo $s}`,
 	} {

@@ -408,7 +408,9 @@ func (from elements) converted(code string) map[string]bool {
 		}
 		i := next
 		if strings.Contains(strings.ToLower(code[max(at[2]-8, 0):at[3]]), "-as") { // stands behind
-			i--
+			if i--; i > 0 && code[parts[i][0]-1] == '[' { // an index
+				i--
+			}
 		}
 		if i >= 0 && i < len(parts) && parts[i][2] >= 0 {
 			name := strings.ToLower(code[parts[i][2]:parts[i][3]])
