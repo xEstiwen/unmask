@@ -82,7 +82,7 @@ func TestByteArrayIsAnArray(t *testing.T) {
 		{`(` + abc + ` + 100) -join ','`, "97,98,99,100"},
 		{`(` + abc + ` * 2) -join ','`, "97,98,99,97,98,99"},
 		{`-join (@(` + abc + `) -replace '9','x')`, "x7x8xx"},
-		{`'{2}{0}' -f ` + abc, "9997"},
+		{`'{2}{0}' -f @(` + abc + `)`, "9997"},
 		{`[string]((` + abc + `)[0] - 300)`, "-203"},
 		{`[string]((` + abc + `)[0] + (` + abc + `)[2] + 100)`, "296"},
 		{`[byte[]](1,'2',[char]'a') -join ','`, "1,2,97"},
@@ -208,4 +208,16 @@ func TestTypedAssign(t *testing.T) {
 		`[string]$b='YWI=';[byte[]]$c=[Convert]::FromBase64String($b);[string]$t=[Text.Encoding]::UTF8.GetString($c);iex $t`: {"ab"},
 	})
 	checkFold(t, []foldCase{{`[string]${b}='a'+'b';foo $b`, `[string]$b='ab';foo $b`}, {`[Foo]$b='a'+'b';foo $b`, `[Foo]$b='ab';foo $b`}})
+}
+
+// -f takes only an array of objects for the list of its arguments.
+func TestFormatOneArray(t *testing.T) {
+	checkUnknown(t, `'{0}{1}' -f [byte[]](1,2)`, `'{0}' -f [byte[]](1,2)`, `'{0}{1}' -f [char[]]'ab'`, `'{0}{1}' -f [int[]](1,2)`, `'{0}{1}' -f [long[]](1,2)`,
+		`'{0}{1}' -f 'ab'.ToCharArray()`, `'{0}{1}' -f [array][char[]]'ab'`, `'{0}{1}' -f ([char[]]'ab'*2)`, `'{0}{1}' -f ([Convert]::FromBase64String('YWI='))`)
+	checkStrs(t, []strCase{
+		{`'{0}{1}' -f [string[]]('a','b')`, "ab"}, {`'{0}{1}' -f 'a,b'.Split(',')`, "ab"}, {`'{0}{1}' -f @([char[]]'ab')`, "ab"}, {`'{0}{1}' -f [object[]][char[]]'ab'`, "ab"},
+		{`'{0}{1}' -f ([char[]]'ab'|%{$_})`, "ab"}, {`'{1}{0}' -f ([char[]]'xab')[1,2]`, "ba"}, {`'{0}{1}' -f ([char[]]'a'+[char[]]'b')`, "ab"}, {`'{0}{1}' -f (1,2)`, "12"},
+		{`'{0}{1}' -f [char]97,[char]98`, "ab"},
+	})
+	checkExecUnknown(t, `$c=[char[]]'ab';[array]::Reverse($c);'{0}{1}' -f $c`)
 }

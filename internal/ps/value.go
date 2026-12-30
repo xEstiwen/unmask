@@ -19,7 +19,7 @@ const (
 	VInt      // I
 	VChar     // I is the UTF-16 code unit, S the character as a string
 	VStr      // S
-	VArray    // A; never contains an Unknown
+	VArray    // A; never contains an Unknown. I is 1 for an array of characters or numbers ([char[]]), not of objects
 	VTypeName // S is the canonical name, or the name as written when it is not a modelled type; see canonType
 	VMatch    // S: a regular expression match, an object that converts to the text it matched
 	VMatches  // A holds VMatch values: a MatchCollection, which is enumerated like an array but is none
@@ -56,6 +56,7 @@ var (
 func strV(s string) Value      { return Value{Kind: VStr, S: s} }
 func intV(i int64) Value       { return Value{Kind: VInt, I: i} }
 func arrV(a []Value) Value     { return Value{Kind: VArray, A: a} }
+func scalarsV(a []Value) Value { return Value{Kind: VArray, A: a, I: 1} }
 func typeV(name string) Value  { return Value{Kind: VTypeName, S: name} }
 func charV(r rune) Value       { return Value{Kind: VChar, I: int64(r), S: string(r)} }
 func isUnknown(v Value) bool   { return v.Kind == VUnknown }

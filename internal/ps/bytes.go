@@ -35,7 +35,7 @@ func (e *Env) flat(v Value) Value {
 	for i := range out {
 		out[i] = intV(int64(v.S[i]))
 	}
-	return arrV(out)
+	return scalarsV(out)
 }
 
 // toBytes is [byte[]]v for an array: every element is converted by itself.

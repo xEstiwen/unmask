@@ -737,7 +737,8 @@ func (e *Env) mul(l, r Value) Value {
 		for i := int64(0); i < n; i++ {
 			out = append(out, l.A...)
 		}
-		return arrV(out)
+		l.A = out
+		return l
 	case l.Kind == VInt:
 		return arith("*", l, r)
 	}
@@ -1033,7 +1034,7 @@ func (e *Env) cast(t string, x Value) Value {
 			for i, c := range cs {
 				out[i] = charV(c)
 			}
-			return arrV(out)
+			return scalarsV(out)
 		}
 		if !e.elems(len(src)) {
 			return unknown
@@ -1046,6 +1047,9 @@ func (e *Env) cast(t string, x Value) Value {
 			if out[i] = e.cast(el, v); isUnknown(out[i]) {
 				return unknown
 			}
+		}
+		if el != "string" && el != "object" {
+			return scalarsV(out)
 		}
 		return arrV(out)
 	}
@@ -1068,7 +1072,7 @@ func (e *Env) cast(t string, x Value) Value {
 		if x.Kind == VNull {
 			return unknown
 		}
-		if x.Kind == VBytes {
+		if x.Kind == VBytes || x.Kind == VArray {
 			return x
 		}
 		return arrV(items(x))
@@ -1221,6 +1225,9 @@ func (e *Env) format(l, r Value) Value {
 	f, ok := scalarStr(l)
 	if !ok {
 		return unknown
+	}
+	if r.Kind == VArray && r.I != 0 {
+		return unknown // one argument, whose text is the name of its type
 	}
 	args := items(r)
 	// Scanning the format string and copying its literal text.

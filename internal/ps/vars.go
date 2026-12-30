@@ -762,7 +762,8 @@ func (e *Env) reverse(m *Member, a Value) {
 	} else {
 		out := slices.Clone(a.A)
 		slices.Reverse(out)
-		e.set(r, arrV(out))
+		a.A = out
+		e.set(r, a)
 	}
 	e.markDone(m)
 }
