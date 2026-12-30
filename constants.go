@@ -84,6 +84,10 @@ func constants(script string) (names []string, values map[string]string) {
 				names = append(names, variableName(arg))
 			}
 		case ps.ExpandString:
+			if toks.plain(i) {
+				word := strings.ToLower(strings.TrimPrefix(t.Value, "+"))
+				words[word] = append(words[word], i)
+			}
 			for _, p := range t.Parts {
 				for _, name := range nameRe.FindAllString(p.Lit, -1) {
 					if !p.Expr || name != p.Lit {
