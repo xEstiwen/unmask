@@ -2,6 +2,8 @@ package launch
 
 import (
 	"encoding/base64"
+	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -247,6 +249,11 @@ var hostile = []string{
 }
 
 func TestUnwrapHostile(t *testing.T) {
+	// The race detector makes regular expressions some thirty times slower.
+	size, limit := 1<<20, 5*time.Second
+	if bi, ok := debug.ReadBuildInfo(); ok && slices.Contains(bi.Settings, debug.BuildSetting{Key: "-race", Value: "true"}) {
+		size, limit = size/16, limit*2
+	}
 	var worst time.Duration
 	check := func(in string) {
 		t.Helper()
@@ -254,7 +261,7 @@ func TestUnwrapHostile(t *testing.T) {
 		inner, _, ok := Unwrap(in)
 		d := time.Since(start)
 		worst = max(worst, d)
-		if d > 5*time.Second { // it takes well under one; the race detector is slow
+		if d > limit { // it takes well under one
 			t.Errorf("%.40q…: %v", in, d)
 		}
 		if len(inner) > len(in) || ok != (inner != "") {
@@ -267,13 +274,16 @@ func TestUnwrapHostile(t *testing.T) {
 		`wmic process call create "powershell -c `, `rundll32 `, `rundll32 shell32,ShellExec_RunDLL powershell `,
 	} {
 		for _, h := range hostile {
-			check(head + strings.Repeat(h, 1<<14/len(h)))
+			check(head + strings.Repeat(h, size/64/len(h)))
 		}
 	}
+	for _, h := range []string{"a;", "a; ", "a b;", "'a"} {
+		check(`cmd /c ` + strings.Repeat(`powershell `+strings.Repeat(h, 4096/len(h))+`&`, size/4096))
+	}
 	for _, h := range hostile {
-		check(`echo a&` + strings.Repeat(h, 1<<20/len(h)))
-		check(`powershell ` + strings.Repeat(h, 1<<20/len(h)))
-		check(`cmd /c ` + strings.Repeat(h, 1<<20/len(h)))
+		check(`echo a&` + strings.Repeat(h, size/len(h)))
+		check(`powershell ` + strings.Repeat(h, size/len(h)))
+		check(`cmd /c ` + strings.Repeat(h, size/len(h)))
 	}
 	t.Logf("worst %v", worst)
 }

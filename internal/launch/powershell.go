@@ -301,25 +301,27 @@ func isCode(text string) bool {
 	if beginsCode(text) {
 		return true
 	}
-	for {
+	for range 32 { // statements are enough to tell
 		_, next, ok := strings.Cut(text, ";")
 		if !ok {
-			return false
+			break
 		}
 		if text = strings.TrimSpace(next); beginsCode(text) {
 			return true
 		}
 	}
+	return false
 }
 
 // plainStart is the start of text, without the backticks and empty strings
 // that hide names.
 func plainStart(text string) string {
-	text = strings.ReplaceAll(text[:min(len(text), 4096)], "`", "")
+	text = strings.ReplaceAll(text[:min(len(text), 2048)], "`", "")
 	return strings.TrimSpace(splitRe.ReplaceAllString(text, "$1"))
 }
 
 func beginsCode(text string) bool {
+	text = text[:min(len(text), 512)]
 	open := groupRe.FindString(text)
 	text = text[len(open):]
 	switch open = strings.TrimSpace(open); {
