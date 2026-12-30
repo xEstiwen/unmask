@@ -464,6 +464,7 @@ func TestUnknownPropagates(t *testing.T) {
 }
 
 func TestBudgetGrowth(t *testing.T) {
+	limit := raceScale() * time.Second
 	nestedParens := `'a'`
 	chained := `'a'`
 	for i := 0; i < 40; i++ {
@@ -506,8 +507,8 @@ func TestBudgetGrowth(t *testing.T) {
 		if v.Kind != VUnknown {
 			t.Errorf("Eval(%.60q…) = %v (len %d), want Unknown", src, v.Kind, len(v.S))
 		}
-		if d := time.Since(start); d > time.Second {
-			t.Errorf("Eval(%.60q…) took %v, want under 1s", src, d)
+		if d := time.Since(start); d > limit {
+			t.Errorf("Eval(%.60q…) took %v, want under %v", src, d, limit)
 		}
 	}
 	// Work of a realistic size still fits the default budget.
@@ -525,8 +526,8 @@ func TestBudgetGrowth(t *testing.T) {
 	if v := evalSrc(t, bomb); v.Kind != VUnknown {
 		t.Errorf("compile bomb = %v, want Unknown", v.Kind)
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("compile bomb took %v, want under 1s", d)
+	if d := time.Since(start); d > limit {
+		t.Errorf("compile bomb took %v, want under %v", d, limit)
 	}
 	// The same on one Env, with a replacement that is not modelled.
 	e := NewEnv(DefaultBudget())
@@ -537,8 +538,8 @@ func TestBudgetGrowth(t *testing.T) {
 			t.Errorf("compile bomb %d with $_ = %v, want Unknown", i, v.Kind)
 		}
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("8 compile bombs took %v, want under 1s", d)
+	if d := time.Since(start); d > limit {
+		t.Errorf("8 compile bombs took %v, want under %v", d, limit)
 	}
 	// Distinct patterns just under the size cap: each compile is paid for
 	// in steps, so the budget bounds the total.
@@ -548,8 +549,8 @@ func TestBudgetGrowth(t *testing.T) {
 		src := fmt.Sprintf(`'a' -replace (('[a-z]{1000}'*7)+'N%d'),'x'`, i)
 		e.Eval(Parse(src).Stmts[0])
 	}
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("100 large distinct patterns took %v, want under 1s", d)
+	if d := time.Since(start); d > limit {
+		t.Errorf("100 large distinct patterns took %v, want under %v", d, limit)
 	}
 	if v := e.Eval(Parse(`'a'`).Stmts[0]); v.Kind != VUnknown {
 		t.Errorf("after 100 large compiles the budget should be spent, got %v", v.Kind)
@@ -585,8 +586,8 @@ func TestBudgetGrowth(t *testing.T) {
 			e := env()
 			start := time.Now()
 			v := e.Eval(Parse(pat(c.reps)).Stmts[0])
-			if d := time.Since(start); d > time.Second {
-				t.Errorf("%s, %d ranges: took %v, want under 1s", name, c.reps, d)
+			if d := time.Since(start); d > limit {
+				t.Errorf("%s, %d ranges: took %v, want under %v", name, c.reps, d, limit)
 			}
 			switch {
 			case !c.want && v.Kind != VUnknown:
