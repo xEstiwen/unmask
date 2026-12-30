@@ -555,7 +555,7 @@ func (p *parser) pipeline() Node {
 		return nil
 	}
 	stages := []Node{first}
-	for p.at("|") {
+	for p.at("|") || p.pipeOnNextLine() {
 		p.i++
 		p.skipNewlines()
 		if p.atStmtEnd() {
@@ -571,6 +571,17 @@ func (p *parser) pipeline() Node {
 		return first
 	}
 	return &Pipeline{Extent{spanPos(first), spanEnd(stages[len(stages)-1])}, stages}
+}
+
+// pipeOnNextLine moves to a "|" that starts a later line. PowerShell 7
+// carries the pipeline on there; Windows PowerShell refuses the script.
+func (p *parser) pipeOnNextLine() bool {
+	j := p.nextSig(p.i)
+	if j == p.i || !p.punctAt(j, "|") {
+		return false
+	}
+	p.i = j
+	return true
 }
 
 // stage parses a command, or an expression, at command position.

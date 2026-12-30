@@ -1820,7 +1820,7 @@ func TestHoistInLiteralText(t *testing.T) {
 		"trap [int] {", "trap [a.b]{", "trap [ a[b,c] ]\n{", "trap [a[]]{", "trap [a<#]#>] {", "trap [a #]\n]{", "trap [a, b]{",
 		"class a{", "class a {", "CLASS A : B", "class\nFoo\n{", "class <#k#> Foo #:\n:", "cl`ass F`oo {", "class \u00e9 {",
 		"enum a{", "enum E : int {", "enum #k\nE{",
-		"using module m", "using  Namespace a.b", "using`\nassembly a", "using #k\ntype a", "using <##>command c", "u\u017fing module m",
+		"using module m", "using  Namespace a.b", "using`\nassembly a", "using #k\nmodule a", "using <##>assembly c", "u\u017fing module m",
 	} {
 		srcs := []string{"$x='a'; $c=@'\n" + text + "\n'@; $x"}
 		if !strings.Contains(text, "#>") {
@@ -2010,6 +2010,11 @@ func TestStatementsEndWherePowerShellEndsThem(t *testing.T) {
 		"[a]$c++\n$b":              2,
 		"++\n$a":                   1,
 		"a &&\nb":                  1,
+		// PowerShell 7 carries a pipeline on with a "|" on the next line.
+		"$x='b'\n|foo":           1,
+		"$x='b' \n\t<#k#> | foo": 1,
+		"'a'\n| % { $_ }\n| foo": 1,
+		"$x='b';\n|foo":          2,
 	} {
 		if s := Parse(src); len(s.Stmts) != want {
 			t.Errorf("%q: %d statements, want %d", src, len(s.Stmts), want)
@@ -2018,7 +2023,9 @@ func TestStatementsEndWherePowerShellEndsThem(t *testing.T) {
 	checkExecUnknown(t,
 		"$x='a'; sv x -Value:-Force b; $x", // -Force is the value, and b too many
 		"$x='a'; sv y 'c' > -Force; $x",
+		"$x='b'\n|foo; $x",
 	)
+	checkExecStrs(t, []strCase{{"$x='b'\n| % { $_ + 'c' }; $x", "bc"}, {"('b'\n| % { $_ + 'c' })", "bc"}})
 }
 
 // TestHoistWordsInPayload: the words turn up by chance in base64. A large
