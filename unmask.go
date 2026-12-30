@@ -53,8 +53,11 @@ var editDecoders = []decoder{
 	{name: "string-concat", run: concat, edits: true},
 }
 
+// payloadDecoders may need the whole script: the key of a list, or what else is
+// done with a variable, can be anywhere in it.
 var payloadDecoders = slices.Concat(literalDecoders, []decoder{
-	{name: "byte-array", run: byteArray}, // its key may be anywhere in the script
+	{name: "base64", run: base64Variable},
+	{name: "byte-array", run: byteArray},
 })
 
 // literalDecoders need no more than the statement the payload is in.
