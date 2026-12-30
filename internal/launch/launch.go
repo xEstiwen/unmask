@@ -1342,25 +1342,24 @@ func (l *line) setVar(s string, sh *shell) {
 	}
 }
 
-// startArgs is the command line that start is given: what follows the
-// window's title and the options.
+// startArgs is the command line that start is given: what follows its options
+// and the window's title, which is the first argument in quotes and may stand
+// anywhere among the options.
 func startArgs(s string) string {
-	s = trimBlanks(s)
-	if strings.HasPrefix(s, `"`) {
-		_, s = firstWord(s)
+	for title := false; ; {
 		s = trimBlanks(s)
-	}
-	for strings.HasPrefix(s, "/") {
+		quoted := strings.HasPrefix(s, `"`)
+		if quoted && title || !quoted && !strings.HasPrefix(s, "/") {
+			return s
+		}
+		title = title || quoted
 		var word string
 		word, s = firstWord(s)
-		s = trimBlanks(s)
 		switch strings.ToLower(word) {
 		case "/d", "/node", "/affinity", "/machine":
-			_, s = firstWord(s)
-			s = trimBlanks(s)
+			_, s = firstWord(trimBlanks(s))
 		}
 	}
-	return s
 }
 
 // ---- wmic and rundll32

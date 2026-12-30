@@ -103,6 +103,9 @@ func TestUnwrapCmd(t *testing.T) {
 		{`cmd /c ping -n 5 192.0.2.1 >nul 2>&1 & powershell -c Get-Date >out.txt 2>&1`, "cmd", `Get-Date`},
 		{`cmd /c "(powershell -c Get-Date) || exit"`, "cmd", `Get-Date`},
 		{`cmd /c start "" /d C:\x /min powershell -c Get-Date`, "cmd", `Get-Date`},
+		{`cmd /c start /min "" powershell -c Get-Date`, "cmd", `Get-Date`},
+		{`cmd /c start /b "" powershell -c Get-Date`, "cmd", `Get-Date`},
+		{`cmd /c start /d "C:\a b" /min "a title" /b "powershell" -c Get-Date`, "cmd", `Get-Date`},
 		{`cmd /c "@call powershell -c Get-Date"`, "cmd", `Get-Date`},
 		{`cmd /c cmd /c powershell -c Get-Date`, "cmd", `Get-Date`},
 		// Two of them run one after the other.
