@@ -32,8 +32,10 @@ const (
 	// folded to find out what the script runs. Windows allows a command
 	// line of 32,767 characters.
 	maxFold = 1 << 17
-	// foldSteps is the budget of one such fold.
-	foldSteps = 50_000
+	// foldSteps and stepsPerByte are the budget of one such fold, which is
+	// also within that of the caller.
+	foldSteps    = 4096
+	stepsPerByte = 8
 )
 
 // Result is what a command line that starts PowerShell holds.
@@ -52,31 +54,35 @@ type Result struct {
 	// The text of a -Command that runs a variable or the pipe is here as
 	// well, if it does anything else.
 	Rest []string
+	// Steps is what folding took from the budget, also when s is no launcher.
+	Steps int
 }
 
 // Unwrap is Open for a caller that wants one text: the scripts, a line
 // each. inner is never longer than s.
 func Unwrap(s string) (inner, kind string, ok bool) {
-	r, ok := Open(s)
+	r, ok := Open(s, ps.DefaultBudget())
 	return strings.Join(r.Scripts, "\n"), r.Kind, ok
 }
 
 // Open reads s as a command line that starts PowerShell. ok is false when it
-// is anything else.
-func Open(s string) (r Result, ok bool) {
+// is anything else. b bounds the folding that finds out whether a script runs
+// a variable; without steps none does.
+func Open(s string, b ps.Budget) (r Result, ok bool) {
 	s = strings.TrimSpace(s)
 	if manyLines(s) {
 		return Result{}, false
 	}
-	l := &line{room: len(s), expand: 4 * len(s), work: 4*len(s) + 1<<16, fold: maxFold}
+	l := &line{room: len(s), expand: 4 * len(s), work: 4*len(s) + 1<<16, fold: maxFold, budget: b}
 	if word, _ := firstWord(s); strings.Contains(word, "^") {
 		p := parser{l: l, s: s, sh: &shell{}}
 		p.list(false)
 	} else {
 		l.program(s, &shell{})
 	}
+	r.Steps = b.Steps - l.budget.Steps
 	if l.failed || len(l.found) == 0 {
-		return Result{}, false
+		return r, false
 	}
 	r.Kind = l.found[0].kind
 	for _, f := range l.found {
@@ -115,6 +121,7 @@ type line struct {
 	expand int // bytes of %x% and !x! that may still be filled in
 	work   int // bytes that may still be read once more for a loop
 	fold   int // bytes that may still be folded
+	budget ps.Budget
 	failed bool
 	found  []script
 	rest   []part
@@ -587,16 +594,29 @@ func (l *line) stdin(sh *shell) {
 // carries, that: code is left for Rest then, unless it does nothing else.
 // Which it is shows when it is folded with and without them.
 func (l *line) run(code string, sh *shell) {
-	budget := ps.DefaultBudget()
-	budget.Steps = foldSteps
-	fold := func(given map[string]string) ps.Folded { return ps.FoldGiven(code, given, budget) }
 	if given := l.given(code, sh); given != nil {
-		if f := fold(given); len(f.Sinks) > 0 {
+		size := len(code)
+		for _, v := range given {
+			size += len(v)
+		}
+		fold := func(given map[string]string) (f ps.Folded, all bool) {
+			b := l.budget
+			b.Steps = min(foldSteps+stepsPerByte*size, b.Steps)
+			f = ps.FoldGiven(code, given, b)
+			l.budget.Steps -= min(f.Steps, b.Steps)
+			return f, f.Steps <= b.Steps
+		}
+		if f, _ := fold(given); len(f.Sinks) > 0 {
 			_, piped := given["input"]
+			// differs reports that the code runs something else with given.
+			differs := func(given map[string]string) bool {
+				g, all := fold(given)
+				return all && !slices.Equal(f.Sinks, g.Sinks)
+			}
 			kind := ""
-			if delete(given, "input"); piped && !slices.Equal(f.Sinks, fold(given).Sinks) {
+			if delete(given, "input"); piped && differs(given) {
 				kind = kindStdin
-			} else if !slices.Equal(f.Sinks, fold(nil).Sinks) {
+			} else if differs(nil) {
 				kind = kindVar
 			}
 			text := strings.Join(f.Sinks, "\n")
@@ -656,7 +676,7 @@ func (l *line) given(code string, sh *shell) map[string]string {
 			break
 		}
 	}
-	if len(given) == 0 || size > l.fold {
+	if len(given) == 0 || size > l.fold || l.budget.Steps <= 0 {
 		return nil
 	}
 	l.fold -= size

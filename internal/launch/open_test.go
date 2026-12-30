@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/xEstiwen/unmask/internal/ps"
 )
 
 type openCase struct {
@@ -15,7 +17,7 @@ type openCase struct {
 func checkOpen(t *testing.T, cases []openCase) {
 	t.Helper()
 	for _, c := range cases {
-		r, ok := Open(c.in)
+		r, ok := Open(c.in, ps.DefaultBudget())
 		if !ok || r.Kind != c.kind || !slices.Equal(r.Scripts, c.scripts) || !slices.Equal(r.Rest, c.rest) {
 			t.Errorf("Open(%q)\n got %v %q scripts %q rest %q\nwant %q scripts %q rest %q", c.in, ok, r.Kind, r.Scripts, r.Rest, c.kind, c.scripts, c.rest)
 		}
@@ -123,7 +125,7 @@ func TestOpenUnknownValues(t *testing.T) {
 		{`cmd /c "set y=%~dp0a&& powershell iex $env:y"`, list{`set y=%~dp0a`}},
 		{`cmd /c "echo abc%os%Write-Host hi| powershell iex $input.Substring(7)"`, list{`echo abc%os%Write-Host hi`}},
 	} {
-		r, ok := Open(c.in)
+		r, ok := Open(c.in, ps.DefaultBudget())
 		if !ok || r.Kind != "cmd" || len(r.Scripts) != 1 || !strings.HasPrefix(r.Scripts[0], "iex $") || !slices.Equal(r.Rest, c.rest) {
 			t.Errorf("Open(%q)\n got %q %q rest %q\nwant rest %q", c.in, r.Kind, r.Scripts, r.Rest, c.rest)
 		}
@@ -156,7 +158,7 @@ func TestOpenExpansion(t *testing.T) {
 			want = "%" + c.ref + "%"
 		}
 		in := `cmd /c "set x=` + c.value + `&& call powershell -c '%` + c.ref + `%'"`
-		if r, _ := Open(in); !slices.Equal(r.Scripts, list{"'" + want + "'"}) {
+		if r, _ := Open(in, ps.DefaultBudget()); !slices.Equal(r.Scripts, list{"'" + want + "'"}) {
 			t.Errorf("Open(%q) = %q, want '%s'", in, r.Scripts, want)
 		}
 	}
@@ -183,4 +185,40 @@ func TestOpenExpansion(t *testing.T) {
 		{`cmd /c "powershell -c Get-Date & for %i in 1 do powershell -c Get-Host & set x=1"`, "cmd", list{`Get-Date`}, list{`for %i in 1 do powershell -c Get-Host & set x=1`}},
 	})
 	checkNot(t, `cmd /c "for %i in 1 do powershell & powershell -c Get-Date & set x=1"`)
+}
+
+// The caller's budget bounds the folding, and is told what it took.
+func TestOpenBudget(t *testing.T) {
+	const in = `cmd /c "set x=Get-Date&& powershell iex $env:x"`
+	r, ok := Open(in, ps.DefaultBudget())
+	if !ok || r.Kind != "var" || r.Steps <= 0 || r.Steps > ps.DefaultBudget().Steps {
+		t.Errorf("Open: %+v %v", r, ok)
+	}
+	// Without steps the line is still read.
+	b := ps.DefaultBudget()
+	b.Steps = 0
+	r, ok = Open(in, b)
+	if !ok || r.Kind != "cmd" || !slices.Equal(r.Scripts, list{`iex $env:x`}) || !slices.Equal(r.Rest, list{`set x=Get-Date`}) || r.Steps != 0 {
+		t.Errorf("Open without steps: %+v %v", r, ok)
+	}
+	many := `cmd /c set x=Get-Date` + strings.Repeat(`&powershell -c $i=1..99999^|%{$_*2};iex $env:x`, 1000)
+	for _, steps := range []int{1, 100, 20_000, 200_000} {
+		b.Steps = steps
+		if r, ok := Open(many, b); !ok || r.Steps > steps || r.Steps < min(steps, 20_000) {
+			t.Errorf("Open with %d steps took %d, %v", steps, r.Steps, ok)
+		}
+	}
+	// Running out of steps does not make a constant depend on a variable.
+	for b.Steps = 0; b.Steps < 10_000; b.Steps += 9 {
+		if r, ok := Open(`cmd /c "set x=1&& powershell -c iex ('Get'+'-Date')"`, b); !ok || r.Kind != "cmd" {
+			t.Fatalf("Open with %d steps: %+v", b.Steps, r)
+		}
+	}
+	if r, _ := Open(`powershell -c Get-Date`, ps.DefaultBudget()); r.Steps != 0 {
+		t.Errorf("nothing was folded, but %d steps taken", r.Steps)
+	}
+	// The steps count also when the line turns out not to be a launcher.
+	if r, ok := Open(`cmd /c "set x=a&& powershell iex $env:x`+strings.Repeat(`& powershell iex $env:x`, 40)+`& `+strings.Repeat("(", 20), ps.DefaultBudget()); ok || r.Steps <= 0 {
+		t.Errorf("Open: %+v %v", r, ok)
+	}
 }
