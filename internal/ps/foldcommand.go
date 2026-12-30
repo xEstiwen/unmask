@@ -121,6 +121,8 @@ func (w *folder) name(c *Command, s string) {
 		if w.src[pos:end] != s {
 			w.replace(pos, end, s, inArgs, true) // backticks or quotes inside a word
 		}
+	case strings.HasSuffix(strings.TrimRight(w.src[:c.Pos], " \t\r\n"), "["):
+		// [a][&b] would have a second type in it without the operator.
 	default:
 		if c.Invoke == "." && w.defines(s) {
 			s = ". " + s // it leaves its variables behind, which a plain call does not

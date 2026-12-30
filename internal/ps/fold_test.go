@@ -112,8 +112,9 @@ func TestFoldLeavesUnknown(t *testing.T) {
 		`foreach ($i in 1..3) { $x = $x + 'y' }; foo ($x + 'y')`,
 		`$i++; ($x = 'a'); [ref]$x`,
 		"foo `$x `\"hi`\" C:\\a\\b -Name:$y",
-		`&('if') 1`,    // bare it would be the keyword
-		`@o.('a'+'b')`, // bare it would be a command after @o
+		`&('if') 1`,          // bare it would be the keyword
+		`@o.('a'+'b')`,       // bare it would be a command after @o
+		`$x=[a][.('b'+'c')]`, // bare it would be a type
 		`$x=@o.('a'+'b').c`,
 		"a]`u{d0`d}", // without the backtick it would be a character
 		// PowerShell counts parentheses in strings too to find the end of a $(.

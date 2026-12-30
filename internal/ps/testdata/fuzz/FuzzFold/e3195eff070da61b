@@ -1,0 +1,2 @@
+go test fuzz v1
+string(".( $pShome[4]+$PsHoMe[30]+'x') (nEw-ObJECt IO.CompREsSion.deflatesTr\xff\x00m( [IoLcQmORyStREam][.comerT]::frOMBAsE64STRinG('U0lWsFXwSy3X9U/KSk0uUQiuLC5JzdXzSy3RC85Pzk4tKdY.mE5wzslMzSvRUDe0NNIz0DPSMzRQ1zExMdYEAA=/' ) , [IOcONVPrEssIOn.CoMPREssiOnMode]::deCOMprESs )| % {nEw-ObJECt io.stREamreadEr( $_,[SYsteM.tEXT.ENCoDi\xad\xad\xadNg]::aScii) } ).REadtoenD()")
