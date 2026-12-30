@@ -16,20 +16,35 @@ import (
 	"unicode/utf8"
 )
 
-const inflateLimit = 4 << 20
+const (
+	inflateLimit = 4 << 20
+	unknown      = -1 // a key that is not one number
+)
+
+// toChars is an expression for what makes characters of numbers.
+const toChars = `(?i)(?:\[\s*(?:system\.)?char\s*(?:\[\s*\]\s*)?\]|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b)`
 
 var (
 	charRe   = regexp.MustCompile(`(?i)\[char\]\s*(0x[0-9a-f]+|\d+)`)
 	encCmdRe = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
 	b64LitRe = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
-	arrayRe  = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})){3,}`)
-	// makesRe is a -bxor with its key, or what makes characters of numbers with
-	// the start of a number, or of a call, that it is applied to.
-	makesRe = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)\b)?|` +
-		`(?:\[\s*(?:system\.)?char\s*(?:\[\s*\]\s*)?\]|-as\s*['"]?(?:system\.)?char\b|::ToChar\b|::ChrW?\b|\.Get(?:String|Chars)\b)` +
-		`(?:[\s(@]*(?:\[[\w.\s]+(?:\[\s*\]\s*)?\][\s(@]*)*(\d)|(\s*\(\s*[a-z_]))?`)
-	// joinRe is a -join that puts nothing in between.
-	joinRe = regexp.MustCompile(`(?i)-join\s*(?:''|""|[(\[])|::join\(\s*(?:''|"")`)
+	// arrayRe is a list of numbers, and the brackets closed right behind it.
+	arrayRe = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})\b){3,}()(?:\s*\))*`)
+	// halfRe is a last number that may lack a digit.
+	halfRe = regexp.MustCompile(`(?i),\s*(?:0x[0-9a-f]?|1?\d|2[0-5])$`)
+	// conversionRe makes characters of more than one written-out number, and
+	// frontRe of what follows the text.
+	conversionRe = regexp.MustCompile(toChars + `(?:[\s(]*[^\s(\d]|$)`)
+	frontRe      = regexp.MustCompile(toChars + `[\s(@]*(?:\[[\w.\s]+(?:\[\s*\]\s*)?\][\s(@]*)*$`)
+	// xorRe is a -bxor, with its key if that is a number and nothing more, and
+	// mathRe any other calculation.
+	xorRe      = regexp.MustCompile(`(?i)-bxor(?:\s*\(?\s*['"]?(0x[0-9a-f]+|\d+)(?:['"]\s*$|['"]?\s*(?:[)};|\n]|-as\b)))?`)
+	mathRe     = regexp.MustCompile(`(?i)(?:\$\w+|[\])])\s*[-+*/%]\s*[\d$(]|\d\s*[-+*/%]\s*\$|[-+*/%]=\s*\d|-b(?:and|or|not)\b|-sh[lr]\b`)
+	assignRe   = regexp.MustCompile(`\$\w+\s*=[^;\n]*\s*$`)
+	variableRe = regexp.MustCompile(`\$\w+`)
+	// wordRe is a word of a script.
+	wordRe = regexp.MustCompile(`(?i)https?://|\b(?:(?:iex|iwr|irm)[\s(]|cmd(?:\.exe)?\s*/[ck]\b|(?:powershell|function|foreach|return)\b)|\$env:|\.(?:exe|dll|ps1|bat|com|net)\b|` +
+		`\b(?:add|copy|get|import|invoke|new|out|read|remove|set|start|stop|test|write)-[a-z]{3}`)
 )
 
 func parseNumber(s string) (int, bool) {
@@ -284,115 +299,126 @@ func utf16LE(b []byte) string {
 	return string(utf16.Decode(u))
 }
 
-// byteArray decodes the longest list of small numbers that is made into text.
+// byteArray decodes the longest list of small numbers that is text.
 //
-// What does that is looked for in the list's own pipeline and right in front of
-// the list. When nothing is there, it may be in a function or in a later
-// statement: then all of the text counts that is no other list's. A -bxor gives
-// the key; a key that is no number, or two that differ, leave the list alone.
-//
-// A script cut off in the list or in its pipeline may lack all that, but one
-// that joins something is likely to have joined this. As there may have been a
-// key, the list is then decoded only if it reads like a script.
+// What is done with a list stands in its pipeline or right in front of it, else
+// in the statements that name the variable it is assigned to: a -bxor with a
+// number is the key, and a conversion to characters means no key if no other
+// code calculates. In any other case, and when the script is cut off, the list is
+// decoded, plain or with the one key found elsewhere, only if that reads like a
+// script. A list xored with anything but one number is left alone.
 func byteArray(text string) (string, string, bool) {
-	lists := arrayRe.FindAllStringIndex(text, -1)
-	if lists == nil {
-		return "", "", false
-	}
-	own := make([]making, len(lists))
-	for i, l := range lists {
-		own[i].list = text[l[0]:l[1]]
-	}
-	var others making
-	next, end := 0, 0 // the first list not passed, and where the pipeline of the one before it ends
-	for _, m := range makesRe.FindAllStringSubmatchIndex(text, -1) {
-		for ; next < len(lists) && lists[next][0] < m[0]; next++ {
-			to := len(text)
-			if next+1 < len(lists) {
-				to = lists[next+1][0]
+	lists, rest := numberLists(text)
+	slices.SortStableFunc(lists, func(a, b numberList) int { return len(b.numbers) - len(a.numbers) })
+	for _, l := range lists {
+		all := l.use
+		all.add(rest)
+		sure := !l.math && (l.key != 0 || l.chars && all.key == 0 && !all.math)
+		for _, key := range []int{l.key, all.key} {
+			if s, detail, ok := listText(l.numbers, key); ok && (sure || likeScript(s)) {
+				return s, detail, true
 			}
-			end = pipelineEnd(text[:to], lists[next][1])
-		}
-		switch {
-		case m[4] >= 0 && next < len(lists) && lists[next][0] == m[4]:
-			own[next].add(text, m)
-		case m[4] >= 0: // a single character
-		case m[0] < end:
-			own[next-1].add(text, m)
-		default:
-			others.add(text, m)
-		}
-	}
-
-	if i := len(own) - 1; cutOff(text) && pipelineEnd(text, lists[i][1]) == len(text) {
-		own[i].cut = true
-		own[i].chars = own[i].chars || joinRe.MatchString(text)
-	}
-
-	slices.SortStableFunc(own, func(a, b making) int { return len(b.list) - len(a.list) })
-	for _, by := range own {
-		if !by.keyed && (!by.chars || by.call) {
-			by.chars = by.chars || others.chars
-			by.keyed, by.unknown, by.key = others.keyed, others.unknown, others.key
-		}
-		if !by.chars && !by.keyed || by.unknown {
-			continue
-		}
-		s, ok := listText(by.list, by.key)
-		if by.cut && !by.keyed {
-			// 11 may be what is left of 116: half a number is a control character.
-			s = strings.TrimRightFunc(s, unicode.IsControl)
-			ok = ok && likeScript(s)
-		}
-		if ok {
-			if by.keyed {
-				return s, fmt.Sprintf("xor 0x%02x", by.key), true
-			}
-			return s, "no key", true
 		}
 	}
 	return "", "", false
 }
 
-// making is what is done with a list of numbers.
-type making struct {
-	list    string
-	chars   bool // they are made characters
-	call    bool // or what a function returns for them is
-	cut     bool // the text ends before all of it is known
-	keyed   bool
-	unknown bool // the key is
-	key     int
+// numberList is a list of numbers, and what is done with it.
+type numberList struct {
+	numbers string
+	name    string // the variable it is assigned to
+	use
 }
 
-// add notes the match m of makesRe in text.
-func (by *making) add(text string, m []int) {
-	if !strings.EqualFold(text[m[0]:min(m[0]+5, m[1])], "-bxor") {
-		by.chars = true
-		by.call = by.call || m[6] >= 0
-		return
-	}
-	n, ok := 0, false
-	if m[2] >= 0 && (m[3] < len(text) || !cutOff(text)) {
-		n, ok = parseNumber(text[m[2]:m[3]])
-	}
-	by.unknown = by.unknown || !ok || n > 255 || by.keyed && n != by.key
-	by.keyed, by.key = true, n
+// use is what some code does with numbers.
+type use struct {
+	chars bool // makes characters of them
+	math  bool // calculates with them, or may, other than by -bxor
+	key   int  // xors them with this, if not 0
 }
 
-// pipelineEnd is where the pipeline that goes on at from ends: at the first
-// semicolon or line end that is in no bracket opened since.
+func (u *use) add(v use) {
+	u.chars = u.chars || v.chars
+	u.math = u.math || v.math
+	if u.key == 0 {
+		u.key = v.key
+	} else if v.key != 0 && v.key != u.key {
+		u.key = unknown
+	}
+}
+
+func useIn(code string) use {
+	u := use{chars: conversionRe.MatchString(code), math: mathRe.MatchString(code)}
+	for _, m := range xorRe.FindAllStringSubmatch(code, -1) {
+		key, ok := parseNumber(m[1])
+		if !ok || key == 0 || key > 255 {
+			key = unknown
+		}
+		u.add(use{key: key})
+	}
+	return u
+}
+
+// numberLists returns the lists of numbers in text, and what is done in the
+// code that is in no list's pipeline.
+func numberLists(text string) (lists []numberList, rest use) {
+	cut := strings.Count(text, "(")+strings.Count(text, "{") > strings.Count(text, ")")+strings.Count(text, "}")
+	named := map[string]*use{} // what is done with each variable
+	var others strings.Builder // text without the lists and their pipelines
+	done := 0
+	for _, at := range arrayRe.FindAllStringSubmatchIndex(text, -1) {
+		l := numberList{numbers: text[at[0]:at[2]]}
+		if at[1] == len(text) || cut && at[1] == at[2] {
+			l.numbers = halfRe.ReplaceAllString(l.numbers, "")
+		}
+		front := text[max(done, at[0]-64):at[0]]
+		l.name = strings.ToLower(variableRe.FindString(assignRe.FindString(front)))
+		named[l.name] = &use{}
+		others.WriteString(text[done:at[0]])
+		done = pipelineEnd(text, at[1])
+		l.use = useIn(text[at[1]:done])
+		l.chars = l.chars || frontRe.MatchString(front)
+		lists = append(lists, l)
+	}
+	if lists == nil {
+		return nil, use{}
+	}
+	others.WriteString(text[done:])
+
+	for statement := range strings.SplitAfterSeq(strings.ReplaceAll(others.String(), "\n", ";"), ";") {
+		u := useIn(statement)
+		rest.add(u)
+		for _, name := range variableRe.FindAllString(statement, -1) {
+			if of := named[strings.ToLower(name)]; of != nil {
+				of.add(u)
+			}
+		}
+	}
+	for i := range lists {
+		l := &lists[i]
+		if l.use == (use{}) {
+			l.use = *named[l.name]
+		}
+		l.math = l.math || cut // what is missing may calculate
+	}
+	return lists, rest
+}
+
+// pipelineEnd is where the pipeline that goes on at from ends: at a semicolon
+// or line end in no bracket opened since, or at the next list.
 func pipelineEnd(text string, from int) int {
-	depth, least := 0, 0
+	if next := arrayRe.FindStringIndex(text[from:]); next != nil {
+		text = text[:from+next[0]]
+	}
+	depth := 0
 	for i := from; i < len(text); i++ {
-		switch text[i] {
+		switch c := text[i]; c {
 		case '(', '[', '{':
 			depth++
 		case ')', ']', '}':
-			depth--
-			least = min(least, depth)
+			depth = max(depth-1, 0)
 		case ';', '\n':
-			if depth == least && (text[i] == ';' || !strings.HasSuffix(strings.TrimRight(text[from:i], " \t\r"), "|")) {
+			if depth == 0 && (c == ';' || !strings.HasSuffix(strings.TrimRight(text[from:i], " \t\r"), "|")) {
 				return i
 			}
 		}
@@ -400,36 +426,25 @@ func pipelineEnd(text string, from int) int {
 	return len(text)
 }
 
-// cutOff reports that text ends inside brackets.
-func cutOff(text string) bool {
-	return strings.Count(text, "(")+strings.Count(text, "{") > strings.Count(text, ")")+strings.Count(text, "}")
-}
-
-// likeScript reports that s has words with blanks in between, and no control
-// characters, which xoring a script with a key hardly ever leaves.
+// likeScript reports that s has a word of a script in it, and no control
+// characters, which text xored with a wrong key hardly ever lacks.
 func likeScript(s string) bool {
-	letters := 0
-	for _, r := range s {
-		if unicode.IsControl(r) && !unicode.IsSpace(r) {
-			return false
-		}
-		if unicode.IsLetter(r) {
-			letters++
-		}
-	}
-	return strings.Contains(s, " ") && letters*2 >= len(s)
+	return wordRe.MatchString(s) && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) })
 }
 
 // listText is the text that the numbers of list, xored with key, stand for.
-func listText(list string, key int) (string, bool) {
+func listText(list string, key int) (text, detail string, ok bool) {
 	var raw []byte
 	for f := range strings.SplitSeq(list, ",") {
 		n, ok := parseNumber(strings.TrimSpace(f))
-		if !ok || n > 255 {
-			return "", false
+		if !ok || n > 255 || key == unknown {
+			return "", "", false
 		}
 		raw = append(raw, byte(n)^byte(key)) //nolint:gosec // n and key are checked to be at most 255
 	}
-	s := unmarked(string(raw))
-	return s, len(s) >= 4 && printable([]byte(s), 0.9)
+	text, detail = unmarked(string(raw)), fmt.Sprintf("xor 0x%02x", key)
+	if key == 0 {
+		detail = "no key"
+	}
+	return text, detail, len(text) >= 4 && printable([]byte(text), 0.9)
 }

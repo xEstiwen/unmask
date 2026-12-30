@@ -226,6 +226,7 @@ func TestByteArrayKeys(t *testing.T) {
 		`$a=(` + numbers(a, 53) + `); $b=(` + numbers(b, 7) + `); foo $q ($a|%{[char]($_ -bxor 53)}) ($b|%{[char]($_ -bxor 7)})`:                       "",
 		`$k=gk; $ports=(80,81,82,83,84); try{iex (-join((` + numbers(a, 53) + `)|%{[char]($_ -bxor $k)}))}catch{}`:                                     "",
 		`$ports=(80,81,82,83,84,80,81,82,83,84,80,81,82,83,84,80,81,82,83,84); try{iex (-join((` + numbers(b, 7) + `)|%{[char]($_ -bxor 7)}))}catch{}`: b,
+		`function d($s){$s|%{$_ -bxor 53}}; $s=(` + numbers(a, 0) + `)|%{[char]$_}; iex (-join $s)`:                                                    a, // another $s
 		`$ports=(80,81,82,83,84); $q = $x + [char]39`:                                                                                                  "",
 	} {
 		if out, _, _ := byteArray(src); out != want {
@@ -239,8 +240,10 @@ func TestManyLists(t *testing.T) {
 	if underRace() {
 		size /= 16
 	}
-	for _, unit := range []string{"1,2,3,4 ", "(80,81,82,83)|%{", "[char[]](80,81,82,83)-bxor $x ", "-bxor 3;(80,81,82,83);", "(80,81,82,83", "[char]$x"} {
-		src := strings.Repeat(unit, size/len(unit))
+	for _, unit := range []string{"1,2,3,4 ", "(80,81,82,83)|%{", "[char[]](80,81,82,83)-bxor $x ", "-bxor 3;(80,81,82,83);", "(80,81,82,83", "[char]$x",
+		"[char]", "[char] ", "[char](", "-bxor 3;", "$b=(80,81,82,83)\n", "$b ", "(80,81,82,83\n",
+	} {
+		src := "1,2,3,4 " + strings.Repeat(unit, size/len(unit))
 		took := time.Hour
 		for range 3 { // the machine may be busy
 			start := time.Now()
@@ -277,5 +280,90 @@ func TestByteArrayCutOff(t *testing.T) {
 	}
 	if out, _, _ := byteArray(`foo $q (-join ((` + numbers("Write-Host Hello", 0) + `,11`); out != "Write-Host Hello" {
 		t.Errorf("half a number at the end: %q", out)
+	}
+	src := `function d($a){-join($a|%{[char]($_ -bxor 3)})}; iex (d (` + numbers("Write-Host Hello", 3) + `,10` // of 106
+	if out, _, _ := byteArray(src); out != "Write-Host Hello" {
+		t.Errorf("half a number at the end, xored: %q", out)
+	}
+}
+
+// TestByteArrayLaterKey: characters made of a list may be xored later on.
+func TestByteArrayLaterKey(t *testing.T) {
+	for _, src := range []string{
+		`try{$b=[char[]](LIST); for($i=0;$i -lt $b.Length;$i++){$b[$i]=[char]([int]$b[$i] -bxor KEY)}; iex (-join $b)}catch{}`,
+		`function dec($s){-join($s.ToCharArray()|%{[char]([int]$_ -bxor KEY)})}; iex (dec ([Text.Encoding]::ASCII.GetString([byte[]](LIST))))`,
+	} {
+		src = strings.Replace(src, "LIST", numbers(listed, 3), 1)
+		if out, _, _ := byteArray(strings.Replace(src, "KEY", "3", 1)); out != listed {
+			t.Errorf("byteArray(%q) = %q", src, out)
+		}
+		if out, _, ok := byteArray(strings.Replace(src, "KEY", "$k", 1)); ok {
+			t.Errorf("byteArray(%q) with an unknown key made up %q", src, out)
+		}
+	}
+}
+
+// TestByteArrayArithmetic: what is worked out in another way than with one
+// -bxor and a number is not shown as it stands in the list.
+func TestByteArrayArithmetic(t *testing.T) {
+	keys := []int{3, 4, 5, 6}
+	for by, encode := range map[string]func(i, c int) int{
+		"$_ - 1":                     func(_, c int) int { return c + 1 },
+		"$_-1":                       func(_, c int) int { return c + 1 },
+		"$_ + $n":                    func(_, c int) int { return c - 2 },
+		"255 - $_":                   func(_, c int) int { return 255 - c },
+		"$_ -shr 1":                  func(_, c int) int { return c << 1 },
+		"$_ / 2":                     func(_, c int) int { return c << 1 },
+		"-bnot $_ -band 255":         func(_, c int) int { return ^c & 255 },
+		"$_ -bxor (3,4,5,6)[$i++%4]": func(i, c int) int { return c ^ keys[i%4] },
+		"$_ -bxor $k[$i++%4]":        func(i, c int) int { return c ^ keys[i%4] },
+		"$_ -bxor (3+$i++)":          func(i, c int) int { return c ^ (3 + i) },
+		"$_ -bxor 3+$n":              func(_, c int) int { return c ^ 5 },
+		"$_ -bxor 3 -bxor $n":        func(_, c int) int { return c ^ 1 },
+		"($_ -bxor 3) - 1":           func(_, c int) int { return (c + 1) ^ 3 },
+	} {
+		codes := make([]string, len(listed))
+		for i := range len(listed) {
+			codes[i] = strconv.Itoa(encode(i, int(listed[i])))
+		}
+		list := "(" + strings.Join(codes, ",") + ")"
+		for _, src := range []string{
+			"try{iex (-join(" + list + "|%{[char](" + by + ")}))}catch{}",
+			"try{$b=" + list + "; iex (-join($b|%{[char](" + by + ")}))}catch{}",
+			"function d($a){-join($a|%{[char](" + by + ")})}; try{iex (d " + list + ")}catch{}",
+			"function d($a){-join($a|%{[char](" + by + ")})}; try{iex (d ([char[]]" + list + "))}catch{}",
+		} {
+			if out, detail, ok := byteArray(src); ok {
+				t.Errorf("%q made up %q (%s)", src, out, detail)
+			}
+		}
+	}
+}
+
+func TestByteArrayLines(t *testing.T) {
+	for _, src := range []string{
+		"try{iex (-join(@(\n" + numbers(listed, 9) + "\n)|%{[char]($_ -bxor 9)}))}catch{}; $y = $z -bxor 3",
+		"try{iex (-join(@(\r\n" + numbers(listed, 9) + "\r\n) |\r\n %{[char]($_ -bxor 9)}))}catch{}; $y = $z -bxor 3",
+	} {
+		if out, _, _ := byteArray(src); out != listed {
+			t.Errorf("byteArray(%q) = %q", src, out)
+		}
+	}
+}
+
+// TestByteArrayUnrelated: a conversion or a key that nothing ties to the list
+// does not make text of any numbers.
+func TestByteArrayUnrelated(t *testing.T) {
+	for _, src := range []string{
+		`$ports=(80,81,82,83,84); foo ([char]$x)`,
+		`$ports=(80,81,82,83,84); $y=$z -bxor 3`,
+		`$ports=(80,81,82,83,84); foreach($p in $ports){foo $p}; $b=gc x; $b|%{[char]($_ -bxor 3)}`,
+		`$b=[char[]](` + numbers(listed, 3) + `); for($i=0;$i -lt $b.Le`,
+		// 0x20 swaps upper and lower case, and makes a NUL of a blank.
+		`function d($a){-join($a|%{[char]($_ -bxor $k)})}; iex (d ([char[]](` + numbers("function f{return(New-Object Net.WebClient)}", 0x20) + `)))`,
+	} {
+		if out, detail, ok := byteArray(src); ok {
+			t.Errorf("%q made up %q (%s)", src, out, detail)
+		}
 	}
 }
