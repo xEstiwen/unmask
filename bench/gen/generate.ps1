@@ -112,6 +112,9 @@ foreach ($id in $techniques.Keys) {
         }
     }
 
-    [System.IO.File]::WriteAllLines((Join-Path $Out "$id.jsonl"), $lines, $utf8)
     '{0,-16} {1,-26} kept={2} dropped-unchanged-or-empty={3} errors={4}' -f $id, $command, $lines.Count, $unchanged, $failed
+    # The scores are out of a fixed number of samples per technique.
+    $wanted = $plaintexts.Count * $Runs
+    if ($lines.Count -lt $wanted) { throw "${id}: only $($lines.Count) of $wanted samples" }
+    [System.IO.File]::WriteAllLines((Join-Path $Out "$id.jsonl"), $lines, $utf8)
 }
