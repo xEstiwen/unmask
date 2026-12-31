@@ -46,6 +46,7 @@ type decoder struct {
 // decoders take over from folding. Each may need the whole script: the key of a
 // list, or what else is done with a variable, can be anywhere in it.
 var decoders = slices.Concat(literalDecoders, []decoder{
+	{name: "encoded-command", run: encodedVariable},
 	{name: "base64", run: base64Variable},
 	{name: "byte-array", run: byteArray},
 })

@@ -28,8 +28,12 @@ const toChars = `(?i)(?:\[\s*(?:system\.)?char\s*(?:\[\s*\]\s*)?\]|-as\s*['"]?(?
 // operand is an expression for the end of a value that may be calculated with.
 const operand = `(?:\$(?:[\w:]+|\{[\w:]+\})(?:\.\w+)*|[\])])`
 
+// encParam is a parameter that begins with e, in quotes or not.
+const encParam = `(?i)(?:^|[\s"'])(?:--|[-/\x{2013}-\x{2015}])(e[a-z]*)\\?["']?`
+
 var (
-	encCmdRe = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
+	// encCmdRe is a parameter that may be -EncodedCommand, and its value.
+	encCmdRe = regexp.MustCompile(encParam + `(?:\s+|\s*,\s*)\\?["']?([A-Za-z0-9+/=]{8,})`)
 	// b64LitRe is a literal, and the quote behind it if it is not cut off.
 	b64LitRe = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)('|$)|"([A-Za-z0-9+/=\s]+)("|$))\s*(?:\)|$)`)
 	// arrayRe is a list of numbers, and the brackets closed right behind it.
@@ -101,29 +105,44 @@ func unfinished(s string) []byte {
 	return raw
 }
 
+// isEncodedParam reports that PowerShell takes name for -EncodedCommand.
+func isEncodedParam(name string) bool {
+	name = strings.ToLower(name)
+	return name == "ec" || name != "" && strings.HasPrefix("encodedcommand", name)
+}
+
 // encodedCommand decodes the first -EncodedCommand in text that is text. Any
 // bytes make UTF-16, and often Chinese, so a command has to start in ASCII.
 func encodedCommand(text string) (string, string, bool) {
 	for _, m := range encCmdRe.FindAllStringSubmatchIndex(text, -1) {
-		detail := "utf-16le"
-		raw, err := base64.StdEncoding.DecodeString(text[m[2]:m[3]])
-		last := strings.TrimSpace(text[m[3]:]) == ""
-		if err != nil || len(raw)%2 != 0 {
-			if !last {
-				continue
-			}
-			detail = "cut off"
-			raw = unfinished(text[m[2]:m[3]])
+		if !isEncodedParam(text[m[2]:m[3]]) {
+			continue
 		}
-		s := unmarked(utf16LE(raw))
-		if last {
-			s = strings.TrimSuffix(s, "\ufffd") // half a character
-		}
-		if isText(s) && s[0] < utf8.RuneSelf {
+		last := strings.TrimSpace(text[m[5]:]) == ""
+		if s, detail, ok := commandText(text[m[4]:m[5]], last); ok {
 			return s, detail, true
 		}
 	}
 	return "", "", false
+}
+
+// commandText decodes the value of an -EncodedCommand. If it is the last thing
+// in the script it may be cut off.
+func commandText(value string, last bool) (string, string, bool) {
+	detail := "utf-16le"
+	raw, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || len(raw)%2 != 0 {
+		if !last {
+			return "", "", false
+		}
+		detail = "cut off"
+		raw = unfinished(value)
+	}
+	s := unmarked(utf16LE(raw))
+	if last {
+		s = strings.TrimSuffix(s, "\ufffd") // half a character
+	}
+	return s, detail, isText(s) && s[0] < utf8.RuneSelf
 }
 
 // base64Literal decodes the first base64 literal in text that is text, or

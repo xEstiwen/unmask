@@ -17,6 +17,10 @@ var (
 	autoRe = regexp.MustCompile(`^(?:_|args|error|event|foreach|input|lastexitcode|matches|psitem|sender|switch|this)$`)
 	// setsRe is what may write a variable whose name does not show.
 	setsRe = regexp.MustCompile(`(?i)(?:^|[\s;{(|&\\])(?:(?:set|new|clear|remove)-variable|sv|nv|clv|rv)(?:$|\s)|psvariable|(?:variable|function|alias):|^class$`)
+	// encVarRe is an -EncodedCommand that may get a variable, and encEndRe one
+	// at the end of a piece of a string.
+	encVarRe = regexp.MustCompile(encParam + `\s+\\?["']?\$`)
+	encEndRe = regexp.MustCompile(encParam + `\s+["']?$`)
 	// readsRe is what only reads the variable in brackets behind it.
 	readsRe = regexp.MustCompile(`(?i)^(?:if|elseif|while|switch|FromBase64String)$`)
 )
@@ -29,11 +33,33 @@ func base64Variable(text string) (string, string, bool) {
 	if !strings.Contains(strings.ToLower(text), "frombase64string") {
 		return "", "", false
 	}
-	literals := constants(text)
+	literals := constants(text, tokens.decoded)
 	if literals == nil {
 		return "", "", false
 	}
-	code := text
+	mixed := mixes(text, literals)
+	return firstText(text, literals, func(s string) bool { return !mixed || likeScript(s) })
+}
+
+// encodedVariable is base64Variable for one handed to -EncodedCommand.
+func encodedVariable(text string) (string, string, bool) {
+	if !encVarRe.MatchString(text) {
+		return "", "", false
+	}
+	literals := constants(text, tokens.encoded)
+	mixed := mixes(text, literals)
+	for _, value := range literals {
+		if s, detail, ok := commandText(value, false); ok && (!mixed || likeScript(s)) {
+			return s, detail, true
+		}
+	}
+	return "", "", false
+}
+
+// mixes reports that script, but for the base64 in it, calculates or turns
+// something round.
+func mixes(script string, literals []string) bool {
+	code := script
 	for _, s := range literals {
 		if len(s) > 1<<10 { // takes long to look through, and is no code
 			code = strings.ReplaceAll(code, s, "")
@@ -41,18 +67,18 @@ func base64Variable(text string) (string, string, bool) {
 	}
 	from := elements{}
 	from.follow(code)
-	mixed := xorRe.MatchString(code) || changes(code, from)
-	return firstText(text, literals, func(s string) bool { return !mixed || likeScript(s) })
+	return xorRe.MatchString(code) || changes(code, from)
 }
 
-// constants returns the values of the variables that script hands to
-// FromBase64String, in order, if they can have only one.
+// constants returns the values of the variables that script hands to what
+// decodes them, in order, if they can have only one. handed is the variable that
+// is handed over at a token, or "".
 //
 // Such a variable is written once: by a statement $name = 'text', or as the only
 // parameter of a function that is called once, by f 'text'. Wherever else it is
 // named it is only read: see read. Anything more may write it, and so may a
 // command that is given its name.
-func constants(script string) (values []string) {
+func constants(script string, handed func(toks tokens, i int) string) (values []string) {
 	toks := tokens(slices.DeleteFunc(ps.Tokenize(script), func(t ps.Token) bool { return t.Kind == ps.Space || t.Kind == ps.Comment }))
 	if toks.hides() {
 		return nil
@@ -60,7 +86,7 @@ func constants(script string) (values []string) {
 	mentions := toks.mentions()
 	done := map[string]bool{"": true}
 	for i := range toks {
-		if name := toks.decoded(i); !done[name] {
+		if name := handed(toks, i); !done[name] {
 			done[name] = true
 			if value, ok := toks.value(name, mentions); ok {
 				values = append(values, value)
@@ -225,6 +251,27 @@ func (toks tokens) decoded(i int) string {
 		return ""
 	}
 	return variableName(arg)
+}
+
+// encoded is the variable that is the value of an -EncodedCommand at i, also in
+// a string that holds the whole command line, or "".
+func (toks tokens) encoded(i int) string {
+	t := toks.at(i)
+	switch {
+	case t.Kind == ps.ExpandString:
+		for j := 1; j < len(t.Parts); j++ {
+			if p := t.Parts[j]; p.Expr && isName(p.Lit) {
+				if m := encEndRe.FindStringSubmatch(t.Parts[j-1].Lit); m != nil && !t.Parts[j-1].Expr && isEncodedParam(m[1]) {
+					return variableName(p.Lit)
+				}
+			}
+		}
+	case t.Kind == ps.Param || t.Kind == ps.Word:
+		if arg := strings.Trim(toks.at(i+1).Text, `"`); isName(arg) && isEncodedParam(strings.TrimLeft(t.Text, "-/\u2013\u2014\u2015")) {
+			return variableName(arg)
+		}
+	}
+	return ""
 }
 
 // typed is the index of what stands in front of the variable at i and its type,
