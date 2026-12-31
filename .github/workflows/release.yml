@@ -29,6 +29,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Release notes
+        env:
+          VERSION: ${{ github.ref_name }}
+        # The section of this version in CHANGELOG.md, without its heading.
+        run: |
+          awk -v version="${VERSION#v}" '
+            /^## / { here = ($2 "") == version; next }
+            here && (text || NF) { print; text = 1 }
+            END { exit !text }
+          ' CHANGELOG.md > notes.md || { echo "::error::CHANGELOG.md has no section for ${VERSION}"; exit 1; }
       - name: Build
         env:
           CGO_ENABLED: "0"
@@ -43,8 +53,8 @@ jobs:
               -o "dist/unmask-${os}-${arch}${ext}" ./cmd/unmask
           done
           (cd dist && sha256sum unmask-* > SHA256SUMS.txt)
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: unmask ${{ github.ref_name }}
-          generate_release_notes: true
+          body_path: notes.md
           files: dist/*
