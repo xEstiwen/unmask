@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-31
 
 Decoding no longer rests on regular expressions: scripts are tokenized, parsed and their constant expressions worked out, still without running anything.
 
