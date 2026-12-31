@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/xEstiwen/unmask"
 )
@@ -153,14 +155,18 @@ func writeText(w io.Writer, res unmask.Result) {
 		_, _ = fmt.Fprintln(w, "nothing to decode")
 	}
 	for i, l := range res.Layers {
-		_, _ = fmt.Fprintf(w, "layer %d: %s\n", i+1, l.Technique)
+		_, _ = fmt.Fprintf(w, "layer %d: %s\n", i+1, visible(l.Technique))
 		out := l.Output
 		more := 0
 		if len(out) > textLayerCap {
-			more = len(out) - textLayerCap
-			out = out[:textLayerCap]
+			end := textLayerCap
+			for end > textLayerCap-utf8.UTFMax && !utf8.RuneStart(out[end]) {
+				end--
+			}
+			more = len(out) - end
+			out = out[:end]
 		}
-		for _, line := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+		for _, line := range strings.Split(strings.TrimRight(visible(out), "\n"), "\n") {
 			_, _ = fmt.Fprintf(w, "  %s\n", line)
 		}
 		if more > 0 {
@@ -171,7 +177,31 @@ func writeText(w io.Writer, res unmask.Result) {
 	if len(res.IOCs) > 0 {
 		_, _ = fmt.Fprintln(w, "indicators")
 		for _, i := range res.IOCs {
-			_, _ = fmt.Fprintf(w, "  %-7s %s\n", i.Kind, i.Value)
+			_, _ = fmt.Fprintf(w, "  %-7s %s\n", i.Kind, visible(i.Value))
 		}
 	}
+}
+
+// visible writes out the characters of s that a terminal acts on instead of
+// showing them, other than tabs and line ends. Some take a single byte that is
+// not UTF-8 for one too.
+func visible(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	var b strings.Builder
+	for i, size := 0, 0; i < len(s); i += size {
+		r := rune(0)
+		switch r, size = utf8.DecodeRuneInString(s[i:]); {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < 0x80 && unicode.IsControl(r), r == utf8.RuneError && size == 1:
+			_, _ = fmt.Fprintf(&b, `\x%02x`, s[i])
+		case unicode.IsControl(r), unicode.Is(unicode.Bidi_Control, r):
+			_, _ = fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteString(s[i : i+size])
+		}
+	}
+	return b.String()
 }

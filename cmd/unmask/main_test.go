@@ -131,6 +131,37 @@ func TestLongLayerIsTruncatedInText(t *testing.T) {
 	}
 }
 
+// TestControlCharactersShow: a script may hold what clears the screen, moves
+// the cursor or turns the direction of the text round.
+func TestControlCharactersShow(t *testing.T) {
+	for in, want := range map[string]string{
+		"a\tb\nc":                         "  a\tb\n  c\n",
+		"a\r\nb\r\n":                      "  a\n  b\n",
+		"a\rb\r\r\nc\r":                   "  a\\rb\\r\n  c\\r\n",
+		"\x1b[2J\x00\a\x7f":               "  \\x1b[2J\\x00\\x07\\x7f\n",
+		"\u009b2J \x9b2J":                 "  \\u009b2J \\x9b2J\n",
+		"\u202e\u2066\u2069\u200f":        "  \\u202e\\u2066\\u2069\\u200f\n",
+		"\u00fc \u4e2d \U0001f600 \ufffd": "  \u00fc \u4e2d \U0001f600 \ufffd\n",
+	} {
+		var w bytes.Buffer
+		writeText(&w, unmask.Result{Layers: []unmask.Layer{{Technique: "x", Output: in}}})
+		if got := w.String(); got != "layer 1: x\n"+want+"\n" {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+	var w bytes.Buffer
+	writeText(&w, unmask.Result{IOCs: []unmask.IOC{{Kind: "url", Value: "http://example.com/\x1b[2J\u202e"}}})
+	if want := "http://example.com/\\x1b[2J\\u202e\n"; !strings.HasSuffix(w.String(), want) {
+		t.Errorf("got %q, want %q at the end", w.String(), want)
+	}
+	// A letter is not cut in two.
+	w.Reset()
+	writeText(&w, unmask.Result{Layers: []unmask.Layer{{Technique: "x", Output: strings.Repeat("a", textLayerCap-1) + "\u00fcbc"}}})
+	if strings.Contains(w.String(), `\x`) || !strings.Contains(w.String(), "... 4 more bytes") {
+		t.Errorf("got %q", w.String()[textLayerCap:])
+	}
+}
+
 func TestErrors(t *testing.T) {
 	cases := map[string][]string{
 		"no input":    {},
