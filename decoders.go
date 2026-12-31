@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -29,7 +30,8 @@ const operand = `(?:\$(?:[\w:]+|\{[\w:]+\})(?:\.\w+)*|[\])])`
 
 var (
 	encCmdRe = regexp.MustCompile(`(?i)(?:^|\s)-e(?:c|nc|ncodedcommand)?\s+([A-Za-z0-9+/=]{8,})`)
-	b64LitRe = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)'|"([A-Za-z0-9+/=\s]+)")\s*\)`)
+	// b64LitRe is a literal, and the quote behind it if it is not cut off.
+	b64LitRe = regexp.MustCompile(`(?i)FromBase64String\(\s*(?:'([A-Za-z0-9+/=\s]+)('|$)|"([A-Za-z0-9+/=\s]+)("|$))\s*(?:\)|$)`)
 	// arrayRe is a list of numbers, and the brackets closed right behind it.
 	arrayRe = regexp.MustCompile(`(?i)\b(?:0x[0-9a-f]{1,2}|\d{1,3})(?:\s*,\s*(?:0x[0-9a-f]{1,2}|\d{1,3})\b){3,}()(?:\s*\))*`)
 	// halfRe is a last number that may lack a digit.
@@ -86,16 +88,39 @@ func printable(b []byte, min float64) bool {
 	return float64(ok)/float64(len(b)) >= min
 }
 
+// unfinished decodes base64 that is cut off, as far as its bytes are whole.
+func unfinished(s string) []byte {
+	s = strings.TrimRight(s, "=")
+	if len(s)%4 == 1 {
+		s = s[:len(s)-1]
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(s)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
 // encodedCommand decodes the first -EncodedCommand in text that is text. Any
 // bytes make UTF-16, and often Chinese, so a command has to start in ASCII.
 func encodedCommand(text string) (string, string, bool) {
-	for _, m := range encCmdRe.FindAllStringSubmatch(text, -1) {
-		raw, err := base64.StdEncoding.DecodeString(m[1])
+	for _, m := range encCmdRe.FindAllStringSubmatchIndex(text, -1) {
+		detail := "utf-16le"
+		raw, err := base64.StdEncoding.DecodeString(text[m[2]:m[3]])
+		last := strings.TrimSpace(text[m[3]:]) == ""
 		if err != nil || len(raw)%2 != 0 {
-			continue
+			if !last {
+				continue
+			}
+			detail = "cut off"
+			raw = unfinished(text[m[2]:m[3]])
 		}
-		if s := unmarked(utf16LE(raw)); isText(s) && s[0] < utf8.RuneSelf {
-			return s, "utf-16le", true
+		s := unmarked(utf16LE(raw))
+		if last {
+			s = strings.TrimSuffix(s, "\ufffd") // half a character
+		}
+		if isText(s) && s[0] < utf8.RuneSelf {
+			return s, detail, true
 		}
 	}
 	return "", "", false
@@ -106,7 +131,13 @@ func encodedCommand(text string) (string, string, bool) {
 func base64Literal(text string) (string, string, bool) {
 	var literals []string
 	for _, m := range b64LitRe.FindAllStringSubmatch(text, -1) {
-		literals = append(literals, m[1]+m[2])
+		if m[2]+m[4] == "" { // the last one
+			if s, kind, ok := firstText(text, literals, func(string) bool { return true }); ok {
+				return s, kind, true
+			}
+			return cutText(text, m[1]+m[3])
+		}
+		literals = append(literals, m[1]+m[3])
 	}
 	return firstText(text, literals, func(string) bool { return true })
 }
@@ -115,7 +146,7 @@ func base64Literal(text string) (string, string, bool) {
 // or compressed text, and that suits.
 func firstText(script string, literals []string, suits func(string) bool) (string, string, bool) {
 	left := 0 // what may still be inflated, in bytes
-	if strings.Contains(strings.ToLower(script), "compression") {
+	if compresses(script) {
 		left = inflateLimit
 	}
 	for _, literal := range literals {
@@ -124,7 +155,7 @@ func firstText(script string, literals []string, suits func(string) bool) (strin
 			continue
 		}
 		if left > 0 {
-			inflated, kind, ok := inflate(raw)
+			inflated, kind, ok := inflate(raw, false)
 			if s := unmarked(string(inflated)); ok && suits(s) {
 				return s, kind, true
 			}
@@ -142,13 +173,61 @@ func firstText(script string, literals []string, suits func(string) bool) (strin
 	return "", "", false
 }
 
-// inflate returns what it read of raw even when ok is false.
-func inflate(raw []byte) ([]byte, string, bool) {
+func compresses(script string) bool {
+	return strings.Contains(strings.ToLower(script), "compression")
+}
+
+// minCut is how many characters a literal that is cut off has to show. The
+// start of a program or a key may be a few letters by chance.
+const minCut = 8
+
+// cutText is firstText for a literal that is cut off. The code that inflates it
+// may be cut off too. A few bytes of text can be inflated, to something else, so
+// that comes last here.
+func cutText(script, literal string) (string, string, bool) {
+	raw := unfinished(strings.Join(strings.Fields(literal), ""))
+	if even := raw[:len(raw)&^1]; looksUTF16(even) {
+		if s := strings.TrimSuffix(unmarked(utf16LE(even)), "\ufffd"); isText(s) && utf8.RuneCountInString(s) >= minCut {
+			return s, "utf-16le, cut off", true
+		}
+	}
+	if s := unmarked(wholeRunes(raw)); utf8.ValidString(s) && isText(s) && utf8.RuneCountInString(s) >= minCut {
+		return s, "utf-8, cut off", true
+	}
+	if compresses(script) || bytes.HasPrefix(raw, gzipMark) {
+		if out, kind, ok := inflate(raw, true); ok && len(out) >= 2*minCut {
+			return unmarked(wholeRunes(out)), kind + ", cut off", true
+		}
+	}
+	return "", "", false
+}
+
+// wholeRunes is b without a character that is cut off at its end.
+func wholeRunes(b []byte) string {
+	for i := len(b) - 1; i >= max(len(b)-utf8.UTFMax, 0); i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				b = b[:i]
+			}
+			break
+		}
+	}
+	return string(b)
+}
+
+var gzipMark = []byte{0x1f, 0x8b}
+
+// inflate returns what it read of raw even when ok is false. If raw is cut off,
+// so may be what it holds.
+func inflate(raw []byte, cut bool) ([]byte, string, bool) {
 	try := func(r io.Reader) ([]byte, bool) {
 		out, err := io.ReadAll(io.LimitReader(r, inflateLimit))
+		if cut && errors.Is(err, io.ErrUnexpectedEOF) {
+			err = nil
+		}
 		return out, err == nil && len(out) > 0 && printable(out, 0.85)
 	}
-	if len(raw) > 2 && raw[0] == 0x1f && raw[1] == 0x8b {
+	if len(raw) > 2 && bytes.HasPrefix(raw, gzipMark) {
 		if zr, err := gzip.NewReader(bytes.NewReader(raw)); err == nil {
 			out, ok := try(zr)
 			return out, "gzip", ok
