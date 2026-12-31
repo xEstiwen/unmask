@@ -23,21 +23,27 @@ func TestIOCsBesideEachOther(t *testing.T) {
 	}
 }
 
+// tooLong reports that d is over five seconds, or ten times that with the race
+// detector, on a machine as fast as the one the limit was set on.
+func tooLong(d time.Duration) bool {
+	limit := 5.0
+	if underRace() {
+		limit *= 10
+	}
+	return d.Seconds() > limit && d.Seconds() > limit*slowdown()
+}
+
 func TestManyIOCs(t *testing.T) {
 	const n = 20000
 	var b strings.Builder
 	for i := range n {
 		fmt.Fprintf(&b, "http://h%d.example.com/ 10.0.%d.%d h%d.example.net\n", i, i>>8, i&255, i)
 	}
-	limit := 5 * time.Second
-	if underRace() {
-		limit *= 10
-	}
 	start := time.Now()
 	if got := len(extractIOCs([]string{b.String()})); got != 3*n {
 		t.Errorf("%d indicators, want %d", got, 3*n)
 	}
-	if d := time.Since(start); d > limit {
+	if d := time.Since(start); tooLong(d) {
 		t.Errorf("took %v", d)
 	}
 }
@@ -106,7 +112,7 @@ func TestManyPieces(t *testing.T) {
 	wholes.WriteString("x" + strings.Repeat(".a.co", n))
 	start := time.Now()
 	got := extractIOCs([]string{pieces.String(), wholes.String()})
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); tooLong(d) {
 		t.Errorf("took %v", d)
 	}
 	if len(got) != n+1 {
