@@ -412,6 +412,8 @@ func TestRunHostile(t *testing.T) {
 		{`powershell a&`, `powershell a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a;a&`}, {`echo a|`, `powershell -|`},
 		{`wmic process call create "powershell -c `, `\" `}, {`powershell `, `a; `}, {``, `iex 'a';cmd /c "foo 'b'+'c'&powershell a";`},
 		{`cmd /c powershell -enc YQA=&`, `foo -enc YQA=&`}, {`cmd /c powershell a&`, `echo a.b.example.com&`},
+		{``, `schtasks /tr "powershell -c iwr ('a'+'b')"; `}, {`$b='QUJD';`, `foo -e $b; `}, {`$b='QUJD';"`, ` -e $b`},
+		{`foo -enc `, `QQBC`}, {`[Convert]::FromBase64String('`, `YWFh`}, {``, `FromBase64String('QUJD `}, {`foo (`, `'a'+ `},
 	} {
 		srcs = append(srcs, l.head+repeat(l.unit, size))
 	}

@@ -33,6 +33,8 @@ func FuzzRun(f *testing.F) {
 		`iex 'iex ''iex ("a"+"b")'''; foo ('b'+'c')`, `cmd /c "echo ('a'+'b') & powershell -c iex 'c' & powershell -enc YQA="`,
 		`$s='$s={1}{0}{1};iex($s-f$s,[char]39)';iex($s-f$s,[char]39)`, `iex ('a'*9999);iex ('b'*9999)`, `$x='a'*4000000;"$x$x"`,
 		`[char[]](100,105,114)-join''`, `-join(0x3b,0x36|%{[char]($_ -bxor 0x5a)})`, "\ufeffiex 'a", "\xff`",
+		`schtasks /tr "powershell -c iex ('a'+'b')"`, `$b='YQBiAGMAZAA=';foo -enc $b;foo "-e $b"`, `iex ('a'+('b'+`,
+		`foo /encod "YQBiAGMAZABl`, `[Convert]::FromBase64String('YWJjZGVmZ2hpams`, `FromBase64String('H4sIAAAAAAAC/0tMSk5JTUvPyMzKBgCi`,
 	} {
 		f.Add(s, uint8(0), uint16(0))
 		f.Add(s, uint8(1), uint16(0))
