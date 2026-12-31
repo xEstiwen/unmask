@@ -1,0 +1,2 @@
+go test fuzz v1
+string("poWERshelL -wINDOWs  h  -ExECUt BYPAsS  -NopRoF -Co   \"Test-NetConnection -ComputerName 203.0.113.25 -Port 8080\"")

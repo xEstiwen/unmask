@@ -1,0 +1,78 @@
+{
+  "compress-1": {
+    "passed": 50,
+    "total": 50
+  },
+  "encoding-1": {
+    "passed": 50,
+    "total": 50
+  },
+  "encoding-2": {
+    "passed": 50,
+    "total": 50
+  },
+  "encoding-3": {
+    "passed": 50,
+    "total": 50
+  },
+  "encoding-4": {
+    "passed": 50,
+    "total": 50
+  },
+  "encoding-5": {
+    "passed": 0,
+    "total": 50
+  },
+  "encoding-6": {
+    "passed": 50,
+    "total": 50
+  },
+  "encoding-7": {
+    "passed": 0,
+    "total": 50
+  },
+  "encoding-8": {
+    "passed": 0,
+    "total": 50
+  },
+  "launcher-cmd": {
+    "passed": 50,
+    "total": 50
+  },
+  "launcher-ps": {
+    "passed": 50,
+    "total": 50
+  },
+  "launcher-rundll": {
+    "passed": 50,
+    "total": 50
+  },
+  "launcher-stdin": {
+    "passed": 50,
+    "total": 50
+  },
+  "launcher-var": {
+    "passed": 50,
+    "total": 50
+  },
+  "launcher-wmic": {
+    "passed": 50,
+    "total": 50
+  },
+  "string-1": {
+    "passed": 50,
+    "total": 50
+  },
+  "string-2": {
+    "passed": 50,
+    "total": 50
+  },
+  "string-3": {
+    "passed": 50,
+    "total": 50
+  },
+  "token-all": {
+    "passed": 50,
+    "total": 50
+  }
+}

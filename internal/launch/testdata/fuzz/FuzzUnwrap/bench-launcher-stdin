@@ -1,0 +1,2 @@
+go test fuzz v1
+string("CMd/C   \" eChO Write-Host \"Hello from example.com\" -ForegroundColor Green  | poWERSHeLl -noPro -WINdowSTyl HidDen -ep  ByPasS -cOM    ^&( $shELLId[1]+$SHELLID[13]+'X')($INPUt )\"")

@@ -17,11 +17,26 @@ linters:
     - misspell
     - unconvert
     - nilerr
+  settings:
+    gosec:
+      excludes:
+        # The evaluator converts numbers the way PowerShell does, and wraps
+        # them where it does; the tests hold it to that.
+        - G115
+    staticcheck:
+      # The defaults, without the suggestions to rewrite conditions.
+      checks: ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF1001"]
   exclusions:
     rules:
+      # The tests are full of words that were cut in pieces.
       - path: _test\.go
         linters:
           - gosec
+          - misspell
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
 
 formatters:
   enable:

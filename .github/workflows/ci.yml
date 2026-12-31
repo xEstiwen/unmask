@@ -15,7 +15,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # No macOS: since mid-December 2026 every hosted macOS job
+        # (macos-latest, macos-15, macos-15-intel) has been cancelled before a
+        # runner picked it up. The code is pure Go, and the release workflow
+        # still builds the darwin binaries. Add macos-latest back once its jobs
+        # start again.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -30,7 +35,27 @@ jobs:
         run: go test -count=1 ./...
       - name: Test with race detector
         if: matrix.os == 'ubuntu-latest'
-        run: go test -race -count=1 -covermode=atomic ./...
+        run: go test -race -count=1 -timeout 30m ./...
+
+  # A short look at every change; fuzz.yml takes longer once a week.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -run '^$' -fuzz '^FuzzTokenize$' -fuzztime 20s ./internal/ps
+      - run: go test -run '^$' -fuzz '^FuzzParse$' -fuzztime 20s ./internal/ps
+      - run: go test -run '^$' -fuzz '^FuzzFold$' -fuzztime 20s ./internal/ps
+      - run: go test -run '^$' -fuzz '^FuzzUnwrap$' -fuzztime 20s ./internal/launch
+      - run: go test -run '^$' -fuzz '^FuzzRun$' -fuzztime 20s .
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz
+          path: "**/testdata/fuzz/"
 
   lint:
     runs-on: ubuntu-latest
@@ -41,7 +66,7 @@ jobs:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          version: v2.16.0
 
   vulncheck:
     runs-on: ubuntu-latest
@@ -50,4 +75,4 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
