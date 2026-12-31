@@ -861,15 +861,19 @@ func TestRunCutOff(t *testing.T) {
 	} {
 		for end := strings.Index(src, "ple.com/x'") + len("ple.com/x'"); end <= len(src); end++ {
 			cut := src[:end]
-			if strings.Count(cut, "'")%2 != 0 {
-				continue // in a string
+			if strings.Count(cut, "'")%2 != 0 || strings.HasSuffix(strings.TrimSpace(cut), "+") {
+				continue // in a string, or in front of one that is missing
 			}
 			if r := Run(cut, Options{}); !hasIOC(r, "url", "http://example.com/x") {
 				t.Errorf("Run(%q)\n%s\n%+v", cut, layersOf(r), r.IOCs)
 			}
 		}
 	}
-	for _, src := range []string{`$x = 'a' +`, "foo $i++", "foo # c++ +"} {
+	for _, src := range []string{
+		`$x = 'a' +`, "foo $i++", "foo # c++ +",
+		// What is missing is part of the value.
+		`iwr ('http://eX.com/a' -replace 'X','xa'+`, `iex ("{1}{0}"-f 'xy',('z'+`, `iex ('hXXp'+'://a'+`,
+	} {
 		if r := Run(src, Options{}); len(r.Layers) != 0 {
 			t.Errorf("Run(%q): %s", src, layersOf(r))
 		}

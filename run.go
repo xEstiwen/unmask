@@ -1,6 +1,7 @@
 package unmask
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -155,6 +156,11 @@ func (r *run) search() ([]Layer, []string) {
 // launch replaces each command line that starts PowerShell by the scripts it
 // hands over, and keeps what else the line holds to be searched.
 func (r *run) launch(scripts []string) ([]Layer, []string) {
+	return r.open(scripts, true)
+}
+
+// open is launch. What starts no PowerShell is kept as a script if keep is set.
+func (r *run) open(scripts []string, keep bool) ([]Layer, []string) {
 	var next []string
 	var rest []remnant
 	kind := ""
@@ -167,7 +173,9 @@ func (r *run) launch(scripts []string) ([]Layer, []string) {
 		l, ok := launch.Open(text, b)
 		r.steps -= l.Steps
 		if !ok {
-			next = append(next, text)
+			if keep {
+				next = append(next, text)
+			}
 			continue
 		}
 		next = append(next, l.Scripts...)
@@ -194,19 +202,25 @@ func (r *run) launch(scripts []string) ([]Layer, []string) {
 	return []Layer{{Technique: "launcher (" + kind + ")", Output: out}}, next
 }
 
-// quotedRe is a command line that starts PowerShell and is the value of an
-// option, as in schtasks /tr "powershell -c …".
-var quotedRe = regexp.MustCompile(`(?i)\s[-/]\w+[\s:]+(?:"((?:[^"\s]*\\)?(?:powershell|pwsh)(?:\.exe)?\s[^"]+)"|'((?:[^'\s]*\\)?(?:powershell|pwsh)(?:\.exe)?\s(?:[^']|\x27\x27)+)')`)
+// quotedRe is a command line that may start PowerShell and is the value of an
+// option, as in schtasks /tr "powershell -c …". A name or a sentence that
+// begins with PowerShell has no option behind it.
+var quotedRe = func() *regexp.Regexp {
+	const starts = `(?:%s*\\)?(?:(?:powershell|pwsh)(?:\.exe)?\s+[-/]|cmd(?:\.exe)?\s+/)`
+	return regexp.MustCompile(`(?i)\s[-/]\w+[\s:]+(?:` +
+		`"(` + fmt.Sprintf(starts, `[^"\s]`) + `(?:\\"|[^"])+)"|` +
+		`'(` + fmt.Sprintf(starts, `[^'\s]`) + `(?:''|[^'])+)')`)
+}()
 
 // launchQuoted is launch for the command lines that stand in quotes in texts.
 func (r *run) launchQuoted(texts []string) ([]Layer, []string) {
 	var lines []string
 	for _, text := range texts {
 		for _, m := range quotedRe.FindAllStringSubmatch(text, -1) {
-			lines = append(lines, m[1]+strings.ReplaceAll(m[2], "''", "'"))
+			lines = append(lines, strings.ReplaceAll(m[1], `\"`, `"`)+strings.ReplaceAll(m[2], "''", "'"))
 		}
 	}
-	return r.launch(lines)
+	return r.open(lines, false)
 }
 
 // fold folds each script by itself: the layers are the scripts rewritten,
@@ -222,10 +236,6 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 	var rest []remnant
 	changed, whole := false, true
 	for i, text := range scripts {
-		// Where a line is cut off behind a +, all before it is still known.
-		if s := strings.TrimRight(text, " \t\r\n"); strings.HasSuffix(s, "+") && !strings.HasSuffix(s, "++") {
-			text = s[:len(s)-1]
-		}
 		f := ps.Folded{Out: text}
 		if b := r.budget; r.steps > 0 && r.read < maxRead && !r.partial[text] {
 			r.read += len(text)

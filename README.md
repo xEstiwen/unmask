@@ -138,6 +138,7 @@ When a limit is reached, the expression in question stays as it was written and 
 - **Quiet on purpose:** a script that only joins a few constants, such as `$exe = $name + '.exe'`, is not shown as decoded, because everyday scripts do that too.
 - **Large payloads:** a script split into very many pieces can use up its steps. Three nested layers of 140 KB decode; three of 200 KB do not.
 - **PowerShell versions:** where Windows PowerShell 5.1 and PowerShell 7 differ, 5.1 wins, because that is what the samples target. The comparison with PowerShell's parser was made with 7.7.1, and the behaviour of `cmd`, `wmic` and `rundll32` follows their documented rules. Neither was run on Windows.
+- **Lines that were cut off:** what is left is read as if it were the whole line, unless it ends in the middle of a string or an expression. A `-replace` that the log dropped cannot be taken into account.
 - **Definitions in strings:** variables are not followed in a script that contains a class or function definition inside a string, such as C# code for `Add-Type`.
 - **Indicators are a heuristic.** They come from every layer, so one that is only half decoded can add a wrong name beside the right one; trust the last layer most. Domains are recognised by a list of top-level domains, minus common .NET namespaces such as `System.Net`. A version number put together from parts can show up as an IP address, and a file such as `deploy.sh` as a domain.
 - **Binary payloads are not shown.** A layer is only accepted if it looks like text.
