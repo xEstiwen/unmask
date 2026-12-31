@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/xEstiwen/unmask"
 )
@@ -77,6 +79,47 @@ func TestReadsFileAndStdin(t *testing.T) {
 	}
 	if _, out, _ := exec(t, sample); !strings.Contains(out, "example[.]com") {
 		t.Errorf("stdin input failed:\n%s", out)
+	}
+}
+
+// TestReadsUTF16: > and Out-File of Windows PowerShell 5.1 write UTF-16.
+func TestReadsUTF16(t *testing.T) {
+	encode := func(order binary.AppendByteOrder, s string) string {
+		var b []byte
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = order.AppendUint16(b, u)
+		}
+		return string(b)
+	}
+	const script = "iwr http://example.com/a.ps1 # \u00fc\r\n"
+	for name, in := range map[string]string{
+		"UTF-8":              script,
+		"UTF-8 with a mark":  "\ufeff" + script,
+		"little endian":      encode(binary.LittleEndian, "\ufeff"+script),
+		"big endian":         encode(binary.BigEndian, "\ufeff"+script),
+		"no mark, little":    encode(binary.LittleEndian, script),
+		"no mark, big":       encode(binary.BigEndian, script),
+		"a byte is missing":  encode(binary.LittleEndian, "\ufeff"+script) + "\n",
+		"a letter, no mark":  encode(binary.LittleEndian, "\u4e2d"+script),
+		"nothing but a mark": "\xff\xfe",
+	} {
+		path := filepath.Join(t.TempDir(), "in.ps1")
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, fromFile, _ := exec(t, "", "-f", path)
+		_, fromStdin, _ := exec(t, in)
+		if !strings.Contains(fromFile, "hxxp://example[.]com/a[.]ps1") != (name == "nothing but a mark") || fromFile != fromStdin {
+			t.Errorf("%s: -f gives %q, stdin %q", name, fromFile, fromStdin)
+		}
+	}
+	for in, want := range map[string]string{
+		"\ufeffa": "a", "a\x00": "a", "\x00a": "a", "a\x00b": "a\x00b", "a\x00b\x00": "ab", "abcdefgh\x00c": "abcdefgh\x00c", "\xff\xfe\x00\xd8": "\ufffd",
+		"foo \x00": "foo \x00", "": "", "\x00\x00": "\x00\x00",
+	} {
+		if got := decodeText([]byte(in)); got != want {
+			t.Errorf("decodeText(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

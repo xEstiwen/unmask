@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -8,6 +10,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/xEstiwen/unmask"
 )
@@ -102,10 +105,47 @@ func readLimited(r io.Reader) (string, error) {
 	if len(b) > maxInput {
 		return "", fmt.Errorf("input is larger than %d MiB", maxInput>>20)
 	}
-	if len(b) == 0 {
+	text := decodeText(b)
+	if text == "" {
 		return "", errors.New("no input, use -c, -f or pipe text to stdin")
 	}
-	return string(b), nil
+	return text, nil
+}
+
+// decodeText is b as UTF-8 without a byte order mark. > and Out-File write
+// UTF-16 in Windows PowerShell 5.1. Without a mark it shows in the NULs beside
+// ASCII letters.
+func decodeText(b []byte) string {
+	if text, ok := bytes.CutPrefix(b, []byte("\ufeff")); ok {
+		return string(text)
+	}
+	var order binary.ByteOrder
+	if text, ok := bytes.CutPrefix(b, []byte{0xff, 0xfe}); ok {
+		b, order = text, binary.LittleEndian
+	} else if text, ok := bytes.CutPrefix(b, []byte{0xfe, 0xff}); ok {
+		b, order = text, binary.BigEndian
+	} else if len(b)%2 == 0 {
+		var zeros [2]int // at even and at odd places
+		for i, c := range b {
+			if c == 0 {
+				zeros[i%2]++
+			}
+		}
+		switch many, few := len(b)/5, len(b)/50; {
+		case zeros[1] > many && zeros[0] <= few:
+			order = binary.LittleEndian
+		case zeros[0] > many && zeros[1] <= few:
+			order = binary.BigEndian
+		}
+	}
+	if order == nil {
+		return string(b)
+	}
+	units := make([]uint16, len(b)/2) // a last single byte is no character
+	for i := range units {
+		units[i] = order.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(units))
 }
 
 func writeText(w io.Writer, res unmask.Result) {
