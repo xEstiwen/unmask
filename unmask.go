@@ -340,6 +340,10 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 	var rest []remnant
 	changed, whole := false, true
 	for i, text := range scripts {
+		// Where a line is cut off behind a +, all before it is still known.
+		if s := strings.TrimRight(text, " \t\r\n"); strings.HasSuffix(s, "+") && !strings.HasSuffix(s, "++") {
+			text = s[:len(s)-1]
+		}
 		f := ps.Folded{Out: text}
 		if b := r.budget; r.steps > 0 && r.read < maxRead && !r.partial[text] {
 			r.read += len(text)
