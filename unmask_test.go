@@ -733,7 +733,7 @@ func TestRunDecodedText(t *testing.T) {
 	}
 	// Nor from the bytes of what has been worked out.
 	r = Run(`foo (-join([Convert]::FromBase64String('`+base64.StdEncoding.EncodeToString(key3)+`')|%{[char]($_ -bxor 3)}))`, Options{})
-	if len(r.Layers) != 1 || !hasIOC(r, "url", "http://p.example.com/x|iex") {
+	if len(r.Layers) != 1 || !hasIOC(r, "url", "http://p.example.com/x") {
 		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
 	}
 	// A character that a number stands for makes no text of bytes.
