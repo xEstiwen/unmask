@@ -35,7 +35,7 @@ Nothing is executed or downloaded. Indicators are defanged by default, so they a
 2. **Folding.** The script is tokenized and parsed. Expressions whose value is fixed are replaced by that value: concatenation, `-f`, `-join`, `-split`, `-replace`, `-bxor`, indexing and reversal, `[char]`, string methods, byte arrays and text encodings, base64, gzip and deflate streams, and variables that are known at that point.
 3. **Code from strings.** When a constant string is run as code (`iex`, `& ('i'+'ex')`, `| iex`), it becomes the next layer, and the steps start again.
 
-Simpler decoders for encoded commands, base64, XOR byte arrays and character codes take over where folding finds nothing: inside `try`, `if` and functions, or in a log line that was cut off. They show a text only when the script leaves no doubt about how it is decoded.
+Simpler decoders for encoded commands, base64 and lists of character codes take over where folding finds nothing: inside `try`, `if` and functions, or in a log line that was cut off. They show a text only when the script leaves no doubt about how it is decoded. Base64 that ends early is decoded as far as it goes.
 
 What cannot be known stays as it was written. A command's output, an environment variable of the machine or a loop is never guessed, and neither is anything computed from it.
 
@@ -70,7 +70,7 @@ Ten scripts, shaped like real download cradles, were obfuscated five times each 
 
 All samples come from one generator, so read the table as coverage of these techniques.
 
-A second test, [patterns_test.go](patterns_test.go), holds 91 command lines written after the shapes that malware reports and public tools describe: a base64 string in a variable, gzip through a `StreamReader`, hex strings, XOR loops, an AMSI bypass in front. 86 decode. The other five are marked there with the reason, and the test fails when that list is no longer true.
+A second test, [patterns_test.go](patterns_test.go), holds 91 command lines written after the shapes that malware reports and public tools describe: a base64 string in a variable, gzip through a `StreamReader`, hex strings, XOR in a pipeline, an AMSI bypass in front. 86 decode. The other five are marked there with the reason, and the test fails when that list is no longer true.
 
 Neither says how `unmask` does on malware in the wild, which has not been measured.
 
@@ -99,6 +99,9 @@ unmask -format json -f suspicious.txt
 | `-format` | `text` | `text` or `json` |
 | `-max-depth` | `12` | most layers to peel |
 | `-raw` | off | print indicators as they are, not defanged |
+| `-version` | | print the version |
+
+Files may be UTF-8 or UTF-16, which is what `>` writes in Windows PowerShell. In text output, control characters are shown as escapes, so that a sample cannot write to your terminal. The exit code is 0 when the text was analysed, whether or not there was something to decode, 1 when reading or writing failed and 2 for wrong arguments.
 
 On Windows, prefer `-f` or stdin over `-c` for real samples: shells and endpoint protection tend to react to obfuscated PowerShell sitting in a command line.
 
@@ -124,6 +127,7 @@ The input is assumed to be hostile, so the work is bounded:
 | Size of one layer, and of any string on the way to it | 4 MB | `MaxOutput` |
 | Steps to fold one script | 200,000, and five times that for all scripts together | `MaxSteps` |
 | Text folded in one run | 2 MB | |
+| Tokens read of one script | 2 million | |
 
 When a limit is reached, the expression in question stays as it was written and the rest is still shown.
 
@@ -131,6 +135,7 @@ When a limit is reached, the expression in question stays as it was written and 
 
 - **Not decoded:** SecureString (`Encoding\5`), special characters (`Encoding\7`) and whitespace (`Encoding\8`) encoding, the CLIP and MSHTA launchers of Invoke-Obfuscation, and text that a loop builds, in PowerShell or in `cmd`.
 - **Code that may not run:** variables are not followed inside `if`, `try`, loops and functions, nor behind a statement whose effect is not known. Common first lines such as `$ErrorActionPreference = 'SilentlyContinue'` or `Set-ExecutionPolicy` are known. What still decodes there is constant expressions, a base64 string that a variable is given once, and lists of character codes.
+- **Quiet on purpose:** a script that only joins a few constants, such as `$exe = $name + '.exe'`, is not shown as decoded, because everyday scripts do that too.
 - **Large payloads:** a script split into very many pieces can use up its steps. Three nested layers of 140 KB decode; three of 200 KB do not.
 - **PowerShell versions:** where Windows PowerShell 5.1 and PowerShell 7 differ, 5.1 wins, because that is what the samples target. The comparison with PowerShell's parser was made with 7.7.1, and the behaviour of `cmd`, `wmic` and `rundll32` follows their documented rules. Neither was run on Windows.
 - **Definitions in strings:** variables are not followed in a script that contains a class or function definition inside a string, such as C# code for `Add-Type`.

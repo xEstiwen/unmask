@@ -15,16 +15,22 @@ Added
 - fuzz tests, in CI and weekly
 - the package can be imported: `github.com/xEstiwen/unmask`
 - `Options.MaxSteps` bounds the work on hostile input
+- base64 that is cut off is decoded as far as it goes, and the layer says so when that can be told
+- UTF-16 input, with or without a byte order mark
 
 Changed
 
 - the module path is `github.com/xEstiwen/unmask`
 - a list of numbers is only read as text when the script turns it into characters and the XOR key is known
+- text output shows control characters as escapes instead of sending them to the terminal
+- a URL ends where code goes on: `http://example.com/x.ps1|iex` is listed without `|iex`
+- `unmask sample.txt` is an error that points to `-f`; it used to wait for standard input
 - the pieces of a split string, and URLs whose host cannot be one, are no longer listed as indicators
 - finding indicators takes linear time; 1 MB of URLs used to take half a minute
 
 Removed
 
+- the decoders that joined strings and replaced `[char]` by regular expression; they also rewrote comments and expressions that mean something else
 - macOS from the CI matrix, because hosted macOS jobs were cancelled before a runner picked them up; the release still has darwin binaries
 
 ## 0.1.0 - 2026-11-27
