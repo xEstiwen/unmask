@@ -9,7 +9,7 @@ import (
 	"github.com/xEstiwen/unmask/internal/ps"
 )
 
-// The kinds of launcher Unwrap tells apart.
+// The kinds of launcher Open tells apart.
 const (
 	kindPS     = "ps"     // powershell -Command …
 	kindCmd    = "cmd"    // cmd /c powershell …
@@ -52,13 +52,6 @@ type Result struct {
 	Rest []string
 	// Steps is what folding took from the budget, also when s is no launcher.
 	Steps int
-}
-
-// Unwrap is Open for a caller that wants one text: the scripts, a line
-// each. inner is never longer than s.
-func Unwrap(s string) (inner, kind string, ok bool) {
-	r, ok := Open(s, ps.DefaultBudget())
-	return strings.Join(r.Scripts, "\n"), r.Kind, ok
 }
 
 // Open reads s as a command line that starts PowerShell. ok is false when it

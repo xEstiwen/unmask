@@ -2,7 +2,7 @@ package ps
 
 import "strings"
 
-// Folding. Fold replaces every largest part of a script whose value is one
+// Folding. FoldScript replaces every largest part of a script whose value is one
 // known string (or type) by that value, written out, and leaves the rest of
 // the source as it is, byte for byte.
 //
@@ -18,13 +18,6 @@ import "strings"
 // value that is not a string or a type, such as a number or a character,
 // which a string literal could not stand for; a variable on its own; an
 // assignment's target, a [ref] operand, a hashtable's keys.
-
-// Fold rewrites every maximal constant sub-expression of src in place and
-// returns the constant strings that reach an invocation sink.
-func Fold(src string, b Budget) (out string, sinks []string) {
-	f := FoldScript(src, b)
-	return f.Out, f.Sinks
-}
 
 // Folded is a folded script.
 type Folded struct {
@@ -57,7 +50,8 @@ type Decoded struct {
 	Bytes bool // of bytes, rather than of numbers and text
 }
 
-// FoldScript is Fold, reporting also whether the sinks are all there is.
+// FoldScript rewrites every maximal constant sub-expression of src in place
+// and finds the constant strings that reach an invocation sink.
 func FoldScript(src string, b Budget) Folded { return FoldGiven(src, nil, b) }
 
 // FoldGiven is FoldScript for a script started with given: environment
