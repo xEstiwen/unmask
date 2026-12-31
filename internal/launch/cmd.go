@@ -52,17 +52,35 @@ func (sh *shell) child() *shell {
 	return &shell{parent: sh, in: sh.in, piped: sh.piped, loops: sh.loops, depth: sh.depth + 1}
 }
 
-func (sh *shell) lookup(name string) *variable {
+// find looks for a variable. known reports that the line says something about
+// it: v is nil when it is not certain what.
+func (sh *shell) find(name string) (v *variable, known bool) {
 	name = strings.ToLower(name)
 	for ; sh != nil; sh = sh.parent {
 		if v, ok := sh.vars[name]; ok {
-			return v
+			return v, true
 		}
 		if sh.lost {
 			break
 		}
 	}
-	return nil
+	return nil, false
+}
+
+func (sh *shell) lookup(name string) *variable {
+	v, _ := sh.find(name)
+	return v
+}
+
+// take sets what the commands of from, a shell for one line of sh, have set.
+func (sh *shell) take(from *shell) {
+	if from.lost || sh.vars == nil {
+		sh.vars, sh.lost = from.vars, sh.lost || from.lost
+		return
+	}
+	for name, v := range from.vars {
+		sh.vars[name] = v
+	}
 }
 
 func (l *line) set(sh *shell, name string, v *variable) {
@@ -94,6 +112,9 @@ func (l *line) lose(sh *shell) {
 	}
 	sh.vars, sh.lost = map[string]*variable{}, true
 }
+
+// maxName is how long a reference to a variable may be.
+const maxName = 1024
 
 var unresolvedRe = regexp.MustCompile(`%[A-Za-z_][\w()#$.-]*(?::[^%]*)?%|%~[A-Za-z]*\d`)
 
@@ -196,8 +217,11 @@ func (l *line) cmd(s string, sh *shell) {
 			if s == "" && sh.in != nil && l.spend(len(sh.in.text)) {
 				sub.in, sub.piped = nil, false
 				for text := range strings.Lines(sh.in.text) {
-					p := parser{l: l, s: strings.TrimSuffix(text, "\n"), sh: sub}
+					one := sub.child()
+					one.delayed, one.depth = sub.delayed, sub.depth
+					p := parser{l: l, s: strings.TrimSuffix(text, "\n"), sh: one}
 					p.list(false)
+					sub.take(one)
 				}
 				l.shown(sh.in, sh.in.text)
 			}
@@ -254,6 +278,9 @@ type parser struct {
 	// harmless reports that the last item was one of the commands that
 	// isHarmless knows.
 	harmless bool
+	// again reports that cmd reads the command once more: %x% is filled in
+	// with what the line itself has set, as behind call.
+	again bool
 }
 
 // list reads commands up to the end of the line, or of the group when
@@ -347,7 +374,14 @@ func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
 	case p.keyword("for"):
 		return nil, false, p.loop(nested)
 	}
+	start, expand := p.i, p.l.expand
 	text, files := p.scan(nested, "")
+	if _, ok := builtin(text, "echo"); ok && strings.Contains(text, "%") && (pipe || p.i < len(p.s) && p.s[p.i] == '|' && !strings.HasPrefix(p.s[p.i:], "||")) {
+		// In a pipe another cmd runs it.
+		p.i, p.l.expand, p.again = start, expand, true
+		text, files = p.scan(nested, "")
+		p.again = false
+	}
 	if _, ok := builtin(text, "rem"); ok { // the rest of the line belongs to it
 		text += files + p.s[p.i:]
 		p.i, files = len(p.s), ""
@@ -528,11 +562,15 @@ func (p *parser) operator(nested bool) string {
 func (p *parser) scan(nested bool, stop string) (text, files string) {
 	var b, to []byte
 	quoted := false
+	called := p.again
 	for p.i < len(p.s) {
 		c := p.s[p.i]
 		switch {
 		case c == '%' || c == '!' && p.sh.delayed:
-			if v, end, ok := p.variable(c); ok {
+			if !called && c == '%' && len(b) < maxName {
+				_, called, _ = prefixes(string(b))
+			}
+			if v, end, ok := p.variable(c, called); ok {
 				b = append(b, v...)
 				quoted = quoted != (strings.Count(v, `"`)%2 == 1)
 				p.i = end
@@ -571,14 +609,24 @@ func (p *parser) scan(nested bool, stop string) (text, files string) {
 
 // variable is the text for the %x% or !x! at p.i, if the line has set x. It
 // may ask for a part of the value, %x:~1,2%, or for a replacement, %x:a=b%.
-func (p *parser) variable(mark byte) (v string, end int, ok bool) {
+// For %x% only counts what was set before cmd read the line or, when the
+// command is called, so read twice, before the command.
+func (p *parser) variable(mark byte, called bool) (v string, end int, ok bool) {
 	n := strings.IndexByte(p.s[p.i+1:], mark)
-	if n <= 0 || n > 1024 {
+	if n <= 0 || n > maxName {
 		return "", 0, false
+	}
+	find := func(name string) *variable {
+		if mark == '%' {
+			if v, known := p.sh.parent.find(name); known || !called {
+				return v
+			}
+		}
+		return p.sh.lookup(name)
 	}
 	name := p.s[p.i+1 : p.i+1+n]
 	end = p.i + n + 2
-	if set := p.sh.lookup(name); set != nil {
+	if set := find(name); set != nil {
 		if !p.l.spend(len(set.value)) {
 			return "", 0, false
 		}
@@ -588,7 +636,7 @@ func (p *parser) variable(mark byte) (v string, end int, ok bool) {
 		return set.value, end, true
 	}
 	name, how, _ := strings.Cut(name, ":")
-	set := p.sh.lookup(name)
+	set := find(name)
 	if set == nil || set.vague || how == "" {
 		return "", 0, false
 	}

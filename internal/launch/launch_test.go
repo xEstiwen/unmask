@@ -246,7 +246,7 @@ func TestUnwrapNotALauncher(t *testing.T) {
 
 var hostile = []string{
 	`"`, `^`, `\`, `&`, `|`, `(`, `)`, `%`, `!`, `%x%`, `!x!`, `>`, `x 1>a `, `\"`, `""`, `" `, `a `, `@`, `-c `, `call `, `start `, `/c `, `,`,
-	`cmd /c `, `echo a|`, `echo a&`, `set x=a&`, `set x=%x%%x%&`, `(echo a&`, `powershell iex $env:x&`, `powershell -c a&`, `$env:x;`,
+	`cmd /c `, `echo a|`, `echo a&`, `set x=a&`, `set x=%x%%x%&`, `call set x=%x%%x%&`, `(echo a&`, `powershell iex $env:x&`, `powershell -c a&`, `$env:x;`,
 	`'a'+`, `-nop `, `/node:a `, `iex $input;`, "\n", `echo a >a `, "set x=a&powershell iex $env:x&",
 	`if a==b `, `if a==b (`, `if 1 equ 2 echo a&`, `if a==b (set x=a) else `, `for %i in (a) do `, `for %i in (a) do set x=b&`, `for a `,
 	`(for %i in (a) do set y=a)&`, `%x:a=b%`, `!x:~1,2!`, `%x:~`, `set x=%x:a=aa%&`, `set x=%x:~1%b&`, `call set y=%x:*a=b%&`, `endlocal&`,
