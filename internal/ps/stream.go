@@ -56,7 +56,7 @@ func (e *Env) open(t string, args []Value) Value {
 	switch len(args) {
 	case 1:
 	case 2: // leaveOpen
-		if args[1].Kind != VBool {
+		if args[1].Kind != VBool { //nolint:gosec // there are two
 			return unknown
 		}
 	default:
