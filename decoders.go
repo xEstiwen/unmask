@@ -145,16 +145,14 @@ func base64Literal(text string) (string, string, bool) {
 // firstText decodes the first of the base64 literals of a script that is text,
 // or compressed text, and that suits.
 func firstText(script string, literals []string, suits func(string) bool) (string, string, bool) {
-	left := 0 // what may still be inflated, in bytes
-	if compresses(script) {
-		left = inflateLimit
-	}
+	compressed := compresses(script)
+	left := inflateLimit // what may still be inflated, in bytes
 	for _, literal := range literals {
 		raw, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(literal), ""))
 		if err != nil || len(raw) == 0 {
 			continue
 		}
-		if left > 0 {
+		if left > 0 && (compressed || bytes.HasPrefix(raw, gzipMark)) {
 			inflated, kind, ok := inflate(raw, false)
 			if s := unmarked(string(inflated)); ok && suits(s) {
 				return s, kind, true
@@ -191,7 +189,10 @@ func cutText(script, literal string) (string, string, bool) {
 			return s, "utf-16le, cut off", true
 		}
 	}
-	if s := unmarked(wholeRunes(raw)); utf8.ValidString(s) && isText(s) && utf8.RuneCountInString(s) >= minCut {
+	// Letters that are xored are control characters in part, and the key may be
+	// cut off.
+	control := func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }
+	if s := unmarked(wholeRunes(raw)); utf8.ValidString(s) && isText(s) && !strings.ContainsFunc(s, control) && utf8.RuneCountInString(s) >= minCut {
 		return s, "utf-8, cut off", true
 	}
 	if compresses(script) || bytes.HasPrefix(raw, gzipMark) {

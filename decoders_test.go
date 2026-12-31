@@ -607,6 +607,11 @@ func TestBase64CutOff(t *testing.T) {
 			}
 		}
 	}
+	// The code that inflates it is missing here, but gzip begins like nothing else.
+	src := "$s=New-Object IO.MemoryStream(,[Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString(zipped.Bytes()) + "'));IEX (New-Obj"
+	if r := Run(src, Options{}); len(r.Layers) == 0 || r.Layers[0] != (Layer{"base64 (gzip)", script}) {
+		t.Errorf("cut behind the literal: layers %s", layersOf(r))
+	}
 }
 
 // TestBase64Broken: base64 with an end that is no cut stays as it is.
@@ -615,6 +620,8 @@ func TestBase64Broken(t *testing.T) {
 	for _, src := range []string{
 		"[Convert]::FromBase64String('" + wide[:33] + "')",
 		"[Convert]::FromBase64String('TVqQ", "[Convert]::FromBase64String('TVo", "[Convert]::FromBase64String('/OiCAAAAYInlMcBk",
+		// Bytes that are xored, with a key that is cut off.
+		"$b=[Convert]::FromBase64String('amZ7AwttRlQObEFJRkBXA21GVw10RkFgT0pGTVcKDWdMVE1PTEJHcFdRSk",
 		"[Convert]::FromBase64String('", "powershell -enc ", "grep -e password", "foo -enc deadbeefcafe1", "robocopy C:\\a D:\\b /e abcdefghijk",
 	} {
 		if r := Run(src, Options{}); len(r.Layers) != 0 {
