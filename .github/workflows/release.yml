@@ -17,7 +17,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      # CI runs them with the race detector, which takes ten minutes.
+      - run: go test -count=1 ./...
 
   release:
     needs: verify
