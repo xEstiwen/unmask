@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -181,6 +183,46 @@ func TestOversizedInputRejected(t *testing.T) {
 	code, _, errOut := exec(t, strings.Repeat("a", maxInput+1))
 	if code == 0 || !strings.Contains(errOut, "larger than") {
 		t.Errorf("code=%d err=%q", code, errOut)
+	}
+}
+
+func TestArguments(t *testing.T) {
+	code, out, errOut := exec(t, "iex 'ls'", "sample.txt")
+	if code != 2 || out != "" || !strings.Contains(errOut, "-f sample.txt") {
+		t.Errorf("a file without -f: exit %d, %q, %q", code, out, errOut)
+	}
+	if code, _, errOut := exec(t, "", "-c", "ls", "more"); code != 2 || !strings.Contains(errOut, "more") {
+		t.Errorf("an argument too many: exit %d, %q", code, errOut)
+	}
+	if code, _, errOut := exec(t, "", "-h"); code != 0 || !strings.Contains(errOut, "-max-depth") {
+		t.Errorf("-h: exit %d, %q", code, errOut)
+	}
+}
+
+type fullDisk struct{}
+
+func (fullDisk) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestWriteFails(t *testing.T) {
+	for _, args := range [][]string{{"-c", sample}, {"-c", "ls"}, {"-format", "json", "-c", sample}, {"-version"}} {
+		var errb bytes.Buffer
+		if code := run(args, strings.NewReader(""), fullDisk{}, &errb); code != 1 || !strings.Contains(errb.String(), "disk full") {
+			t.Errorf("%q: exit %d, %q", args, code, errb.String())
+		}
+	}
+}
+
+func TestVersionOf(t *testing.T) {
+	for _, tt := range []struct{ set, module, want string }{
+		{"v1.2.3", "v1.2.4", "v1.2.3"}, {"dev", "v1.2.4", "v1.2.4"}, {"dev", "(devel)", "dev"}, {"dev", "", "dev"},
+	} {
+		info := &debug.BuildInfo{Main: debug.Module{Version: tt.module}}
+		if got := versionOf(tt.set, info); got != tt.want {
+			t.Errorf("versionOf(%q, %q) = %q, want %q", tt.set, tt.module, got, tt.want)
+		}
+	}
+	if got := versionOf("dev", nil); got != "dev" {
+		t.Errorf("without build info: %q", got)
 	}
 }
 

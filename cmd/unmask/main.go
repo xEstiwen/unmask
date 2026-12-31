@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -37,12 +39,26 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	depth := fs.Int("max-depth", 12, "maximum number of layers to peel")
 	raw := fs.Bool("raw", false, "print indicators as they are instead of defanged")
 	showVersion := fs.Bool("version", false, "print version and exit")
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return 0
+	} else if err != nil {
 		return 2
 	}
-	if *showVersion {
-		_, _ = fmt.Fprintln(stdout, version)
+	if fs.NArg() > 0 {
+		_, _ = fmt.Fprintf(stderr, "unmask: unexpected argument %q, use -f %s to read a file\n", fs.Arg(0), fs.Arg(0))
+		return 2
+	}
+	failed := func(err error) int {
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "unmask:", err)
+			return 1
+		}
 		return 0
+	}
+	if *showVersion {
+		info, _ := debug.ReadBuildInfo()
+		_, err := fmt.Fprintln(stdout, versionOf(version, info))
+		return failed(err)
 	}
 	if *format != "text" && *format != "json" {
 		_, _ = fmt.Fprintf(stderr, "unmask: unknown format %q\n", *format)
@@ -51,8 +67,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	input, err := readInput(*cmd, *file, stdin)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "unmask:", err)
-		return 1
+		return failed(err)
 	}
 
 	res := unmask.Run(input, unmask.Options{MaxDepth: *depth})
@@ -71,14 +86,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(res); err != nil {
-			_, _ = fmt.Fprintln(stderr, "unmask:", err)
-			return 1
-		}
-		return 0
+		return failed(enc.Encode(res))
 	}
-	writeText(stdout, res)
-	return 0
+	w := bufio.NewWriter(stdout) // it keeps the first error
+	writeText(w, res)
+	return failed(w.Flush())
+}
+
+// versionOf is the version that the release build has set, or the one of the
+// module after "go install".
+func versionOf(set string, info *debug.BuildInfo) string {
+	if set == "dev" && info != nil && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return set
 }
 
 func readInput(cmd, file string, stdin io.Reader) (string, error) {
