@@ -31,10 +31,15 @@ type variable struct {
 	wide  []uint16 // value as cmd counts it, once needed and if not ascii
 }
 
-// input is text that the commands line.rest[from:to] print.
+// output is what a command prints.
+type output struct {
+	text  string
+	vague bool // cmd would have filled in more of it
+}
+
+// input is what the commands line.rest[from:to] print.
 type input struct {
-	text     string
-	vague    bool // cmd would have filled in more of it
+	output
 	from, to int
 }
 
@@ -113,16 +118,40 @@ func (l *line) lose(sh *shell) {
 	sh.vars, sh.lost = map[string]*variable{}, true
 }
 
+// refs is where the first and the last reference in a text are that scan has
+// left as they stand: cmd would have put something else there, the value of a
+// variable that the line does not set.
+type refs struct{ first, last int }
+
+var noRefs = refs{-1, -1}
+
+func (r *refs) add(at int) {
+	if r.first < 0 {
+		r.first = at
+	}
+	r.last = at
+}
+
+// before and after report a reference that starts on that side of at.
+func (r refs) before(at int) bool { return 0 <= r.first && r.first < at }
+func (r refs) after(at int) bool  { return r.last >= at }
+
+var argumentRe = regexp.MustCompile(`^%~[A-Za-z]*\d`)
+
+// isRef reports that s begins with what cmd may read as a reference. A % may
+// be PowerShell's as well, as in 1..3|%{$_}|%{$_}: no such name is taken for
+// one of a variable.
+func (sh *shell) isRef(s string) bool {
+	if s[0] == '!' || sh.loops > 0 || argumentRe.MatchString(s[:min(len(s), 32)]) {
+		return true
+	}
+	name, _, ok := strings.Cut(s[1:min(len(s), maxName)], "%")
+	name, _, _ = strings.Cut(name, ":")
+	return ok && name != "" && !strings.ContainsAny(name, " \t{}|<>&\"';,")
+}
+
 // maxName is how long a reference to a variable may be.
 const maxName = 1024
-
-var unresolvedRe = regexp.MustCompile(`%[A-Za-z_][\w()#$.-]*(?::[^%]*)?%|%~[A-Za-z]*\d`)
-
-// unresolved reports that cmd would have put something else in s: the value
-// of a variable that the line does not set.
-func (sh *shell) unresolved(s string) bool {
-	return sh.delayed && strings.Contains(s, "!") || strings.Contains(s, "%") && (sh.loops > 0 || unresolvedRe.MatchString(s))
-}
 
 // isBatch reports that s, which may have nothing of cmd in front, is a line
 // for cmd: from a batch file, or typed at its prompt.
@@ -278,6 +307,7 @@ type parser struct {
 	// harmless reports that the last item was one of the commands that
 	// isHarmless knows.
 	harmless bool
+	left     refs // in the text that scan returned last
 	// again reports that cmd reads the command once more: %x% is filled in
 	// with what the line itself has set, as behind call.
 	again bool
@@ -285,9 +315,9 @@ type parser struct {
 
 // list reads commands up to the end of the line, or of the group when
 // nested, and runs each. It returns what they print, nil when not known.
-func (p *parser) list(nested bool) *string {
+func (p *parser) list(nested bool) *output {
 	var out strings.Builder
-	known := true
+	known, vague := true, false
 	in, piped := p.sh.in, p.sh.piped // what the list itself reads
 	loops := p.sh.loops
 	branch := -1  // the length of sh.log at the first if or for
@@ -314,7 +344,7 @@ func (p *parser) list(nested bool) *string {
 		if pipe {
 			p.sh.in, p.sh.piped = nil, true
 			if printed != nil {
-				p.sh.in = &input{*printed, p.sh.unresolved(*printed), from, len(p.l.rest)}
+				p.sh.in = &input{*printed, from, len(p.l.rest)}
 			}
 			continue
 		}
@@ -331,7 +361,8 @@ func (p *parser) list(nested bool) *string {
 		if printed == nil {
 			known = false
 		} else if known {
-			out.WriteString(*printed)
+			out.WriteString(printed.text)
+			vague = vague || printed.vague
 		}
 		if op == "" || op == ")" {
 			break
@@ -345,14 +376,13 @@ func (p *parser) list(nested bool) *string {
 	if !known {
 		return nil
 	}
-	s := out.String()
-	return &s
+	return &output{out.String(), vague}
 }
 
 // item reads a group, an if or one simple command, and runs it. Of a for it
 // reads the head only and reports loop: what the loop runs is the rest of
 // the list.
-func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
+func (p *parser) item(nested, pipe bool) (printed *output, group, loop bool) {
 	p.branched, p.harmless = false, false
 	switch {
 	case p.i < len(p.s) && p.s[p.i] == '(':
@@ -376,7 +406,7 @@ func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
 	}
 	start, expand := p.i, p.l.expand
 	text, files := p.scan(nested, "")
-	if _, ok := builtin(text, "echo"); ok && strings.Contains(text, "%") && (pipe || p.i < len(p.s) && p.s[p.i] == '|' && !strings.HasPrefix(p.s[p.i:], "||")) {
+	if _, ok := builtin(text, "echo"); ok && p.left.first >= 0 && (pipe || p.i < len(p.s) && p.s[p.i] == '|' && !strings.HasPrefix(p.s[p.i:], "||")) {
 		// In a pipe another cmd runs it.
 		p.i, p.l.expand, p.again = start, expand, true
 		text, files = p.scan(nested, "")
@@ -390,7 +420,7 @@ func (p *parser) item(nested, pipe bool) (printed *string, group, loop bool) {
 	pipe = pipe || strings.HasPrefix(after, "|") && !strings.HasPrefix(after, "||")
 	name, _, started := prefixes(text)
 	p.harmless = !started && isHarmless(name)
-	return p.l.command(text, files, p.sh, pipe), false, false
+	return p.l.command(text, files, p.left, p.sh, pipe), false, false
 }
 
 // files reads the redirections behind a group.
@@ -558,11 +588,12 @@ func (p *parser) operator(nested bool) string {
 
 // scan reads one command, or up to one of the characters in stop: carets are
 // taken out and variables filled in as cmd does it, and redirections put into
-// files.
+// files. p.left is what it could not fill in.
 func (p *parser) scan(nested bool, stop string) (text, files string) {
 	var b, to []byte
 	quoted := false
 	called := p.again
+	p.left = noRefs
 	for p.i < len(p.s) {
 		c := p.s[p.i]
 		switch {
@@ -570,7 +601,11 @@ func (p *parser) scan(nested bool, stop string) (text, files string) {
 			if !called && c == '%' && len(b) < maxName {
 				_, called, _ = prefixes(string(b))
 			}
-			if v, end, ok := p.variable(c, called); ok {
+			v, vague, end, ok := p.variable(c, called)
+			if vague || !ok && p.sh.isRef(p.s[p.i:]) {
+				p.left.add(len(b))
+			}
+			if ok {
 				b = append(b, v...)
 				quoted = quoted != (strings.Count(v, `"`)%2 == 1)
 				p.i = end
@@ -581,7 +616,7 @@ func (p *parser) scan(nested bool, stop string) (text, files string) {
 		case quoted:
 		case c == '^':
 			p.i++
-			if p.i < len(p.s) {
+			if p.i < len(p.s) && p.s[p.i] != '%' { // which is read before any caret
 				b = append(b, p.s[p.i])
 				p.i++
 			}
@@ -609,12 +644,13 @@ func (p *parser) scan(nested bool, stop string) (text, files string) {
 
 // variable is the text for the %x% or !x! at p.i, if the line has set x. It
 // may ask for a part of the value, %x:~1,2%, or for a replacement, %x:a=b%.
-// For %x% only counts what was set before cmd read the line or, when the
-// command is called, so read twice, before the command.
-func (p *parser) variable(mark byte, called bool) (v string, end int, ok bool) {
+// vague reports that cmd would have filled in more of the text. For %x% only
+// counts what was set before cmd read the line or, when the command is called,
+// so read twice, before the command.
+func (p *parser) variable(mark byte, called bool) (v string, vague bool, end int, ok bool) {
 	n := strings.IndexByte(p.s[p.i+1:], mark)
 	if n <= 0 || n > maxName {
-		return "", 0, false
+		return "", false, 0, false
 	}
 	find := func(name string) *variable {
 		if mark == '%' {
@@ -624,32 +660,34 @@ func (p *parser) variable(mark byte, called bool) (v string, end int, ok bool) {
 		}
 		return p.sh.lookup(name)
 	}
+	// The value of %x% is there before !y! is looked for.
+	delayed := func(v string) bool { return mark == '%' && p.sh.delayed && strings.Contains(v, "!") }
 	name := p.s[p.i+1 : p.i+1+n]
 	end = p.i + n + 2
 	if set := find(name); set != nil {
 		if !p.l.spend(len(set.value)) {
-			return "", 0, false
+			return "", false, 0, false
 		}
 		if !p.l.dry {
 			p.l.rest[set.part].shown = true
 		}
-		return set.value, end, true
+		return set.value, set.vague || delayed(set.value), end, true
 	}
 	name, how, _ := strings.Cut(name, ":")
 	set := find(name)
 	if set == nil || set.vague || how == "" {
-		return "", 0, false
+		return "", false, 0, false
 	}
 	if of, ok := strings.CutPrefix(how, "~"); ok {
 		v, ok = p.l.slice(set, of)
-		return v, end, ok
+		return v, delayed(v), end, ok
 	}
 	old, by, ok := strings.Cut(how, "=")
 	if !ok || old == "" {
-		return "", 0, false
+		return "", false, 0, false
 	}
 	v, ok = p.l.replace(set.value, old, by)
-	return v, end, ok
+	return v, delayed(v), end, ok
 }
 
 // spend takes n bytes of a value from what the line may have. When there are
@@ -820,11 +858,13 @@ func isHarmless(s string) bool {
 	return false
 }
 
-// command runs one command of a cmd line, whose redirections are files, and
-// returns what it prints, nil when that is not known. In a pipe, set changes
+// command runs one command of a cmd line, whose redirections are files and
+// which has the references left that cmd would have filled in. It returns what
+// the command prints, nil when that is not known. In a pipe, set changes
 // another process.
-func (l *line) command(s, files string, sh *shell, piped bool) *string {
-	none := ""
+func (l *line) command(s, files string, left refs, sh *shell, piped bool) *output {
+	none := output{}
+	whole := len(s) // what is read of s is always its end
 	text := strings.TrimSpace(s) + files
 	s, called, started := prefixes(s)
 	if s == "" {
@@ -847,13 +887,12 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 		case "on", "off":
 			return &none
 		}
-		rest = strings.TrimRight(rest[1:], " \t") + "\n"
-		return &rest
+		return &output{strings.TrimRight(rest[1:], " \t") + "\n", left.first >= 0}
 	}
 	if rest, ok := builtin(s, "set"); ok {
 		l.leave(text, "")
 		if !piped {
-			l.setVar(rest, sh)
+			l.setVar(rest, left, whole, sh)
 		}
 		return &none
 	}
@@ -866,7 +905,8 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 			l.set(sh, name, nil)
 		}
 	}
-	if !piped && maySet(s, called, sh) {
+	first, _ := firstWord(s)
+	if !piped && maySet(s, called, left.before(whole-len(s)+len(first))) {
 		l.lose(sh)
 	}
 	found, rest := len(l.found), len(l.rest)
@@ -881,8 +921,9 @@ func (l *line) command(s, files string, sh *shell, piped bool) *string {
 
 // maySet reports a command that can set any variable: a batch file, a call
 // of a label or of what may be a batch file, a word that is not known, and
-// what cmd has read as something else.
-func maySet(s string, called bool, sh *shell) bool {
+// what cmd has read as something else. unknown reports that something is left
+// to fill in in its first word.
+func maySet(s string, called, unknown bool) bool {
 	if name, _ := cutProgram(s); name != "" || isHarmless(s) {
 		return false
 	}
@@ -896,17 +937,18 @@ func maySet(s string, called bool, sh *shell) bool {
 	base := word[strings.LastIndexAny(word, `\/`)+1:]
 	switch dot := strings.LastIndexByte(base, '.'); {
 	case dot < 0:
-		return called || sh.unresolved(word)
+		return called || unknown
 	case base[dot:] == ".exe" || base[dot:] == ".com":
 		return false
 	default:
-		return base[dot:] == ".bat" || base[dot:] == ".cmd" || sh.unresolved(word)
+		return base[dot:] == ".bat" || base[dot:] == ".cmd" || unknown
 	}
 }
 
 // setVar is cmd's set: set x=text, or set "x=text". Its command is the last
-// part of the rest.
-func (l *line) setVar(s string, sh *shell) {
+// part of the rest. s is the end of a text of whole bytes, which has the
+// references left that cmd would have filled in.
+func (l *line) setVar(s string, left refs, whole int, sh *shell) {
 	s = trimBlanks(s)
 	how := ""
 	if strings.HasPrefix(s, "/") { // set /a x=1+1, set /p x=text
@@ -914,7 +956,7 @@ func (l *line) setVar(s string, sh *shell) {
 		s = trimBlanks(s[len(how):])
 	}
 	if how == "/a" {
-		if sh.unresolved(s) {
+		if left.first >= 0 {
 			l.lose(sh)
 			return
 		}
@@ -923,23 +965,24 @@ func (l *line) setVar(s string, sh *shell) {
 		}
 		return
 	}
-	if strings.HasPrefix(s, `"`) {
-		s = s[1:]
-		if i := strings.LastIndexByte(s, '"'); i >= 0 {
-			s = s[:i]
-		}
+	quoted := strings.HasPrefix(s, `"`)
+	s = strings.TrimPrefix(s, `"`)
+	at := whole - len(s)
+	if i := strings.LastIndexByte(s, '"'); quoted && i >= 0 {
+		s = s[:i]
 	}
 	name, v, ok := strings.Cut(s, "=")
+	at += len(name)
 	switch {
 	case !ok || name == "":
-	case sh.unresolved(name):
+	case left.before(at):
 		l.lose(sh)
 	case how != "" || v == "" || l.dry:
 		l.set(sh, name, nil)
 	default:
 		last := len(l.rest) - 1
 		l.rest[last].value = strings.TrimSpace(v)
-		l.set(sh, name, &variable{value: v, vague: sh.unresolved(v), part: last, ascii: isASCII(v)})
+		l.set(sh, name, &variable{value: v, vague: left.after(at), part: last, ascii: isASCII(v)})
 	}
 }
 

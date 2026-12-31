@@ -305,6 +305,29 @@ func TestOpenWhenExpanded(t *testing.T) {
 	})
 }
 
+// What is left to fill in counts, whatever the name looks like.
+func TestOpenLeftUnread(t *testing.T) {
+	for _, set := range []string{
+		`set y=a%1x%b`, `set y=a%_%b`, `set y=a%ä%b`, `set y=a%x:~1%b`, `set y=a%x-y:b=c%b`, `set y=a^%x^%b`, `set y=a%~nx1b`, `set y=a%x+y%`,
+		`set y=a%[x]%b`,
+	} {
+		in := `cmd /c "` + set + `&& powershell iex $env:y"`
+		if r, _ := Open(in, ps.DefaultBudget()); r.Kind != "cmd" || !slices.Equal(r.Scripts, list{`iex $env:y`}) {
+			t.Errorf("Open(%q) = %q %q", in, r.Kind, r.Scripts)
+		}
+	}
+	checkOpen(t, []openCase{
+		{`cmd /c "echo a%1x%b| powershell iex $input"`, "cmd", list{`iex $input`}, list{`echo a%1x%b`}},
+		{`cmd /c "set y=a& set %1x%=b & powershell iex $env:y"`, "cmd", list{`iex $env:y`}, list{`set y=a`, `set %1x%=b`}},
+		{`cmd /c "set y=a& %1x% y=b & powershell iex $env:y"`, "cmd", list{`iex $env:y`}, list{`set y=a`, `%1x% y=b`}},
+		// Beside the name of a program it does not matter.
+		{`cmd /c "set y=a& foo %1x% & powershell iex $env:y"`, "var", list{`a`}, list{`foo %1x%`}},
+		{`cmd /c "set y=1..3^|%{$_*2}^|%{$_}&& powershell iex $env:y"`, "var", list{`1..3|%{$_*2}|%{$_}`}, nil},
+		{`cmd /c "set y=gps^|% Name^|% Length&& powershell iex $env:y"`, "var", list{`gps|% Name|% Length`}, nil},
+		{`cmd /v /c "set x='a!b'&& set y=%x%&& cmd /c powershell iex $env:y"`, "cmd", list{`iex $env:y`}, list{`set x='a!b'`, `set y=%x%`}},
+	})
+}
+
 // A chain of replacements reads the whole value each time.
 func TestOpenManyReplacements(t *testing.T) {
 	var in strings.Builder
