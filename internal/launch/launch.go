@@ -69,7 +69,7 @@ func Open(s string, b ps.Budget) (r Result, ok bool) {
 	if manyLines(s) {
 		return Result{}, false
 	}
-	l := &line{room: len(s), expand: 4 * len(s), work: 4*len(s) + 1<<16, fold: maxFold, budget: b}
+	l := &line{room: len(s), expand: 4*len(s) + 1<<16, work: 4*len(s) + 1<<16, fold: maxFold, budget: b}
 	if isBatch(s) {
 		p := parser{l: l, s: s, sh: &shell{}}
 		p.list(false)

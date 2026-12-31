@@ -305,6 +305,21 @@ func TestOpenWhenExpanded(t *testing.T) {
 	})
 }
 
+// A chain of replacements reads the whole value each time.
+func TestOpenManyReplacements(t *testing.T) {
+	var in strings.Builder
+	in.WriteString(`cmd /c "set x=`)
+	in.WriteString(strings.Repeat(`Write-Host 1234567890;`, 20))
+	in.WriteString(`&& `)
+	for i := range 10 {
+		fmt.Fprintf(&in, `call set x=%%x:%d=%c%%&& `, i, 'a'+i)
+	}
+	in.WriteString(`powershell iex $env:x"`)
+	if r, _ := Open(in.String(), ps.DefaultBudget()); !slices.Equal(r.Scripts, list{strings.Repeat(`Write-Host bcdefghija;`, 20)}) {
+		t.Errorf("got %q", r.Scripts)
+	}
+}
+
 // cmd puts a value in where it is asked for although it holds a variable that
 // the line does not set: only what $env:x reads depends on that one.
 func TestOpenVagueValues(t *testing.T) {
