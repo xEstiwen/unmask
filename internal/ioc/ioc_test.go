@@ -97,7 +97,9 @@ func TestManyHosts(t *testing.T) {
 			return time.Since(start)
 		}
 		small := min(took(size/16), took(size/16), took(size/16))
-		if d := took(size); d > 80*small && took(size) > 80*small {
+		// A coarse clock may show next to nothing for the small one.
+		limit := max(80*small, 500*time.Millisecond)
+		if d := took(size); d > limit && took(size) > limit {
 			t.Errorf("%q over and over: %v, and a sixteenth of it %v", unit, d, small)
 		}
 	}
