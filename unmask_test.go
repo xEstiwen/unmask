@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"runtime"
@@ -87,6 +88,28 @@ func TestMaxDepthStopsEarly(t *testing.T) {
 	r := Run(encodedCommandScript(xorScript("evil.example.com", 0x21)), Options{MaxDepth: 1})
 	if len(r.Layers) != 1 {
 		t.Fatalf("%d layers, want 1", len(r.Layers))
+	}
+}
+
+// TestDefaultLimits: what is not above 0 stands for the default.
+func TestDefaultLimits(t *testing.T) {
+	src := "Write-Output done"
+	for range 13 {
+		src = "iex '" + strings.ReplaceAll(src, "'", "''") + "'"
+	}
+	for _, n := range []int{0, -1} {
+		if r := Run(src, Options{MaxDepth: n, MaxOutput: n, MaxSteps: n}); len(r.Layers) != 12 {
+			t.Errorf("%d: %d layers", n, len(r.Layers))
+		}
+	}
+}
+
+// TestResultJSON: a Result without layers or indicators has empty lists.
+func TestResultJSON(t *testing.T) {
+	for _, src := range []string{"", "Get-Date"} {
+		if b, err := json.Marshal(Run(src, Options{})); err != nil || string(b) != `{"layers":[],"iocs":[]}` {
+			t.Errorf("Run(%q): %s, %v", src, b, err)
+		}
 	}
 }
 
