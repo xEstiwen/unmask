@@ -118,16 +118,13 @@ func TestHexCharCodes(t *testing.T) {
 	}
 }
 
+// TestBackticks: a backtick in front of a letter that it does not change goes.
 func TestBackticks(t *testing.T) {
-	r := Run("I`nvoke-`Expression $x", Options{})
-	if last(r) != "Invoke-Expression $x" {
-		t.Errorf("got %q", last(r))
+	if r := Run("Inv`oke-Expre`ssion $x", Options{}); last(r) != "Invoke-Expression $x" {
+		t.Errorf("layers %s", layersOf(r))
 	}
-	if got := stripBackticks(`"line` + "`" + `nbreak" + 'keep` + "`" + `i'`); got != `"line`+"`"+`nbreak" + 'keep`+"`"+`i'` {
-		t.Errorf("quoted backticks were touched: %q", got)
-	}
-	if got := stripBackticks("a`ib"); got != "aib" {
-		t.Errorf("unquoted backtick kept: %q", got)
+	if r := Run("\"a`nb`tc\"; I`nvoke", Options{}); len(r.Layers) != 0 { // `n is a line end in a word too
+		t.Errorf("layers %s", layersOf(r))
 	}
 }
 
@@ -351,21 +348,6 @@ func TestRunDoesNotMutateOrExecute(t *testing.T) {
 	_ = Run(in, Options{})
 	if in != before {
 		t.Error("input changed")
-	}
-}
-
-func TestConcat(t *testing.T) {
-	for in, want := range map[string]string{
-		`'a'+'b' + "c" + "d"`:       `'ab' + "cd"`,
-		`'a''b'+'''c' + $x+'d'+'e'`: `'a''b''c' + $x+'de'`,
-		`"a" + "b$x"+"c`:            `"ab$x"+"c`,
-		`cut' + 'a'+'b'`:            `cut' + 'ab'`,
-		`"'a'+"+"'b'"`:              `"'ab'"`,
-		`'a'+'b''`:                  `'ab''`,
-	} {
-		if got, _, _ := concat(in); got != want {
-			t.Errorf("concat(%s) = %s, want %s", in, got, want)
-		}
 	}
 }
 
@@ -715,12 +697,6 @@ func TestRunDecodedText(t *testing.T) {
 	if !hasIOC(r, "url", "http://example.com/2") || len(r.IOCs) != 1 || len(r.Layers) != 2 {
 		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
 	}
-	// Nor is what stands in pieces in a statement that PowerShell would refuse
-	// lost beside one that runs code.
-	r = Run(`iex 'ls'; foo (('http://exam'+'ple.com/3'$z))`, Options{})
-	if !hasIOC(r, "url", "http://example.com/3") || len(r.IOCs) != 1 {
-		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
-	}
 	r = Run(`iex 'ls' # powershell -enc `+encoded(plain), Options{})
 	if !hasIOC(r, "url", "http://example.com/a") {
 		t.Errorf("layers %s, %+v", layersOf(r), r.IOCs)
@@ -813,5 +789,38 @@ func TestRunOneString(t *testing.T) {
 	src := `$u=-join((` + numbers(other, 7) + `)|%{[char]($_ -bxor 7)});` + decode("whoami /all")
 	if r := Run(src, Options{}); last(r) != "whoami /all" || !strings.Contains(layersOf(r), other) {
 		t.Errorf("Run(%q)\n%s\nlacks %q", src, layersOf(r), other)
+	}
+}
+
+// TestRunMakesNothingUp: what the evaluator leaves as it is, because PowerShell
+// does something else with it than it seems, or because it is no code, stays so.
+func TestRunMakesNothingUp(t *testing.T) {
+	for _, src := range []string{
+		// [char] + a number is a number, and what makes a command of two words
+		// is no expression.
+		`$k = [char]65 + 1; $s = 'http://example.com/' + $k; iwr $s`,
+		`$d = Get-Date; $k = [char]65 + 1; $s = 'http://example.com/' + $k; iwr $s`,
+		`$a = [char]72 + 1; iex "Write-Host $a"`, `iex ("{0}" -f ([char]72 + 1))`, `foo([char]65+1)`, `$i=5; while($i -gt 0){ $o += [char]65 + 1 }`,
+		`iex "who" + "ami"`, `Write-Output 'Copy' + 'right'`,
+		// The other operators bind first.
+		`'{0}-{1}-x' -f $env:u,'b'+'c'`, `$env:x -f 'a'+'b'`, `$x,'a'+'b'`, `$x*'2'+'3'`, `$x -replace 'a','b'+'c'`,
+		`$fmt = Get-Content f.txt; $s = $fmt -f 'http://example.com/'+'x.ps1'`,
+		`[int][char]72`, `if($q){[int][char]72 + $x}`, `[char]65 -eq $x`, `foo ([char]72 -as [int])`,
+		// Comments, strings, and code in other languages.
+		`"use [char]65 for A"`, `$s = "use [char]65 for A"`, `Write-Host 'use [char]39 for a quote'`, `"it's 'a'+'b' here"`, "# the 'a'+'b' trick\nGet-Date",
+		"$h = @'\n'a'+'b'\n[char]65\n'@\nSet-Content x.ps1 $h", `$q = "SELECT '" + $id + "' FROM 'a'+'b'"`, `SELECT 'a' + 'b' FROM t WHERE ip = '192.0.2.4'`,
+		// What administrators write.
+		`Write-Host "Total: " + "x"`, `$sep = [char]9`, `$e = [char]27; Write-Host "$e[31mred$e[0m"`, `$ok = [char]0x2713; Write-Host "$ok done" -ForegroundColor Green`,
+		`switch ($c) { ([char]10) { 'nl' } }`, `foreach ($f in $l) { $r = $f,'a'+'b','c' }`,
+	} {
+		r := Run(src, Options{})
+		if len(r.Layers) != 0 {
+			t.Errorf("Run(%q): %s", src, layersOf(r))
+		}
+		for _, i := range r.IOCs {
+			if !strings.Contains(src, i.Value) {
+				t.Errorf("Run(%q) made up %s", src, i.Value)
+			}
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package unmask
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -36,26 +37,15 @@ type Options struct {
 	MaxSteps int
 }
 
+// decoder takes a payload out of the text around it.
 type decoder struct {
 	name string
 	run  func(text string) (out, detail string, ok bool)
-	// edits marks a decoder that rewrites parts of the script. The others
-	// take a new script out of it.
-	edits bool
 }
 
-// decoders take over from folding: the first rewrites, the others take a
-// payload out of the text around it.
-var decoders = slices.Concat(editDecoders, payloadDecoders)
-
-var editDecoders = []decoder{
-	{name: "char-codes", run: charCodes, edits: true},
-	{name: "string-concat", run: concat, edits: true},
-}
-
-// payloadDecoders may need the whole script: the key of a list, or what else is
-// done with a variable, can be anywhere in it.
-var payloadDecoders = slices.Concat(literalDecoders, []decoder{
+// decoders take over from folding. Each may need the whole script: the key of a
+// list, or what else is done with a variable, can be anywhere in it.
+var decoders = slices.Concat(literalDecoders, []decoder{
 	{name: "base64", run: base64Variable},
 	{name: "byte-array", run: byteArray},
 })
@@ -213,7 +203,9 @@ func (r *run) peel(scripts []string) ([]Layer, []string) {
 		layers, next = r.fold(scripts)
 	}
 	if len(layers) == 0 {
-		layers, next = r.decode(scripts, decoders)
+		if layers, next = r.decode(scripts, decoders); len(layers) == 0 {
+			layers, next = r.launchQuoted(scripts)
+		}
 	}
 	return layers, next
 }
@@ -245,13 +237,18 @@ func (r *run) search() ([]Layer, []string) {
 		}
 	case script:
 		// A cut or broken statement does not fold.
-		layers, next = r.decode([]string{joined(texts[0])}, payloadDecoders)
+		layers, next = r.decode(texts, decoders)
 	case statement:
 		if layers, next = r.launch(texts); len(layers) == 0 {
 			layers, next = r.decode(texts, literalDecoders)
 		}
+		if len(layers) == 0 {
+			layers, next = r.launchQuoted(texts)
+		}
 	case command:
-		layers, next = r.decode(texts, decoders)
+		if layers, next = r.decode(texts, decoders); len(layers) == 0 {
+			layers, next = r.launchQuoted(texts)
+		}
 	case commands:
 		sinks := false
 		if layers, next, sinks = r.foldAll(texts); !sinks {
@@ -315,6 +312,21 @@ func (r *run) launch(scripts []string) ([]Layer, []string) {
 	return []Layer{{Technique: "launcher (" + kind + ")", Output: out}}, next
 }
 
+// quotedRe is a command line that starts PowerShell and is the value of an
+// option, as in schtasks /tr "powershell -c …".
+var quotedRe = regexp.MustCompile(`(?i)\s[-/]\w+[\s:]+(?:"((?:[^"\s]*\\)?(?:powershell|pwsh)(?:\.exe)?\s[^"]+)"|'((?:[^'\s]*\\)?(?:powershell|pwsh)(?:\.exe)?\s(?:[^']|\x27\x27)+)')`)
+
+// launchQuoted is launch for the command lines that stand in quotes in texts.
+func (r *run) launchQuoted(texts []string) ([]Layer, []string) {
+	var lines []string
+	for _, text := range texts {
+		for _, m := range quotedRe.FindAllStringSubmatch(text, -1) {
+			lines = append(lines, m[1]+strings.ReplaceAll(m[2], "''", "'"))
+		}
+	}
+	return r.launch(lines)
+}
+
 // fold folds each script by itself: the layers are the scripts rewritten,
 // the code they run, both, or none.
 func (r *run) fold(scripts []string) ([]Layer, []string) {
@@ -357,18 +369,18 @@ func (r *run) foldAll(scripts []string) (layers []Layer, next []string, runs boo
 		changed = changed || folded[i] != text
 		var read []Layer
 		if f.Out != text || len(f.Decoded)+len(f.Sinks) > 0 {
-			read = readPayloads(joined(text), payloadDecoders)
-			if out := joined(f.Out); len(f.Sinks) > 0 && out != f.Out {
+			read = readPayloads(text, decoders)
+			if len(f.Sinks) > 0 && f.Out != text {
 				// The layers go on with the code that is run. Comments and
 				// broken statements, which do not fold, hold indicators too.
-				r.beside = append(r.beside, out)
+				r.beside = append(r.beside, f.Out)
 			}
 		}
 		// A script that only works out one string from bytes written in it is
 		// that string, and its key or encoding is worth naming.
 		if i := slices.IndexFunc(read, func(l Layer) bool { return l.Output == f.Result }); i >= 0 && len(scripts) == 1 && !f.Whole {
 			// No layer shows what else the script puts together or decodes.
-			r.beside = append(r.beside, joined(f.Out))
+			r.beside = append(r.beside, f.Out)
 			if len(r.rest) == 0 {
 				r.at = r.made
 			}
@@ -424,16 +436,6 @@ func (r *run) shown(text string) bool {
 		}
 	}
 	return false
-}
-
-// joined is text with the strings in it that stand in pieces put together.
-func joined(text string) string {
-	for _, d := range editDecoders {
-		if out, _, ok := d.run(text); ok {
-			text = out
-		}
-	}
-	return text
 }
 
 // readPayloads is what the decoders ds make of text, each of the first payload
@@ -519,9 +521,6 @@ func (r *run) decode(scripts []string, ds []decoder) ([]Layer, []string) {
 				continue
 			}
 			next[i] = out
-			if d.edits && r.partial[text] {
-				r.partial[out] = true
-			}
 			if name == "" {
 				name = d.name
 				if detail != "" {
@@ -531,7 +530,7 @@ func (r *run) decode(scripts []string, ds []decoder) ([]Layer, []string) {
 		}
 		if out, ok := r.join(next); ok && name != "" {
 			for i, text := range scripts {
-				if d.edits || next[i] == text {
+				if next[i] == text {
 					continue // is still there
 				}
 				for _, l := range readPayloads(text, ds[n+1:]) {
