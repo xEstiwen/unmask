@@ -761,7 +761,7 @@ func operand(v Value) (int64, bool) {
 func numberOf(s string) (int64, bool) {
 	if hex, ok := strings.CutPrefix(strings.ToLower(s[:min(len(s), 10)]), "0x"); ok && len(hex) <= 7 {
 		u, ok := parseUint(hex, 16)
-		return int64(u), ok //nolint:gosec // seven hex digits
+		return int64(u), ok // seven hex digits
 	}
 	return parseDecimal(s)
 }
@@ -1173,7 +1173,7 @@ func (e *Env) convert(name string, args []Value) Value {
 			s = strings.TrimPrefix(s, "0x")
 		}
 		if u, ok := parseUint(s, uint(base)); ok && u <= uint64(limit) {
-			return intV(int64(u)) //nolint:gosec // at most limit
+			return intV(int64(u)) // at most limit
 		}
 	}
 	return unknown

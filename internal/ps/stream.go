@@ -53,7 +53,16 @@ func (e *Env) open(t string, args []Value) Value {
 		}
 		return unknown
 	}
-	if len(args) == 0 || len(args) > 2 || !decompresses(args[0]) || len(args) == 2 && args[1].Kind != VBool {
+	switch len(args) {
+	case 1:
+	case 2: // leaveOpen
+		if args[1].Kind != VBool {
+			return unknown
+		}
+	default:
+		return unknown
+	}
+	if !decompresses(args[0]) {
 		return unknown
 	}
 	if out, ok := e.inflate(s.S, t == "io.compression.gzipstream"); ok {

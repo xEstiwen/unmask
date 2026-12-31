@@ -257,8 +257,8 @@ func (toks tokens) decoded(i int) string {
 // a string that holds the whole command line, or "".
 func (toks tokens) encoded(i int) string {
 	t := toks.at(i)
-	switch {
-	case t.Kind == ps.ExpandString:
+	switch t.Kind {
+	case ps.ExpandString:
 		for j := 1; j < len(t.Parts); j++ {
 			if p := t.Parts[j]; p.Expr && isName(p.Lit) {
 				if m := encEndRe.FindStringSubmatch(t.Parts[j-1].Lit); m != nil && !t.Parts[j-1].Expr && isEncodedParam(m[1]) {
@@ -266,7 +266,7 @@ func (toks tokens) encoded(i int) string {
 				}
 			}
 		}
-	case t.Kind == ps.Param || t.Kind == ps.Word:
+	case ps.Param, ps.Word:
 		if arg := strings.Trim(toks.at(i+1).Text, `"`); isName(arg) && isEncodedParam(strings.TrimLeft(t.Text, "-/\u2013\u2014\u2015")) {
 			return variableName(arg)
 		}

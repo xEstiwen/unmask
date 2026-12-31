@@ -52,7 +52,7 @@ func (e *Env) toBytes(v Value) (string, bool) {
 		if isUnknown(n) {
 			return "", false
 		}
-		b[i] = byte(n.I) //nolint:gosec // a [byte]
+		b[i] = byte(n.I) // a [byte]
 	}
 	return string(b), true
 }
@@ -238,7 +238,7 @@ func (e *Env) decode(enc, b string) (string, bool) {
 			return "", false
 		}
 		for i := 0; i < len(b); i += 4 {
-			r := rune(uint32(b[i]) | uint32(b[i+1])<<8 | uint32(b[i+2])<<16 | uint32(b[i+3])<<24) //nolint:gosec // checked next
+			r := rune(uint32(b[i]) | uint32(b[i+1])<<8 | uint32(b[i+2])<<16 | uint32(b[i+3])<<24) // checked next
 			if !utf8.ValidRune(r) {
 				return "", false
 			}
@@ -283,9 +283,9 @@ func (e *Env) encode(enc, s string) (string, bool) {
 		for _, r := range s {
 			for _, u := range utf16.AppendRune(nil, r) {
 				if enc == "utf-16" {
-					b = append(b, byte(u), byte(u>>8)) //nolint:gosec // the two halves
+					b = append(b, byte(u), byte(u>>8)) // the two halves
 				} else {
-					b = append(b, byte(u>>8), byte(u)) //nolint:gosec // the two halves
+					b = append(b, byte(u>>8), byte(u)) // the two halves
 				}
 			}
 		}

@@ -326,7 +326,7 @@ func listText(list string, key int) (text, detail string, ok bool) {
 		if !ok || n > 255 || key == unknown {
 			return "", "", false
 		}
-		raw = append(raw, byte(n)^byte(key)) //nolint:gosec // n and key are checked to be at most 255
+		raw = append(raw, byte(n)^byte(key)) // n and key are checked to be at most 255
 	}
 	text, detail = unmarked(string(raw)), fmt.Sprintf("xor 0x%02x", key)
 	if key == 0 {
