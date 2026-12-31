@@ -45,20 +45,20 @@ func TestPlaceholdersOfURLsRun(t *testing.T) {
 	}
 }
 
+// TestManyPlaceholders: 8 times the URLs do not take 64 times as long.
 func TestManyPlaceholders(t *testing.T) {
-	const n = 20000
-	var before, after strings.Builder
-	for i := range n {
-		fmt.Fprintf(&before, "http://{0}/x{1}%d ", i)
-		fmt.Fprintf(&after, "http://example.com/%d ", i)
+	took := func(n int) time.Duration {
+		var before, after strings.Builder
+		for i := range n {
+			fmt.Fprintf(&before, "http://{0}/x{1}%d ", i)
+			fmt.Fprintf(&after, "http://example.com/%d ", i)
+		}
+		start := time.Now()
+		extractIOCs([]string{before.String(), after.String()})
+		return time.Since(start)
 	}
-	limit := 5 * time.Second
-	if underRace() {
-		limit *= 10
-	}
-	start := time.Now()
-	extractIOCs([]string{before.String(), after.String()})
-	if d := time.Since(start); d > limit {
-		t.Errorf("took %v", d)
+	small := min(took(5000), took(5000), took(5000))
+	if d := took(40000); d > 32*small && took(40000) > 32*small {
+		t.Errorf("took %v, and an eighth of it %v", d, small)
 	}
 }

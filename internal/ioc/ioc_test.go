@@ -86,12 +86,19 @@ func TestURLEnds(t *testing.T) {
 	}
 }
 
+// TestManyHosts: 16 times the text takes some 16 times as long, not 256.
 func TestManyHosts(t *testing.T) {
+	const size = 1 << 19
 	for _, unit := range []string{"http://#", "http://a", "http://a.", "http://a@", "http://$", "http://!a", "http://{0", "http://a#/", "http://a.com#", "http://a.com|", "http://a.com,", "http://a.com/*", "http://[", "http://a@[::1", "|", "{0", "${", "a.", "a@", "!", "{", "$"} {
-		start := time.Now()
-		find("http://" + strings.Repeat(unit, (1<<20)/len(unit)))
-		if d := time.Since(start); d > 5*time.Second {
-			t.Errorf("%q over and over: %v", unit, d)
+		took := func(size int) time.Duration {
+			text := "http://" + strings.Repeat(unit, size/len(unit))
+			start := time.Now()
+			find(text)
+			return time.Since(start)
+		}
+		small := min(took(size/16), took(size/16), took(size/16))
+		if d := took(size); d > 80*small && took(size) > 80*small {
+			t.Errorf("%q over and over: %v, and a sixteenth of it %v", unit, d, small)
 		}
 	}
 }

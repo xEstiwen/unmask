@@ -633,16 +633,24 @@ func TestEvalDeepTree(t *testing.T) {
 		{"10,000 nested parens", strings.Repeat("(", 10_000) + "'a'" + strings.Repeat(")", 10_000)},
 		{"20,000 casts", strings.Repeat("[string]", 20_000) + "'a'"},
 	} {
-		// Parsing is timed by the parser's own tests (a 1M-term chain takes
-		// about 1s to parse, 5s under -race); this times Eval.
-		s := Parse(c.src)
+		// Parsing is timed by the parser's own tests. It passes each part
+		// once, on the same machine: Eval, which may give up, takes a tenth
+		// of that or less.
 		start := time.Now()
-		v := NewEnv(DefaultBudget()).Eval(s.Stmts[0])
-		if d := time.Since(start); d > 2*time.Second {
-			t.Errorf("%s: Eval took %v, want under 2s", c.name, d)
+		s := Parse(c.src)
+		parse := time.Since(start)
+		e := NewEnv(DefaultBudget())
+		start = time.Now()
+		v := e.Eval(s.Stmts[0])
+		if d := time.Since(start); d > parse {
+			t.Errorf("%s: Eval took %v, and Parse %v", c.name, d, parse)
 		}
-		if v.Kind != VUnknown && v.Kind != VStr && v.Kind != VChar {
-			t.Errorf("%s: got %v", c.name, v.Kind)
+		if most := DefaultBudget().Steps + 1; e.steps > most {
+			t.Errorf("%s: %d steps, want at most %d", c.name, e.steps, most)
+		}
+		// Too many steps, too deep, or an index into a character.
+		if v.Kind != VUnknown {
+			t.Errorf("%s: got %v, want Unknown", c.name, v.Kind)
 		}
 	}
 	// Under the budget, a long chain still folds: it is iterated, not
