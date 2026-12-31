@@ -20,11 +20,16 @@ var (
 	// ({0}), an escaped character and any letter outside ASCII.
 	hostRe = regexp.MustCompile("^(?:\\[.*|" + hostPart + "(?:" + hostPart + "|[-.:])*)")
 	portRe = regexp.MustCompile(`:\d+$`)
+	// ipv6Re is an address in brackets, which end no URL, behind the scheme.
+	ipv6Re  = regexp.MustCompile(`^(?:[^\s'"<>()\[\]/?\\@]*@)?\[[0-9A-Fa-f:.]+(?:%\w+)?\]`)
+	startRe = regexp.MustCompile(`^(?i:https?://)`)
+	// placeRe is a place for -f to fill, or a variable in braces.
+	placeRe = regexp.MustCompile(`^(?:\{\d+(?:[,:][^{}]*)?\}|\$\{[^{}]*\})`)
 )
 
 const hostPart = "(?:[\\w%^`]|[^\\x00-\\x7f\\x{fffd}]|\\$\\{[^}]*\\}|\\$[\\w(]|!\\w+!|\\{\\d+\\})"
 
-// afterURL is what no URL has in it here.
+// afterURL is what no URL has in it here. More of what ends one is in codeAt.
 const afterURL = "\t\n\f\r '\"<>)]"
 
 var tlds = toSet("com net org io info biz xyz top site online club dev app co me tv cc ws to su ua ru cn de uk fr nl tk ml ga cf gq sh ly gg ai pw vip cloud link live shop store tech work")
@@ -79,32 +84,74 @@ func Find(texts []string, found func(kind, value string)) {
 // may hide a letter behind another character, as in http://ex#mple.com.
 func cutURLs(text string, found func(url string)) string {
 	var rest strings.Builder
-	done, end := 0, 0 // where rest goes on, and where the text of the last URL ends
+	done, end := 0, 0 // where rest goes on, and where no URL goes on
 	schemes := schemeRe.FindAllStringIndex(text, -1)
 	for i, at := range schemes {
 		start, host := at[0], at[1]
 		if start < done {
 			continue // in the URL before
 		}
-		if end <= host {
-			if end = strings.IndexAny(text[host:], afterURL); end < 0 {
+		ip := len(ipv6Re.FindString(text[host:min(len(text), host+maxHost)]))
+		if end <= host+ip {
+			if end = strings.IndexAny(text[host+ip:], afterURL); end < 0 {
 				end = len(text)
 			} else {
-				end += host
+				end += host + ip
 			}
 		}
 		if end == host {
 			continue
 		}
 		rest.WriteString(text[done:start] + " ")
-		done = end
-		if isHost(text[host:end]) {
-			found(strings.TrimRight(text[start:end], ".,;"))
-		} else if i+1 < len(schemes) {
-			done = min(end, schemes[i+1][0]) // there may be a URL in it
+		if !isHost(text[host:end]) {
+			done = end
+			if i+1 < len(schemes) {
+				done = min(end, schemes[i+1][0]) // there may be a URL in it
+			}
+			continue
 		}
+		done = host + ip + codeAt(text[host+ip:end], start > 0 && (text[start-1] == '\'' || text[start-1] == '"'))
+		// Of a character that is escaped, only the escape is left.
+		found(strings.TrimRight(text[start:done], ".,;^\\"))
 	}
 	return rest.String() + text[done:]
+}
+
+// maxHost is how far an address in brackets is looked for.
+const maxHost = 300
+
+// codeAt is where code goes on behind the URL that s begins with, without its
+// scheme. In quotes a URL may have more in it.
+func codeAt(s string, quoted bool) int {
+	host := true
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '/', '?', '\\':
+			host = false
+		case '|', '}':
+			return i
+		case '{', '$':
+			if n := len(placeRe.FindString(s[i:min(len(s), i+maxHost)])); n > 0 {
+				i += n - 1
+			} else if s[i] == '{' {
+				return i
+			}
+		case '&':
+			if strings.HasPrefix(s[i:], "&&") {
+				return i
+			}
+		case ',', ';', '*', '@':
+			if !quoted && (s[i] == ',' || s[i] == ';') || startRe.MatchString(s[i+1:min(len(s), i+9)]) {
+				return i // code, or a list of URLs
+			}
+		case '`':
+			// It may hide a host, as in exa`mple.com. A line break follows one.
+			if !host || i+1 == len(s) || strings.IndexByte("nrt0", s[i+1]) >= 0 && isWhole(s[:i]) {
+				return i
+			}
+		}
+	}
+	return len(s)
 }
 
 // isHost reports that s, a URL without its scheme, begins with what can be a
@@ -116,10 +163,12 @@ func isHost(s string) bool {
 	}
 	s = s[strings.LastIndexByte(s, '@')+1:]
 	host := hostRe.FindString(s)
-	if len(host) == len(s) || portRe.MatchString(host) {
-		return host != ""
-	}
-	if _, err := netip.ParseAddr(host); err == nil {
+	return host != "" && (len(host) == len(s) || isWhole(host))
+}
+
+// isWhole reports that nothing seems to be missing at the end of host.
+func isWhole(host string) bool {
+	if _, err := netip.ParseAddr(host); err == nil || portRe.MatchString(host) || strings.EqualFold(host, "localhost") {
 		return true
 	}
 	dot := strings.LastIndexByte(host, '.')
