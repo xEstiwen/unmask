@@ -77,11 +77,20 @@ type Part struct {
 // therefore follows the brackets and keywords that decide the mode.
 func Tokenize(src string) []Token { return tokenize(src, false) }
 
+// maxTokens is how many tokens are read of one script. What follows is a single
+// Opaque one. A token takes some ninety bytes, and a list such as 1,1,1 has one
+// for each character.
+const maxTokens = 1 << 21
+
 // tokenize is Tokenize for a whole script, or for the content of a $( ),
 // where param and begin are ordinary commands.
 func tokenize(src string, inner bool) []Token {
 	s := &scanner{src: src, stack: []frame{{kind: frameStmts, begun: inner}}}
 	for s.pos < len(src) {
+		if len(s.toks) >= maxTokens {
+			s.emit(Opaque, len(src), "")
+			break
+		}
 		before := s.pos
 		s.step()
 		if s.pos <= before { // cannot happen; keeps Tokenize total regardless

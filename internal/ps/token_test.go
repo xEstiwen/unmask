@@ -485,3 +485,17 @@ func TestCommandsNamedByOddTokens(t *testing.T) {
 		}
 	}
 }
+
+// A script has at most maxTokens tokens: a list of numbers has one for each
+// byte, and a token takes some ninety.
+func TestTokenizeBound(t *testing.T) {
+	src := "$x='a'+'b'; " + strings.Repeat("1,", maxTokens/2) + "1; iex 'ls'"
+	toks := Tokenize(src)
+	last := toks[len(toks)-1]
+	if len(toks) != maxTokens+1 || last.Kind != Opaque || last.End != len(src) || last.Text != src[last.Pos:] || last.Pos != toks[maxTokens-1].End {
+		t.Errorf("%d tokens, the last is %v from %d to %d", len(toks), last.Kind, last.Pos, last.End)
+	}
+	if f := FoldScript(src, DefaultBudget()); f.Out != "$x='ab'"+src[len("$x='a'+'b'"):] || len(f.Sinks) != 0 {
+		t.Errorf("got %.40q, %d sinks", f.Out, len(f.Sinks))
+	}
+}
